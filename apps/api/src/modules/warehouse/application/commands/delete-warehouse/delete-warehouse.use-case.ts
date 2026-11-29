@@ -32,11 +32,15 @@ export class DeleteWarehouse {
         throw new WarehouseNotFoundError({ warehouseId: input.warehouseId });
       }
       const warehouseId = record.id;
-      this.transaction.afterCommit(() =>
+      this.transaction.afterCommit('warehouse.cache.invalidate_failed', () =>
         invalidateWarehouseCache(this.cache, this.logger, [warehouseId]),
       );
-      this.transaction.afterCommit(() => this.notifier.warehouseDeleted({ warehouseId }));
-      this.transaction.afterCommit(() => this.logger.info('warehouse.deleted', { warehouseId }));
+      this.transaction.afterCommit('warehouse.realtime.publish_failed', () =>
+        this.notifier.warehouseDeleted({ warehouseId }),
+      );
+      this.transaction.afterCommit('warehouse.log_failed', () =>
+        this.logger.info('warehouse.deleted', { warehouseId }),
+      );
     });
   }
 }

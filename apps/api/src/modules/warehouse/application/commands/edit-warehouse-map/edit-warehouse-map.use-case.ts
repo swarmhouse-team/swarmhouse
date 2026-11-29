@@ -52,7 +52,7 @@ export class EditWarehouseMap {
       const map = restoreStoredWarehouseMap(record.snapshot);
       const applied = this.apply(map, input.operation);
       if (!applied.changed) {
-        this.transaction.afterCommit(() =>
+        this.transaction.afterCommit('warehouse.log_failed', () =>
           this.logger.debug('warehouse.map.noop', {
             mapId: input.mapId,
             operationType: input.operation.type,
@@ -89,8 +89,10 @@ export class EditWarehouseMap {
         warehouseId: map.warehouseId,
         operation: publishedOperation(structuredClone(input.operation)),
       };
-      this.transaction.afterCommit(() => this.notifier.mapChanged(notice));
-      this.transaction.afterCommit(() =>
+      this.transaction.afterCommit('warehouse.realtime.publish_failed', () =>
+        this.notifier.mapChanged(notice),
+      );
+      this.transaction.afterCommit('warehouse.log_failed', () =>
         this.logger.info('warehouse.map.updated', {
           ...change,
           operationType: notice.operation.type,

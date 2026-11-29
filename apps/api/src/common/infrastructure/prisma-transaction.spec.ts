@@ -25,23 +25,25 @@ describe('PrismaTransaction', () => {
   it('joins nested work and awaits callbacks in registration order outside the committed transaction', async () => {
     const { prisma, transaction, tx, steps } = setup();
     const clients: PrismaDb[] = [];
+    expect(transaction.isActive).toBe(false);
     expect(transaction.db).toBe(prisma);
     const result = await transaction.run(async () => {
+      expect(transaction.isActive).toBe(true);
       expect(transaction.db).toBe(tx);
-      transaction.afterCommit(async () => {
+      transaction.afterCommit('test.callback_failed', async () => {
         await Promise.resolve();
         steps.push('first');
         clients.push(transaction.db);
       });
       const nested = await transaction.run(async () => {
         expect(transaction.db).toBe(tx);
-        transaction.afterCommit(() => {
+        transaction.afterCommit('test.callback_failed', () => {
           steps.push('nested');
           clients.push(transaction.db);
         });
         return 42;
       });
-      transaction.afterCommit(() => {
+      transaction.afterCommit('test.callback_failed', () => {
         steps.push('last');
       });
       expect(steps).toEqual([]);
@@ -56,15 +58,39 @@ describe('PrismaTransaction', () => {
     expect(transaction.db).toBe(prisma);
   });
 
+  it('rolls back with the first nested failure even if work catches both failures', async () => {
+    const { transaction, prisma, steps, tx } = setup();
+    const first = new Error('first');
+    const callback = vi.fn();
+    await expect(
+      transaction.run(async () => {
+        transaction.afterCommit('test.outer_failed', callback);
+        for (const failure of [first, new Error('second')]) {
+          await expect(
+            transaction.run(async () => {
+              expect(transaction.db).toBe(tx);
+              transaction.afterCommit('test.inner_failed', callback);
+              throw failure;
+            }),
+          ).rejects.toBe(failure);
+        }
+        return 'handled';
+      }),
+    ).rejects.toBe(first);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(steps).toEqual([]);
+    expect(callback).not.toHaveBeenCalled();
+  });
+
   it.each(['work', 'commit'])('discards callbacks when %s fails', async (stage) => {
     const error = new Error(stage);
     const { transaction, prisma } = setup(stage === 'commit' ? error : undefined);
     const callback = vi.fn();
     await expect(
       transaction.run(async () => {
-        transaction.afterCommit(callback);
+        transaction.afterCommit('test.callback_failed', callback);
         await transaction.run(async () => {
-          transaction.afterCommit(callback);
+          transaction.afterCommit('test.callback_failed', callback);
           if (stage === 'work') throw error;
         });
       }),
@@ -86,6 +112,10 @@ describe('PrismaTransaction', () => {
     await expect(
       transaction.run(async () => {
         lateTask = gate.then(async () => {
+          expect(transaction.isActive).toBe(false);
+          expect(() => transaction.afterCommit('test.callback_failed', vi.fn())).toThrow(
+            'Transaction context is closed',
+          );
           expect(() => transaction.db).toThrow('Transaction context is closed');
           await expect(transaction.run(nestedWork)).rejects.toThrow(
             'Transaction context is closed',
@@ -106,10 +136,10 @@ describe('PrismaTransaction', () => {
     const { transaction, logs } = setup();
     const next = vi.fn();
     const result = await transaction.run(async () => {
-      transaction.afterCommit(async () => {
+      transaction.afterCommit('warehouse.realtime.publish_failed', async () => {
         throw new TypeError('private detail');
       });
-      transaction.afterCommit(next);
+      transaction.afterCommit('test.callback_failed', next);
       return 17;
     });
     expect(result).toBe(17);
@@ -117,7 +147,7 @@ describe('PrismaTransaction', () => {
     expect(logs).toEqual([
       {
         level: 'error',
-        event: 'transaction.after_commit_failed',
+        event: 'warehouse.realtime.publish_failed',
         context: { errorClass: 'TypeError' },
       },
     ]);
@@ -125,6 +155,8 @@ describe('PrismaTransaction', () => {
 
   it('rejects registration outside run', () => {
     const { transaction } = setup();
-    expect(() => transaction.afterCommit(vi.fn())).toThrow('active transaction');
+    expect(() => transaction.afterCommit('test.callback_failed', vi.fn())).toThrow(
+      'active transaction',
+    );
   });
 });

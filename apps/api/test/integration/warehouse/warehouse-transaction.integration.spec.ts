@@ -80,6 +80,24 @@ describe('PrismaTransaction', () => {
     expect(await warehouses.findById(WAREHOUSE_ID)).toEqual(result);
   });
 
+  it('rolls back both writes when outer work handles a nested error', async () => {
+    const failure = new Error('nested failure');
+    await expect(
+      transaction.run(async () => {
+        await warehouses.insert(Warehouse.create(WAREHOUSE_ID, 'Main'), RECORDED_AT);
+        await expect(
+          transaction.run(async () => {
+            await maps.insert(mapWithRobot());
+            throw failure;
+          }),
+        ).rejects.toBe(failure);
+      }),
+    ).rejects.toBe(failure);
+
+    expect(await warehouses.findById(WAREHOUSE_ID)).toBeNull();
+    expect(await maps.findById(MAP_ID)).toBeNull();
+  });
+
   it('keeps a returned conflict and does not roll the transaction back', async () => {
     await warehouses.insert(Warehouse.create(WAREHOUSE_ID, 'Main'), RECORDED_AT);
     const map = mapWithRobot();

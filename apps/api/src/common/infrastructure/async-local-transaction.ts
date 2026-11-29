@@ -3,10 +3,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LoggerPort } from '../application/logger.port';
 import { Transaction, type AfterCommitCallback } from '../application/transaction';
 
+interface AfterCommitStep {
+  failureEvent: string;
+  callback: AfterCommitCallback;
+}
+
 interface TransactionScope<Client> {
   client: Client;
-  callbacks: AfterCommitCallback[];
+  callbacks: AfterCommitStep[];
   active: boolean;
+  rollback?: { cause: unknown };
 }
 
 export abstract class AsyncLocalTransaction<Client> extends Transaction {
@@ -27,18 +33,28 @@ export abstract class AsyncLocalTransaction<Client> extends Transaction {
   }
 
   get isActive(): boolean {
-    return this.current !== undefined;
+    return this.storage.getStore()?.active ?? false;
   }
 
   async run<T>(work: () => Promise<T>): Promise<T> {
-    if (this.current) return work();
+    const current = this.current;
+    if (current) {
+      try {
+        return await work();
+      } catch (error) {
+        current.rollback ??= { cause: error };
+        throw error;
+      }
+    }
 
-    const callbacks: AfterCommitCallback[] = [];
+    const callbacks: AfterCommitStep[] = [];
     const result = await this.begin((client) => {
-      const scope = { client, callbacks, active: true };
+      const scope: TransactionScope<Client> = { client, callbacks, active: true };
       return this.storage.run(scope, async () => {
         try {
-          return await work();
+          const value = await work();
+          if (scope.rollback) throw scope.rollback.cause;
+          return value;
         } finally {
           // Async resources created by work can outlive the transaction.
           scope.active = false;
@@ -46,11 +62,11 @@ export abstract class AsyncLocalTransaction<Client> extends Transaction {
       });
     });
 
-    for (const callback of callbacks) {
+    for (const { failureEvent, callback } of callbacks) {
       try {
         await callback();
       } catch (error) {
-        this.logger.error('transaction.after_commit_failed', {
+        this.logger.error(failureEvent, {
           errorClass: error instanceof Error && error.name ? error.name : 'UnknownError',
         });
       }
@@ -58,9 +74,9 @@ export abstract class AsyncLocalTransaction<Client> extends Transaction {
     return result;
   }
 
-  afterCommit(callback: AfterCommitCallback): void {
+  afterCommit(failureEvent: string, callback: AfterCommitCallback): void {
     const scope = this.current;
     if (!scope) throw new Error('afterCommit requires an active transaction');
-    scope.callbacks.push(callback);
+    scope.callbacks.push({ failureEvent, callback });
   }
 }

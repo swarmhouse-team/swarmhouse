@@ -42,11 +42,15 @@ export class UpdateWarehouse {
       }
 
       const warehouseId = renamed.id;
-      this.transaction.afterCommit(() =>
+      this.transaction.afterCommit('warehouse.cache.invalidate_failed', () =>
         invalidateWarehouseCache(this.cache, this.logger, [warehouseId]),
       );
-      this.transaction.afterCommit(() => this.notifier.warehouseUpdated({ warehouseId }));
-      this.transaction.afterCommit(() => this.logger.info('warehouse.renamed', { warehouseId }));
+      this.transaction.afterCommit('warehouse.realtime.publish_failed', () =>
+        this.notifier.warehouseUpdated({ warehouseId }),
+      );
+      this.transaction.afterCommit('warehouse.log_failed', () =>
+        this.logger.info('warehouse.renamed', { warehouseId }),
+      );
       return { warehouseId, name: renamed.name.value };
     });
   }

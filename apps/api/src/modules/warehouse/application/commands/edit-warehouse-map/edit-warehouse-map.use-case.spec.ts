@@ -1299,7 +1299,7 @@ describe('EditWarehouseMap realtime', () => {
     expect(harness.notices).toHaveLength(1);
     expect(harness.logs).toContainEqual({
       level: 'error',
-      event: 'transaction.after_commit_failed',
+      event: 'warehouse.realtime.publish_failed',
       context: { errorClass: 'Error' },
     });
     expect(harness.logs.map((entry) => entry.event)).toContain('warehouse.map.updated');

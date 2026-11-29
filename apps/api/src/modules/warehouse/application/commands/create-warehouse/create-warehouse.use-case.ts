@@ -30,7 +30,9 @@ export class CreateWarehouse {
     return this.transaction.run(async () => {
       await this.warehouses.insert(warehouse, recordedAt);
       await this.maps.insert(map);
-      this.transaction.afterCommit(() => invalidateWarehouseCache(this.cache, this.logger, []));
+      this.transaction.afterCommit('warehouse.cache.invalidate_failed', () =>
+        invalidateWarehouseCache(this.cache, this.logger, []),
+      );
 
       const result: CreateWarehouseResult = {
         warehouseId: warehouse.id,
@@ -39,7 +41,7 @@ export class CreateWarehouse {
         version: 0,
       };
 
-      this.transaction.afterCommit(() =>
+      this.transaction.afterCommit('warehouse.log_failed', () =>
         this.logger.info('warehouse.created', {
           warehouseId: result.warehouseId,
           mapId: result.mapId,

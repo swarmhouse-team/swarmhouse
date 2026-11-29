@@ -234,7 +234,7 @@ describe('DeleteWarehouse', () => {
     ]);
     expect(harness.logs).toContainEqual({
       level: 'error',
-      event: 'transaction.after_commit_failed',
+      event: 'warehouse.realtime.publish_failed',
       context: { errorClass: 'Error' },
     });
     expect(JSON.stringify(harness.logs)).not.toContain('socket down');
