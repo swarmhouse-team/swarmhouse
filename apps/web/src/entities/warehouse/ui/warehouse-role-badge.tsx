@@ -1,7 +1,7 @@
 import { Text, cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 
-import type { WarehouseRole } from '../model/mocks';
+import type { WarehouseRole } from '../model/warehouse';
 
 type WarehouseRoleBadgeProps = {
   role: WarehouseRole;

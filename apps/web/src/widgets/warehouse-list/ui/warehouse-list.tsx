@@ -4,7 +4,7 @@ import {
   NewWarehouseCard,
   WarehouseCard,
   WarehouseCardMenu,
-  type MockWarehouse,
+  type Warehouse,
 } from '@/entities/warehouse';
 import { Button, Heading, Input, Label, Text, cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
@@ -13,12 +13,12 @@ import { type ChangeEvent, useCallback, useLayoutEffect, useMemo, useRef, useSta
 import { filterWarehouses, type WarehouseFilter } from '../lib/filter-warehouses';
 
 type WarehouseListProps = {
-  warehouses: readonly MockWarehouse[];
+  warehouses: readonly Warehouse[];
   activeFilter: WarehouseFilter;
   onFilterChange: (filter: WarehouseFilter) => void;
   onCreate: () => void;
-  onSettings: (warehouse: MockWarehouse) => void;
-  onDelete: (warehouse: MockWarehouse) => void;
+  onSettings: (warehouse: Warehouse) => void;
+  onDelete: (warehouse: Warehouse) => void;
 };
 
 const filters = ['all', 'mine', 'available'] satisfies WarehouseFilter[];
@@ -76,9 +76,9 @@ function WarehouseFilterButton({
 }
 
 type WarehouseListCardProps = {
-  warehouse: MockWarehouse;
-  onSettings: (warehouse: MockWarehouse) => void;
-  onDelete: (warehouse: MockWarehouse) => void;
+  warehouse: Warehouse;
+  onSettings: (warehouse: Warehouse) => void;
+  onDelete: (warehouse: Warehouse) => void;
 };
 
 function WarehouseListCard({ warehouse, onSettings, onDelete }: WarehouseListCardProps) {
