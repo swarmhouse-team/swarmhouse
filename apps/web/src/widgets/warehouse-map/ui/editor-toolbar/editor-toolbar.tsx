@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, type FC, type SVGProps } from 'react';
+import { Button, cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import { SelectIcon, ObstacleIcon, StationIcon, RobotIcon, EraserIcon } from '@/shared/icons';
 import { EditorTool } from '../../model/types';
@@ -37,14 +38,19 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
     <div
       role="toolbar"
       aria-label={t('tools.groupLabel')}
-      className={`flex items-center gap-0.5 rounded-[10px] border border-[#E4E4E7] bg-white p-1 shadow-[0_2px_8px_rgba(9,9,11,0.08)]${className ? ` ${className}` : ''}`}
+      className={cn(
+        'flex items-center gap-0.5 rounded-[10px] border border-[#E4E4E7] bg-white p-1 shadow-[0_2px_8px_rgba(9,9,11,0.08)]',
+        className,
+      )}
     >
       {toolList.map((tool) => {
         const active = tool.value === value;
         return (
           <Fragment key={tool.value}>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               aria-label={t(`tools.${tool.key}`)}
               aria-pressed={active}
               title={t('tools.titleWithHotkey', {
@@ -52,12 +58,13 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
                 hotkey: tool.hotkey,
               })}
               onClick={() => onChange(tool.value)}
-              className={`flex size-9 cursor-pointer items-center justify-center rounded-[7px] transition-colors ${
-                active ? 'bg-[#18181B] text-white' : 'text-[#09090B] hover:bg-[#F4F4F5]'
-              }`}
+              className={cn(
+                'rounded-[7px] text-[#09090B] hover:bg-[#F4F4F5] hover:text-[#09090B]',
+                active && 'bg-[#18181B] text-white hover:bg-[#18181B] hover:text-white',
+              )}
             >
               <tool.Icon width={17} height={17} aria-hidden="true" />
-            </button>
+            </Button>
             {dividerAfter.includes(tool.value) && (
               <span aria-hidden="true" className="mx-[3px] my-1 w-px self-stretch bg-[#E4E4E7]" />
             )}

@@ -118,11 +118,6 @@
       "saved": "All changes saved",
       "unsaved": "Unsaved changes"
     },
-    "modes": {
-      "groupLabel": "Warehouse mode",
-      "editor": "Editor",
-      "dispatcher": "Dispatcher"
-    },
     "history": {
       "undo": "Undo",
       "undoTitle": "Undo (Ctrl+Z)",

@@ -1,16 +1,12 @@
 'use client';
 import { Link } from '@/shared/i18n';
-import { Button, Text } from '@robots/ui';
-import { ArrIcon, RedoIcon, UndoIcon } from '@/shared/icons';
-import { BtnIcon } from '@/shared/ui/BtnIcon';
+import { Button, Icon, Tabs, TabsList, TabsTrigger, Text } from '@robots/ui';
 import { HStack, VStack } from '@/shared/ui/Stack';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { EditorTabType, isEditorTabType, type TabItem } from '../model/types';
-import { Tabs } from '@/shared/ui/Tabs';
+import { EditorTabType, isEditorTabType } from '../model/types';
 import { WarehouseMap } from '@/widgets/warehouse-map';
 import { validWarehouseMap } from '@robots/shared';
-import { ModeBtns } from './mode-btns';
 
 type SaveState = 'saved' | 'unsaved';
 
@@ -20,33 +16,46 @@ const saveStateDot: Record<SaveState, string> = {
 };
 
 const iconButtonClass =
-  'flex size-9 cursor-pointer items-center justify-center rounded-lg text-[#09090B] transition-colors hover:bg-[#F4F4F5] disabled:cursor-not-allowed disabled:opacity-40';
+  'flex size-9 cursor-pointer items-center justify-center rounded-lg text-[#09090B] transition-colors hover:bg-[#F4F4F5] disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-40';
 
-export const MapEditor = () => {
+const tabLabelKeys = {
+  [EditorTabType.ADD]: 'panel.tabs.add',
+  [EditorTabType.OBJECT]: 'panel.tabs.object',
+  [EditorTabType.LIST]: 'panel.tabs.list',
+  [EditorTabType.CHECK]: 'panel.tabs.check',
+} as const;
+
+const tabValues = Object.values(EditorTabType);
+
+export interface MapEditorProps {
+  /** Идентификатор из адреса `/map-editor/[roomId]`. */
+  roomId: string;
+}
+
+export const MapEditor = (props: MapEditorProps) => {
+  const { roomId } = props;
   const t = useTranslations('mapEditor');
   const [activeTab, setActiveTab] = useState<EditorTabType>(EditorTabType.ADD);
   const [saveState] = useState<SaveState>('saved');
 
-  const tabList: TabItem[] = [
-    { value: EditorTabType.ADD, content: t('panel.tabs.add') },
-    { value: EditorTabType.OBJECT, content: t('panel.tabs.object') },
-    { value: EditorTabType.LIST, content: t('panel.tabs.list') },
-    { value: EditorTabType.CHECK, content: t('panel.tabs.check') },
-  ];
-
-  const onTabClick = useCallback((tab: { value: string }) => {
-    if (isEditorTabType(tab.value)) {
-      setActiveTab(tab.value);
+  const handleTabChange = (value: string) => {
+    if (isEditorTabType(value)) {
+      setActiveTab(value);
     }
-  }, []);
+  };
 
   return (
-    <VStack className="app-editor h-screen min-h-[760px] bg-white font-sans text-[#09090B]">
+    <VStack
+      data-room-id={roomId}
+      className="app-editor h-screen min-h-[760px] bg-white font-sans text-[#09090B]"
+    >
       <HStack align="center" gap="4" className="h-14 border-b border-[#E4E4E7] px-4">
         <HStack gap="4" className="items-center ">
-          <Link href="/" aria-label={t('backToWarehouses')} className={iconButtonClass}>
-            <ArrIcon aria-hidden="true" width={18} height={18} />
-          </Link>
+          <Button asChild variant="ghost" size="icon">
+            <Link href="/" aria-label={t('backToWarehouses')}>
+              <Icon name="arrowLeft" strokeWidth={2} className="size-[18px]" />
+            </Link>
+          </Button>
 
           <VStack className="whitespace-nowrap">
             <Text size="sm" weight="semibold" className="whitespace-nowrap">
@@ -61,23 +70,30 @@ export const MapEditor = () => {
             </HStack>
           </VStack>
         </HStack>
-        <ModeBtns />
         <HStack max justify="end" className="items-center gap-2">
           <HStack className="items-center gap-1">
-            <BtnIcon
-              Svg={UndoIcon}
+            <Button
+              variant="ghost"
+              size="icon"
               type="button"
               aria-label={t('history.undo')}
               title={t('history.undoTitle')}
               disabled
-            />
-            <BtnIcon
-              Svg={RedoIcon}
+              className={iconButtonClass}
+            >
+              <Icon name="undo" strokeWidth={2} className="size-[17px]" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               type="button"
               aria-label={t('history.redo')}
               title={t('history.redoTitle')}
               disabled
-            />
+              className={iconButtonClass}
+            >
+              <Icon name="redo" strokeWidth={2} className="size-[17px]" />
+            </Button>
           </HStack>
           <Button variant="secondary" disabled>
             {t('save')}
@@ -90,7 +106,26 @@ export const MapEditor = () => {
           aria-label={t('panel.label')}
           className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-[#E4E4E7] bg-white"
         >
-          <Tabs onTabClick={onTabClick} data={tabList} value={activeTab} />
+          <Tabs
+            value={activeTab}
+            onValueChange={handleTabChange}
+            className="flex-none flex-col gap-0"
+          >
+            <TabsList
+              aria-label={t('panel.label')}
+              className="flex w-full flex-none gap-0 rounded-none border-b border-[#E4E4E7] bg-transparent p-0 px-3"
+            >
+              {tabValues.map((value) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="h-11 flex-1 cursor-pointer rounded-none bg-transparent px-0 text-[13px] font-normal text-[#09090B] shadow-none data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:shadow-[inset_0_-2px_0_#18181B]"
+                >
+                  {t(tabLabelKeys[value])}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </aside>
       </HStack>
     </VStack>

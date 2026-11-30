@@ -22,14 +22,16 @@ vi.mock('@/shared/i18n/routing/navigation', () => ({
 }));
 
 describe('MapEditor', () => {
+  it('принимает roomId из пропсов', () => {
+    const { container } = renderWithProviders(<MapEditor roomId="room-42" />);
+
+    expect(container.querySelector('[data-room-id="room-42"]')).toBeInTheDocument();
+  });
+
   it('рендерит шапку, тулбар, панель и сводку с числами из фикстуры', () => {
-    renderWithProviders(<MapEditor />);
+    renderWithProviders(<MapEditor roomId="room-1" />);
 
     expect(screen.getByText(m.warehouseName)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: m.modes.editor })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
     expect(screen.getByRole('button', { name: m.save })).toBeDisabled();
 
     const toolbar = screen.getByRole('toolbar', { name: m.tools.groupLabel });
@@ -46,7 +48,7 @@ describe('MapEditor', () => {
   });
 
   it('переключает активный инструмент', () => {
-    renderWithProviders(<MapEditor />);
+    renderWithProviders(<MapEditor roomId="room-1" />);
 
     const station = screen.getByRole('button', { name: m.tools.station });
     expect(station).toHaveAttribute('aria-pressed', 'false');
@@ -61,7 +63,7 @@ describe('MapEditor', () => {
   });
 
   it('меняет масштаб кнопками зума', () => {
-    renderWithProviders(<MapEditor />);
+    renderWithProviders(<MapEditor roomId="room-1" />);
 
     expect(screen.getByText('100%')).toBeInTheDocument();
 

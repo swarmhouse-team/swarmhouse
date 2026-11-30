@@ -1,4 +1,5 @@
 'use client';
+import { Button, Icon } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import type { MapSummary } from '../../model/map-summary';
 
@@ -31,9 +32,6 @@ export const EditorSummary = (props: EditorSummaryProps) => {
   );
 };
 
-const zoomButtonClass =
-  'flex size-8 cursor-pointer items-center justify-center rounded-md text-[#09090B] transition-colors hover:bg-[#F4F4F5] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
-
 interface EditorZoomProps {
   /** Текущий масштаб: 1 = 100%. */
   zoom: number;
@@ -55,69 +53,42 @@ export const EditorZoom = (props: EditorZoomProps) => {
       aria-label={t('groupLabel')}
       className="absolute right-4 bottom-4 flex items-center rounded-[10px] border border-[#E4E4E7] bg-white p-1"
     >
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-sm"
         aria-label={t('zoomOut')}
         disabled={!canZoomOut}
         onClick={onZoomOut}
-        className={zoomButtonClass}
+        className="rounded-md text-[#09090B] hover:bg-[#F4F4F5]"
       >
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        >
-          <path d="M5 12h14" />
-        </svg>
-      </button>
+        <Icon name="minus" strokeWidth={2} />
+      </Button>
       <span aria-live="polite" className="min-w-12 text-center text-xs font-medium">
         {Math.round(zoom * 100)}%
       </span>
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon-sm"
         aria-label={t('zoomIn')}
         disabled={!canZoomIn}
         onClick={onZoomIn}
-        className={zoomButtonClass}
+        className="rounded-md text-[#09090B] hover:bg-[#F4F4F5]"
       >
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-        >
-          <path d="M5 12h14" />
-          <path d="M12 5v14" />
-        </svg>
-      </button>
+        <Icon name="plus" strokeWidth={2} />
+      </Button>
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-[#E4E4E7]" />
-      <button type="button" aria-label={t('fit')} onClick={onZoomFit} className={zoomButtonClass}>
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-          <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
-          <path d="M3 16v3a2 2 0 0 0 2 2h3" />
-          <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-        </svg>
-      </button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t('fit')}
+        onClick={onZoomFit}
+        className="rounded-md text-[#09090B] hover:bg-[#F4F4F5]"
+      >
+        <Icon name="maximize" strokeWidth={2} />
+      </Button>
     </div>
   );
 };

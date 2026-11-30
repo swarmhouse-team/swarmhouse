@@ -1,5 +1,5 @@
 import { DetailedHTMLProps, HTMLAttributes, ReactNode } from 'react';
-import { classNames, Mods } from '@/shared/lib/classNames/classNames';
+import { cn } from '@robots/ui';
 import cls from './Flex.module.scss';
 export type FlexJustify = 'start' | 'center' | 'end' | 'between';
 export type FlexAlign = 'start' | 'center' | 'end';
@@ -64,12 +64,8 @@ export const Flex = (props: FlexProps) => {
     gap && gapClasses[gap],
   ];
 
-  const mods: Mods = {
-    ['w-100']: max,
-  };
-
   return (
-    <div className={classNames('flex', mods, classes)} {...otherProps}>
+    <div className={cn('flex', max && 'w-full', classes)} {...otherProps}>
       {children}
     </div>
   );

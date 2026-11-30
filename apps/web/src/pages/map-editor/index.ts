@@ -1,2 +1,2 @@
 export { MapEditor } from './ui/map-editor';
-export { EditorTabType, type TabItem } from './model/types';
+export { EditorTabType } from './model/types';
