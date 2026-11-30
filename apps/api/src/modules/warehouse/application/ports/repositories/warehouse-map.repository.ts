@@ -46,6 +46,7 @@ export type SaveMapResult =
  * this check. See `SaveMapResult`.
  */
 export interface WarehouseMapRepository {
+  warehouseIdForMap(mapId: string): Promise<string | null>;
   insert(map: WarehouseMap): Promise<void>;
 
   findById(mapId: string): Promise<StoredWarehouseMap | null>;

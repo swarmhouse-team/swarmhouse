@@ -1,3 +1,4 @@
+import { ownerAccess } from '../../testing/owner-fixture';
 import { describe, expect, it } from 'vitest';
 
 import { WarehouseMap, type WarehouseMapSnapshot } from '../../../domain/entities/warehouse-map';
@@ -49,7 +50,10 @@ describe('GetWarehouseMap', () => {
     const stored = snapshot();
     const { maps, calls } = repository({ snapshot: stored, version: 4 });
 
-    const result = await new GetWarehouseMap(maps).execute({ mapId: MAP_ID });
+    const result = await new GetWarehouseMap(ownerAccess, maps).execute({
+      actorUserId: 'owner',
+      mapId: MAP_ID,
+    });
 
     expect(calls).toEqual([`findById:${MAP_ID}`]);
     expect(result).toEqual({ snapshot: stored, version: 4 });
@@ -59,7 +63,10 @@ describe('GetWarehouseMap', () => {
     const stored = snapshot();
     const { maps, calls } = repository({ snapshot: stored, version: 1 });
 
-    const result = await new GetWarehouseMap(maps).execute({ warehouseId: WAREHOUSE_ID });
+    const result = await new GetWarehouseMap(ownerAccess, maps).execute({
+      actorUserId: 'owner',
+      warehouseId: WAREHOUSE_ID,
+    });
 
     expect(calls).toEqual([`findByWarehouseId:${WAREHOUSE_ID}`]);
     expect(result.version).toBe(1);
@@ -68,7 +75,12 @@ describe('GetWarehouseMap', () => {
 
   it('reports a missing map by the lookup key that was used', async () => {
     const byMap = repository(null);
-    await expect(new GetWarehouseMap(byMap.maps).execute({ mapId: 'missing' })).rejects.toEqual(
+    await expect(
+      new GetWarehouseMap(ownerAccess, byMap.maps).execute({
+        actorUserId: 'owner',
+        mapId: 'missing',
+      }),
+    ).rejects.toEqual(
       expect.objectContaining({
         name: 'WarehouseMapNotFoundError',
         details: { mapId: 'missing' },
@@ -78,10 +90,16 @@ describe('GetWarehouseMap', () => {
 
     const byWarehouse = repository(null);
     await expect(
-      new GetWarehouseMap(byWarehouse.maps).execute({ warehouseId: 'missing' }),
+      new GetWarehouseMap(ownerAccess, byWarehouse.maps).execute({
+        actorUserId: 'owner',
+        warehouseId: 'missing',
+      }),
     ).rejects.toBeInstanceOf(WarehouseMapNotFoundError);
     await expect(
-      new GetWarehouseMap(byWarehouse.maps).execute({ warehouseId: 'missing' }),
+      new GetWarehouseMap(ownerAccess, byWarehouse.maps).execute({
+        actorUserId: 'owner',
+        warehouseId: 'missing',
+      }),
     ).rejects.toMatchObject({ details: { warehouseId: 'missing' } });
   });
 
@@ -91,14 +109,20 @@ describe('GetWarehouseMap', () => {
     const corrupted = repository({ snapshot: stored, version: 2 });
 
     await expect(
-      new GetWarehouseMap(corrupted.maps).execute({ mapId: MAP_ID }),
+      new GetWarehouseMap(ownerAccess, corrupted.maps).execute({
+        actorUserId: 'owner',
+        mapId: MAP_ID,
+      }),
     ).rejects.toBeInstanceOf(CorruptedMapStateError);
     expect(corrupted.calls).toEqual([`findById:${MAP_ID}`]);
 
     const failure = new Error('database unavailable');
     const broken = repository(null, failure);
     await expect(
-      new GetWarehouseMap(broken.maps).execute({ warehouseId: WAREHOUSE_ID }),
+      new GetWarehouseMap(ownerAccess, broken.maps).execute({
+        actorUserId: 'owner',
+        warehouseId: WAREHOUSE_ID,
+      }),
     ).rejects.toBe(failure);
   });
 });

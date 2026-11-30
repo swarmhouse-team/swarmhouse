@@ -48,10 +48,10 @@ export interface WarehouseRepository {
   save(warehouse: Warehouse, updatedAt: Date): Promise<SaveWarehouseResult>;
 
   /**
-   * All warehouses, without map content.
+   * Warehouses the user belongs to, without map content.
    * Order is `createdAt` descending, nulls last, then `id` descending.
    */
-  list(): Promise<StoredWarehouse[]>;
+  listForUser(userId: string): Promise<StoredWarehouse[]>;
 
   delete(warehouseId: string): Promise<DeleteWarehouseResult>;
 }

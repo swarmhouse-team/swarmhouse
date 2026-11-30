@@ -19,6 +19,7 @@ import { AuthService } from './auth.service';
       }),
     }),
   ],
+  exports: [AuthService],
   controllers: [AuthController],
   providers: [AuthService, { provide: APP_GUARD, useClass: AuthGuard }],
 })

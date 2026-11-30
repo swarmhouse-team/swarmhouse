@@ -50,8 +50,9 @@ export class PrismaWarehouseRepository implements WarehouseRepository {
     return result.count === 1 ? { status: 'saved' } : { status: 'not_found' };
   }
 
-  async list(): Promise<StoredWarehouse[]> {
+  async listForUser(userId: string): Promise<StoredWarehouse[]> {
     const rows = await this.transaction.db.warehouseRecord.findMany({
+      where: { members: { some: { userId } } },
       select: warehouseSelect,
       orderBy: [...warehouseListOrder],
     });

@@ -3,6 +3,7 @@ model User {
   email        String           @unique
   passwordHash String
   name         String
+  memberships  WarehouseMember[]
   sessions     RefreshSession[]
 }
 

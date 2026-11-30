@@ -92,13 +92,24 @@ export class AuthService {
    * Проверка access-JWT. Используется и guardами HTTP, и WebSocket-шлюзом.
    * Бросает 401 при невалидном или просроченном токене.
    */
-  async verifyAccessToken(token: string): Promise<AccessPayload> {
+  async verifyAccessToken(token: string): Promise<AccessPayload & { exp: number }> {
+    let payload: Record<string, unknown>;
     try {
-      const payload = await this.jwtService.verifyAsync<AccessPayload>(token);
-      return { sub: payload.sub, email: payload.email };
+      payload = await this.jwtService.verifyAsync<Record<string, unknown>>(token);
     } catch {
       throw new UnauthorizedException('Недействительный токен');
     }
+    const { sub, email, exp } = payload;
+    if (
+      typeof sub !== 'string' ||
+      !sub ||
+      typeof email !== 'string' ||
+      typeof exp !== 'number' ||
+      !Number.isSafeInteger(exp)
+    ) {
+      throw new UnauthorizedException('Недействительный токен');
+    }
+    return { sub, email, exp };
   }
 
   private async issueSession(user: Omit<User, 'passwordHash'>): Promise<SessionTokens> {

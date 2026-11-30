@@ -1,3 +1,4 @@
+import { ownerAccess } from '../../testing/owner-fixture';
 import { describe, expect, it } from 'vitest';
 
 import { CacheError } from '../../../../../cache/application/errors/cache.error';
@@ -17,10 +18,7 @@ import {
 import { RecordingCache } from '../../../../../common/testing/recording-cache';
 import { stubWarehouses, stubMaps } from '../../testing/stub-warehouse-repositories';
 import { FakeTransaction } from '../../../../../common/testing/fake-transaction';
-import {
-  WAREHOUSE_LIST_CACHE_KEY,
-  warehouseDetailsCacheKey,
-} from '../../queries/warehouse-cache.policy';
+import { warehouseDetailsCacheKey } from '../../queries/warehouse-cache.policy';
 import { DeleteWarehouse } from './delete-warehouse.use-case';
 
 interface Harness {
@@ -68,7 +66,15 @@ function createHarness(options?: {
     },
   });
   return {
-    useCase: new DeleteWarehouse(transaction, warehouses, maps, cache, logger, notifier),
+    useCase: new DeleteWarehouse(
+      ownerAccess,
+      transaction,
+      warehouses,
+      maps,
+      cache,
+      logger,
+      notifier,
+    ),
     calls,
     logs,
     notices,
@@ -81,13 +87,10 @@ describe('DeleteWarehouse', () => {
   it('deletes maps before the warehouse', async () => {
     const harness = createHarness();
 
-    await harness.useCase.execute({ warehouseId: 'wh-1' });
+    await harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' });
 
     expect(harness.calls).toEqual(['findById:wh-1', 'delete-maps:wh-1', 'delete-warehouse:wh-1']);
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey('wh-1'),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey('wh-1')]);
     expect(harness.logs).toEqual([
       {
         level: 'info',
@@ -101,12 +104,9 @@ describe('DeleteWarehouse', () => {
     const harness = createHarness();
     harness.cache.deleteErrors.push(new CacheError('unavailable'));
 
-    await harness.useCase.execute({ warehouseId: 'wh-1' });
+    await harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' });
 
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey('wh-1'),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey('wh-1')]);
     expect(harness.logs[0]).toMatchObject({
       event: 'warehouse.cache.invalidate_failed',
       context: { kind: 'unavailable' },
@@ -116,7 +116,9 @@ describe('DeleteWarehouse', () => {
   it('does not delete when the warehouse is missing', async () => {
     const harness = createHarness({ found: null });
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).rejects.toMatchObject({
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).rejects.toMatchObject({
       name: 'WarehouseNotFoundError',
       details: { warehouseId: 'wh-1' },
     });
@@ -127,7 +129,9 @@ describe('DeleteWarehouse', () => {
   it('deletes a warehouse that has no maps', async () => {
     const harness = createHarness();
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).resolves.toBeUndefined();
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).resolves.toBeUndefined();
     expect(harness.calls).toContain('delete-maps:wh-1');
     expect(harness.calls).toContain('delete-warehouse:wh-1');
   });
@@ -136,7 +140,9 @@ describe('DeleteWarehouse', () => {
     const failure = new Error('maps unavailable');
     const harness = createHarness({ deleteMapsError: failure });
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).rejects.toBe(failure);
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).rejects.toBe(failure);
     expect(harness.calls).not.toContain('delete-warehouse:wh-1');
   });
 
@@ -144,15 +150,17 @@ describe('DeleteWarehouse', () => {
     const failure = new Error('warehouse unavailable');
     const harness = createHarness({ deleteWarehouseError: failure });
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).rejects.toBe(failure);
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).rejects.toBe(failure);
   });
 
   it('rejects when the warehouse disappears before delete', async () => {
     const harness = createHarness({ deleteResult: { status: 'not_found' } });
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).rejects.toBeInstanceOf(
-      WarehouseNotFoundError,
-    );
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).rejects.toBeInstanceOf(WarehouseNotFoundError);
     expect(harness.calls).toContain('delete-maps:wh-1');
     expect(harness.calls).toContain('delete-warehouse:wh-1');
   });
@@ -165,7 +173,9 @@ describe('DeleteWarehouse', () => {
       },
     });
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).rejects.toBe(failure);
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).rejects.toBe(failure);
     expect(harness.cache.deleted).toEqual([]);
     expect(harness.logs).toEqual([]);
   });
@@ -177,9 +187,11 @@ describe('DeleteWarehouse', () => {
     });
     const harness = createHarness({ afterCallback: () => gate });
     let settled = false;
-    const pending = harness.useCase.execute({ warehouseId: 'wh-1' }).finally(() => {
-      settled = true;
-    });
+    const pending = harness.useCase
+      .execute({ actorUserId: 'owner', warehouseId: 'wh-1' })
+      .finally(() => {
+        settled = true;
+      });
 
     await Promise.resolve();
     expect(settled).toBe(false);
@@ -202,25 +214,26 @@ describe('DeleteWarehouse', () => {
   it('does not publish when the warehouse is missing', async () => {
     const harness = createHarness({ found: null });
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).rejects.toMatchObject({
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).rejects.toMatchObject({
       name: 'WarehouseNotFoundError',
     });
     expect(harness.notices).toEqual([]);
   });
 
-  it('deletes the list key and publishes when the details delete throws', async () => {
+  it('publishes when the details delete throws', async () => {
     const harness = createHarness();
     harness.cache.unexpectedDeleteError = new Error('redis://secret');
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).resolves.toBeUndefined();
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey('wh-1'),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).resolves.toBeUndefined();
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey('wh-1')]);
     expect(harness.notices).toEqual([
       { type: 'warehouseDeleted', notice: { warehouseId: 'wh-1' } },
     ]);
-    expect(harness.logs.filter((entry) => entry.level === 'error')).toHaveLength(2);
+    expect(harness.logs.filter((entry) => entry.level === 'error')).toHaveLength(1);
     expect(JSON.stringify(harness.logs)).not.toContain('redis://secret');
   });
 
@@ -228,7 +241,9 @@ describe('DeleteWarehouse', () => {
     const harness = createHarness();
     harness.failNotifier(new Error('socket down'));
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).resolves.toBeUndefined();
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).resolves.toBeUndefined();
     expect(harness.notices).toEqual([
       { type: 'warehouseDeleted', notice: { warehouseId: 'wh-1' } },
     ]);
@@ -245,11 +260,10 @@ describe('DeleteWarehouse', () => {
     harness.cache.unexpectedDeleteError = new Error('redis://secret');
     harness.failNotifier(new Error('socket down'));
 
-    await expect(harness.useCase.execute({ warehouseId: 'wh-1' })).resolves.toBeUndefined();
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey('wh-1'),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: 'wh-1' }),
+    ).resolves.toBeUndefined();
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey('wh-1')]);
     expect(harness.notices).toEqual([
       { type: 'warehouseDeleted', notice: { warehouseId: 'wh-1' } },
     ]);
