@@ -101,7 +101,7 @@ export function findRoute(request: RoutingRequest): RoutingResult {
   const startNode = createStartNode(request);
 
   const openSet: SearchNode[] = [startNode];
-  const closedSet = new Set<string>();
+  const discoveredSet = new Set<string>([getNodeKey(startNode)]);
 
   const endTick = request.currentTick + request.maxSearchTicks;
 
@@ -114,19 +114,7 @@ export function findRoute(request: RoutingRequest): RoutingResult {
       break;
     }
 
-    const currentKey = getNodeKey(current);
-
-    if (closedSet.has(currentKey)) {
-      continue;
-    }
-
-    closedSet.add(currentKey);
-
-    if (
-      current.parent !== null &&
-      isGoalReached(current, request.goal) &&
-      isGoalSafe(current, request, reservations)
-    ) {
+    if (isGoalReached(current, request.goal) && isGoalSafe(current, request, reservations)) {
       return {
         success: true,
         route: reconstructRoute(current, request),
@@ -143,10 +131,11 @@ export function findRoute(request: RoutingRequest): RoutingResult {
     for (const neighbor of neighbors) {
       const neighborKey = getNodeKey(neighbor);
 
-      if (closedSet.has(neighborKey)) {
+      if (discoveredSet.has(neighborKey)) {
         continue;
       }
 
+      discoveredSet.add(neighborKey);
       openSet.push(neighbor);
     }
   }
