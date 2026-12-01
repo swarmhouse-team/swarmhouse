@@ -1,65 +1,13 @@
-import type { RobotRoute, Task, RobotState, RobotWaitingReason } from '../contracts';
-import type { SimulationState, SimulationEvent } from './types';
+import type { Task, RobotState } from '../contracts';
+
+import type { SimulationState, SimulationCommand, CommandResult, SimulationEvent } from './types';
+
 import {
   validateRouteActions,
   isCellOccupiedAtTick,
   isSwapConflict,
   isHandlingCargo,
 } from './utils';
-
-export type SimulationCommand =
-  | {
-      type: 'SET_ROUTE';
-      route: RobotRoute;
-    }
-  | {
-      type: 'FAULT_ROBOT';
-      robotId: string;
-    }
-  | {
-      type: 'RESTORE_ROBOT';
-      robotId: string;
-    }
-  | {
-      type: 'SET_ROBOT_WAITING';
-      robotId: string;
-      reason: RobotWaitingReason;
-    }
-  | {
-      type: 'CREATE_TASK';
-      task: Task;
-    }
-  | {
-      type: 'ASSIGN_TASK';
-      taskId: string;
-      robotId: string;
-    };
-
-export type CommandErrorCode =
-  | 'ROBOT_NOT_FOUND'
-  | 'INVALID_ROUTE'
-  | 'INVALID_ROBOT_STATE'
-  | 'TASK_ALREADY_EXISTS'
-  | 'TASK_NOT_FOUND'
-  | 'INVALID_TASK_STATE';
-
-export type CommandError = {
-  code: CommandErrorCode;
-  robotId?: string;
-  taskId?: string;
-  message: string;
-};
-
-export type CommandResult =
-  | {
-      success: true;
-      state: SimulationState;
-      events: readonly SimulationEvent[];
-    }
-  | {
-      success: false;
-      error: CommandError;
-    };
 
 export function applyCommand(state: SimulationState, command: SimulationCommand): CommandResult {
   switch (command.type) {
@@ -197,6 +145,116 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
             robotId: robot.id,
           },
         ],
+      };
+    }
+    case 'FAIL_TASK': {
+      const task = state.tasks.find((task) => task.id === command.taskId);
+
+      if (!task) {
+        return {
+          success: false,
+          error: {
+            code: 'TASK_NOT_FOUND',
+            taskId: command.taskId,
+            message: 'Task not found',
+          },
+        };
+      }
+
+      if (task.status === 'queued') {
+        const failedTask: Task = {
+          ...task,
+          status: 'failed',
+          failureReason: command.failureReason,
+        };
+
+        return {
+          success: true,
+          state: {
+            ...state,
+            tasks: state.tasks.map((item) => (item.id === task.id ? failedTask : item)),
+          },
+          events: [
+            {
+              type: 'TASK_FAILED',
+              taskId: task.id,
+              failureReason: command.failureReason,
+            },
+          ],
+        };
+      }
+
+      if (
+        task.status !== 'in_progress' ||
+        (task.phase !== 'TO_PICKUP' && task.phase !== 'TO_DELIVERY')
+      ) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_TASK_STATE',
+            taskId: task.id,
+            message: 'Task cannot fail in its current state',
+          },
+        };
+      }
+
+      const robot = state.robots.find((robot) => robot.id === task.robotId);
+
+      if (!robot) {
+        return {
+          success: false,
+          error: {
+            code: 'ROBOT_NOT_FOUND',
+            robotId: task.robotId,
+            taskId: task.id,
+            message: 'Assigned robot not found',
+          },
+        };
+      }
+
+      const failedTask: Task = {
+        ...task,
+        status: 'failed',
+        failureReason: command.failureReason,
+      };
+
+      const nextRobotStatus: RobotState['status'] =
+        task.phase === 'TO_DELIVERY' || robot.status === 'fault' ? 'fault' : 'idle';
+
+      const events: SimulationEvent[] = [
+        {
+          type: 'TASK_FAILED',
+          taskId: task.id,
+          robotId: robot.id,
+          phase: task.phase,
+          failureReason: command.failureReason,
+        },
+      ];
+
+      if (nextRobotStatus === 'fault' && robot.status !== 'fault') {
+        events.push({
+          type: 'ROBOT_FAULT',
+          robotId: robot.id,
+        });
+      }
+
+      return {
+        success: true,
+        state: {
+          ...state,
+          tasks: state.tasks.map((item) => (item.id === task.id ? failedTask : item)),
+          robots: state.robots.map((item) =>
+            item.id === robot.id
+              ? {
+                  ...item,
+                  status: nextRobotStatus,
+                  waitingReason: undefined,
+                }
+              : item,
+          ),
+          routes: state.routes.filter((route) => route.robotId !== robot.id),
+        },
+        events,
       };
     }
     case 'SET_ROUTE': {
@@ -362,6 +420,44 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
         events: [],
       };
     }
+    case 'CANCEL_ROUTE': {
+      const robot = state.robots.find((robot) => robot.id === command.robotId);
+
+      if (!robot) {
+        return {
+          success: false,
+          error: {
+            code: 'ROBOT_NOT_FOUND',
+            robotId: command.robotId,
+            message: `Robot ${command.robotId} not found`,
+          },
+        };
+      }
+
+      const hasRoute = state.routes.some((route) => route.robotId === robot.id);
+
+      if (!hasRoute) {
+        return {
+          success: true,
+          state,
+          events: [],
+        };
+      }
+
+      return {
+        success: true,
+        state: {
+          ...state,
+          routes: state.routes.filter((route) => route.robotId !== robot.id),
+        },
+        events: [
+          {
+            type: 'ROUTE_CANCELLED',
+            robotId: robot.id,
+          },
+        ],
+      };
+    }
     case 'SET_ROBOT_WAITING': {
       const robot = state.robots.find((robot) => robot.id === command.robotId);
 
@@ -418,6 +514,57 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
             type: 'ROBOT_WAITING',
             robotId: robot.id,
             reason: command.reason,
+          },
+        ],
+      };
+    }
+    case 'RESUME_ROBOT': {
+      const robot = state.robots.find((robot) => robot.id === command.robotId);
+
+      if (!robot) {
+        return {
+          success: false,
+          error: {
+            code: 'ROBOT_NOT_FOUND',
+            robotId: command.robotId,
+            message: 'Robot not found',
+          },
+        };
+      }
+
+      if (robot.status !== 'waiting') {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_ROBOT_STATE',
+            robotId: robot.id,
+            message: `Robot ${robot.id} is not waiting`,
+          },
+        };
+      }
+
+      const hasActiveTask = state.tasks.some(
+        (task) => task.robotId === robot.id && task.status === 'in_progress',
+      );
+
+      return {
+        success: true,
+        state: {
+          ...state,
+          robots: state.robots.map((item) =>
+            item.id === robot.id
+              ? {
+                  ...item,
+                  status: hasActiveTask ? 'busy' : 'idle',
+                  waitingReason: undefined,
+                }
+              : item,
+          ),
+        },
+        events: [
+          {
+            type: 'ROBOT_RESUMED',
+            robotId: robot.id,
           },
         ],
       };
@@ -489,6 +636,21 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
             code: 'INVALID_ROBOT_STATE',
             robotId: command.robotId,
             message: `Robot ${command.robotId} is not in fault state`,
+          },
+        };
+      }
+      const hasUndeliveredCargo = state.tasks.some(
+        (task) =>
+          task.robotId === robot.id && task.status === 'failed' && task.phase === 'TO_DELIVERY',
+      );
+
+      if (hasUndeliveredCargo) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_ROBOT_STATE',
+            robotId: robot.id,
+            message: `Robot ${robot.id} still carries undelivered cargo`,
           },
         };
       }

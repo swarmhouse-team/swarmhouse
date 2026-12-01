@@ -4,8 +4,11 @@ export type {
   TickResult,
   SimulationError,
   SimulationErrorCode,
+  SimulationCommand,
+  CommandResult,
+  CommandError,
+  CommandErrorCode,
 } from './types';
 
-export type { SimulationCommand, CommandResult, CommandError, CommandErrorCode } from './commands';
-
+export { applyCommand } from './commands';
 export { tick } from './tick';

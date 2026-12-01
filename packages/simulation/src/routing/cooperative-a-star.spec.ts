@@ -188,6 +188,28 @@ describe('findRoute', () => {
 
   // Goal positions and orientation
 
+  it('turns 180 degrees when already at the goal position', () => {
+    const request = createRequest({
+      robot: createRobot({
+        direction: 'DOWN',
+      }),
+      goal: {
+        positions: [{ x: 0, y: 0 }],
+        direction: 'UP',
+      },
+    });
+
+    const route = getRoute(findRoute(request));
+
+    expect(route.steps).toHaveLength(2);
+
+    for (const step of route.steps) {
+      expect(['TURN_LEFT', 'TURN_RIGHT']).toContain(step.action);
+      expect(step.position).toEqual({ x: 0, y: 0 });
+    }
+
+    expect(route.steps.at(-1)?.direction).toBe('UP');
+  });
   it('selects the nearest reachable goal position', () => {
     const request = createRequest({
       goal: {
@@ -279,7 +301,7 @@ describe('findRoute', () => {
     ]);
   });
 
-  it('returns a non-empty route when already at the goal', () => {
+  it('returns an empty route when already at the goal', () => {
     const request = createRequest({
       goal: {
         positions: [{ x: 0, y: 0 }],
@@ -288,15 +310,12 @@ describe('findRoute', () => {
 
     const route = getRoute(findRoute(request));
 
-    expect(route.steps).toHaveLength(1);
-
-    expect(route.steps.at(-1)?.position).toEqual({
-      x: 0,
-      y: 0,
-    });
+    expect(route.steps).toEqual([]);
+    expect(route.robotId).toBe(request.robot.id);
+    expect(route.startTick).toBe(request.currentTick);
   });
 
-  it('waits when already at the goal with the required direction', () => {
+  it('returns an empty route when already at the goal with the required direction', () => {
     const request = createRequest({
       goal: {
         positions: [{ x: 0, y: 0 }],
@@ -306,14 +325,9 @@ describe('findRoute', () => {
 
     const route = getRoute(findRoute(request));
 
-    expect(route.steps).toEqual([
-      {
-        tick: 1,
-        action: 'WAIT',
-        position: { x: 0, y: 0 },
-        direction: 'RIGHT',
-      },
-    ]);
+    expect(route.steps).toEqual([]);
+    expect(route.robotId).toBe(request.robot.id);
+    expect(route.startTick).toBe(request.currentTick);
   });
 
   // Stationary robots
@@ -511,7 +525,58 @@ describe('findRoute', () => {
   });
 
   // Goal safety
+  it('does not return an empty route when the current goal is reserved in the future', () => {
+    const robot = createRobot({
+      direction: 'DOWN',
+    });
 
+    const movingRobot = createRobot({
+      id: 'robot-b',
+      position: { x: 3, y: 0 },
+      direction: 'LEFT',
+      status: 'busy',
+    });
+
+    const movingRoute: RobotRoute = {
+      robotId: movingRobot.id,
+      startTick: 0,
+      steps: [
+        {
+          tick: 1,
+          action: 'FORWARD',
+          position: { x: 2, y: 0 },
+          direction: 'LEFT',
+        },
+        {
+          tick: 2,
+          action: 'FORWARD',
+          position: { x: 1, y: 0 },
+          direction: 'LEFT',
+        },
+        {
+          tick: 3,
+          action: 'FORWARD',
+          position: { x: 0, y: 0 },
+          direction: 'LEFT',
+        },
+      ],
+    };
+
+    const request = createRequest({
+      robot,
+      robots: [robot, movingRobot],
+      routes: [movingRoute],
+      goal: {
+        positions: [{ x: 0, y: 0 }],
+      },
+      maxSearchTicks: 6,
+    });
+
+    expect(findRoute(request)).toEqual({
+      success: false,
+      reason: 'SEARCH_LIMIT',
+    });
+  });
   it('does not finish at a goal reserved by another robot in the future', () => {
     const robot = createRobot();
 
@@ -593,7 +658,21 @@ describe('findRoute', () => {
   });
 
   // Search horizon
+  it('returns an empty route when already at the goal with a zero search horizon', () => {
+    const request = createRequest({
+      goal: {
+        positions: [{ x: 0, y: 0 }],
+        direction: 'RIGHT',
+      },
+      maxSearchTicks: 0,
+    });
 
+    const route = getRoute(findRoute(request));
+
+    expect(route.steps).toEqual([]);
+    expect(route.robotId).toBe(request.robot.id);
+    expect(route.startTick).toBe(request.currentTick);
+  });
   it('finds a route ending exactly at the search horizon', () => {
     const request = createRequest({
       maxSearchTicks: 3,

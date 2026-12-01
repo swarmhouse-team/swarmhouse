@@ -44,8 +44,8 @@ function createRoute(robotId: string, steps: readonly RouteStep[], startTick = 0
 }
 
 function createTask(
-  overrides: Partial<Extract<Task, { status: 'queued' | 'completed' }>> = {},
-): Task {
+  overrides: Partial<Pick<Task, 'id' | 'pickupStationId' | 'deliveryStationId'>> = {},
+): Extract<Task, { status: 'queued' }> {
   return {
     id: 'task-1',
     pickupStationId: 'station-1',
@@ -636,10 +636,11 @@ describe('applyCommand', () => {
     it('should keep a robot with a completed task idle', () => {
       const robot = createRobot();
 
-      const task = createTask({
+      const task: Task = {
+        ...createTask(),
         status: 'completed',
         robotId: robot.id,
-      });
+      };
 
       const route = createRoute(robot.id, [
         {
@@ -1327,6 +1328,279 @@ describe('applyCommand', () => {
       if (!result.success) {
         expect(result.error.code).toBe('INVALID_ROUTE');
       }
+    });
+  });
+  describe('CANCEL_ROUTE', () => {
+    it('should cancel an existing route', () => {
+      const robot = createRobot();
+
+      const route = createRoute(robot.id, [
+        {
+          tick: 1,
+          action: 'FORWARD',
+          position: { x: 2, y: 2 },
+          direction: 'UP',
+        },
+      ]);
+
+      const state = createState({
+        robots: [robot],
+        routes: [route],
+      });
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: robot.id,
+      });
+
+      if (!result.success) {
+        throw new Error(result.error.message);
+      }
+
+      expect(result.state.routes).toEqual([]);
+    });
+
+    it('should emit ROUTE_CANCELLED event', () => {
+      const robot = createRobot();
+
+      const route = createRoute(robot.id, [
+        {
+          tick: 1,
+          action: 'FORWARD',
+          position: { x: 2, y: 2 },
+          direction: 'UP',
+        },
+      ]);
+
+      const state = createState({
+        robots: [robot],
+        routes: [route],
+      });
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: robot.id,
+      });
+
+      if (!result.success) {
+        throw new Error(result.error.message);
+      }
+
+      expect(result.events).toEqual([
+        {
+          type: 'ROUTE_CANCELLED',
+          robotId: robot.id,
+        },
+      ]);
+    });
+
+    it('should preserve idle robot state when cancelling a home route', () => {
+      const robot = createRobot({
+        status: 'idle',
+      });
+
+      const route = createRoute(
+        robot.id,
+        [
+          {
+            tick: 6,
+            action: 'FORWARD',
+            position: { x: 2, y: 2 },
+            direction: 'UP',
+          },
+        ],
+        5,
+      );
+
+      const state = createState({
+        tick: 5,
+        robots: [robot],
+        routes: [route],
+      });
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: robot.id,
+      });
+
+      if (!result.success) {
+        throw new Error(result.error.message);
+      }
+
+      expect(result.state.robots).toEqual([robot]);
+      expect(result.state.routes).toEqual([]);
+      expect(result.state.tasks).toEqual([]);
+      expect(result.state.tick).toBe(5);
+    });
+
+    it.each(['TO_PICKUP', 'TO_DELIVERY'] as const)(
+      'should preserve robot state and active task in %s phase',
+      (phase) => {
+        const robot = createRobot({
+          status: 'busy',
+        });
+
+        const task: Task = {
+          ...createTask(),
+          robotId: robot.id,
+          status: 'in_progress',
+          phase,
+        };
+
+        const route = createRoute(robot.id, [
+          {
+            tick: 1,
+            action: 'FORWARD',
+            position: { x: 2, y: 2 },
+            direction: 'UP',
+          },
+        ]);
+
+        const state = createState({
+          robots: [robot],
+          routes: [route],
+          tasks: [task],
+        });
+
+        const result = applyCommand(state, {
+          type: 'CANCEL_ROUTE',
+          robotId: robot.id,
+        });
+
+        if (!result.success) {
+          throw new Error(result.error.message);
+        }
+
+        expect(result.state.robots).toEqual([robot]);
+        expect(result.state.tasks).toEqual([task]);
+        expect(result.state.routes).toEqual([]);
+        expect(result.state.tick).toBe(state.tick);
+      },
+    );
+
+    it('should preserve other robots and their routes', () => {
+      const robotA = createRobot({
+        id: 'robot-a',
+      });
+
+      const robotB = createRobot({
+        id: 'robot-b',
+        position: { x: 10, y: 10 },
+      });
+
+      const routeA = createRoute(robotA.id, [
+        {
+          tick: 1,
+          action: 'FORWARD',
+          position: { x: 2, y: 2 },
+          direction: 'UP',
+        },
+      ]);
+
+      const routeB = createRoute(robotB.id, [
+        {
+          tick: 1,
+          action: 'FORWARD',
+          position: { x: 10, y: 9 },
+          direction: 'UP',
+        },
+      ]);
+
+      const state = createState({
+        robots: [robotA, robotB],
+        routes: [routeA, routeB],
+      });
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: robotA.id,
+      });
+
+      if (!result.success) {
+        throw new Error(result.error.message);
+      }
+
+      expect(result.state.robots).toEqual([robotA, robotB]);
+      expect(result.state.routes).toEqual([routeB]);
+
+      expect(result.events).toEqual([
+        {
+          type: 'ROUTE_CANCELLED',
+          robotId: robotA.id,
+        },
+      ]);
+    });
+
+    it('should succeed without changes when the robot has no route', () => {
+      const robot = createRobot();
+
+      const state = createState({
+        robots: [robot],
+      });
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: robot.id,
+      });
+
+      expect(result).toEqual({
+        success: true,
+        state,
+        events: [],
+      });
+
+      if (result.success) {
+        expect(result.state).toBe(state);
+      }
+    });
+
+    it('should reject an unknown robot', () => {
+      const state = createState();
+
+      const originalState = structuredClone(state);
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: 'unknown-robot',
+      });
+
+      expect(result).toMatchObject({
+        success: false,
+        error: {
+          code: 'ROBOT_NOT_FOUND',
+          robotId: 'unknown-robot',
+        },
+      });
+
+      expect(state).toEqual(originalState);
+    });
+
+    it('should not mutate the original state when cancelling a route', () => {
+      const robot = createRobot();
+
+      const route = createRoute(robot.id, [
+        {
+          tick: 1,
+          action: 'FORWARD',
+          position: { x: 2, y: 2 },
+          direction: 'UP',
+        },
+      ]);
+
+      const state = createState({
+        robots: [robot],
+        routes: [route],
+      });
+
+      const originalState = structuredClone(state);
+
+      const result = applyCommand(state, {
+        type: 'CANCEL_ROUTE',
+        robotId: robot.id,
+      });
+
+      expect(result.success).toBe(true);
+      expect(state).toEqual(originalState);
     });
   });
   describe('SET_ROBOT_WAITING', () => {
@@ -2412,9 +2686,11 @@ describe('ASSIGN_TASK', () => {
     {
       status: 'in_progress',
       phase: 'TO_PICKUP',
+      robotId: 'robot-1',
     },
     {
       status: 'completed',
+      robotId: 'robot-1',
     },
     {
       status: 'failed',
@@ -2573,5 +2849,245 @@ describe('ASSIGN_TASK', () => {
     });
 
     expect(state).toEqual(originalState);
+  });
+});
+
+function createActiveTask(
+  robotId: string,
+  phase: 'TO_PICKUP' | 'TO_DELIVERY' = 'TO_PICKUP',
+): Extract<Task, { status: 'in_progress'; phase: 'TO_PICKUP' | 'TO_DELIVERY' }> {
+  return { ...createTask(), robotId, status: 'in_progress', phase };
+}
+
+describe('FAIL_TASK', () => {
+  it('should fail a queued task', () => {
+    const task = createTask();
+    const state = createState({ tasks: [task] });
+    const original = structuredClone(state);
+    const result = applyCommand(state, {
+      type: 'FAIL_TASK',
+      taskId: task.id,
+      failureReason: 'NO_PATH',
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.state).toEqual({
+      ...state,
+      tasks: [{ ...task, status: 'failed', failureReason: 'NO_PATH' }],
+    });
+    expect(result.events).toEqual([
+      { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_PATH' },
+    ]);
+    expect(state).toEqual(original);
+  });
+
+  it.each(['TO_PICKUP', 'TO_DELIVERY'] as const)('should fail an active task in %s', (phase) => {
+    const robot = createRobot({ status: 'busy' });
+    const other = createRobot({ id: 'robot-2', position: { x: 10, y: 10 } });
+    const task = createActiveTask(robot.id, phase);
+    const route = createRoute(robot.id, [
+      { tick: 1, action: 'FORWARD', position: { x: 2, y: 2 }, direction: 'UP' },
+    ]);
+    const otherRoute = createRoute(other.id, [
+      { tick: 1, action: 'FORWARD', position: { x: 10, y: 9 }, direction: 'UP' },
+    ]);
+    const state = createState({
+      robots: [robot, other],
+      tasks: [task],
+      routes: [route, otherRoute],
+    });
+    const original = structuredClone(state);
+    const result = applyCommand(state, {
+      type: 'FAIL_TASK',
+      taskId: task.id,
+      failureReason: 'NO_PATH',
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.state).toEqual({
+      ...state,
+      tasks: [{ ...task, status: 'failed', failureReason: 'NO_PATH' }],
+      robots: [
+        { ...robot, status: phase === 'TO_PICKUP' ? 'idle' : 'fault', waitingReason: undefined },
+        other,
+      ],
+      routes: [otherRoute],
+    });
+    expect(result.events).toContainEqual({
+      type: 'TASK_FAILED',
+      taskId: task.id,
+      robotId: robot.id,
+      phase,
+      failureReason: 'NO_PATH',
+    });
+    if (phase === 'TO_DELIVERY')
+      expect(result.events).toContainEqual({ type: 'ROBOT_FAULT', robotId: robot.id });
+    expect(result.events).toHaveLength(phase === 'TO_PICKUP' ? 1 : 2);
+    expect(state).toEqual(original);
+  });
+
+  it('should clear waiting reason when failing a task', () => {
+    const robot = createRobot({ status: 'waiting', waitingReason: 'BLOCKED' });
+    const task = createActiveTask(robot.id);
+    const result = applyCommand(createState({ robots: [robot], tasks: [task] }), {
+      type: 'FAIL_TASK',
+      taskId: task.id,
+      failureReason: 'NO_PATH',
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.state.robots[0].status).toBe('idle');
+    expect(result.state.robots[0].waitingReason).toBeUndefined();
+  });
+
+  it.each(['TO_PICKUP', 'TO_DELIVERY'] as const)('should preserve fault in %s', (phase) => {
+    const robot = createRobot({ status: 'fault' });
+    const task = createActiveTask(robot.id, phase);
+    const result = applyCommand(createState({ robots: [robot], tasks: [task] }), {
+      type: 'FAIL_TASK',
+      taskId: task.id,
+      failureReason: 'NO_PATH',
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.state.robots[0].status).toBe('fault');
+    expect(result.events).toEqual([
+      { type: 'TASK_FAILED', taskId: task.id, robotId: robot.id, phase, failureReason: 'NO_PATH' },
+    ]);
+  });
+
+  it('should reject an unknown task', () => {
+    expect(
+      applyCommand(createState(), {
+        type: 'FAIL_TASK',
+        taskId: 'missing-task',
+        failureReason: 'NO_PATH',
+      }),
+    ).toMatchObject({ success: false, error: { code: 'TASK_NOT_FOUND', taskId: 'missing-task' } });
+  });
+
+  it('should reject an active task with a missing robot', () => {
+    const task = createActiveTask('missing-robot');
+    expect(
+      applyCommand(createState({ tasks: [task] }), {
+        type: 'FAIL_TASK',
+        taskId: task.id,
+        failureReason: 'NO_PATH',
+      }),
+    ).toMatchObject({
+      success: false,
+      error: { code: 'ROBOT_NOT_FOUND', robotId: 'missing-robot' },
+    });
+  });
+
+  it.each(['LOADING', 'UNLOADING'] as const)('should reject failure during %s', (phase) => {
+    const robot = createRobot({ status: 'busy' });
+    const task: Task = {
+      ...createTask(),
+      robotId: robot.id,
+      status: 'in_progress',
+      phase,
+      remainingHandlingTicks: 2,
+    };
+    const state = createState({ robots: [robot], tasks: [task] });
+    const original = structuredClone(state);
+    expect(
+      applyCommand(state, { type: 'FAIL_TASK', taskId: task.id, failureReason: 'NO_PATH' }),
+    ).toMatchObject({ success: false, error: { code: 'INVALID_TASK_STATE', taskId: task.id } });
+    expect(state).toEqual(original);
+  });
+
+  it.each(['completed', 'failed'] as const)('should reject a %s task', (status) => {
+    const task: Task =
+      status === 'completed'
+        ? { ...createTask(), status, robotId: 'robot-1' }
+        : { ...createTask(), status, failureReason: 'NO_PATH' };
+    const state = createState({ tasks: [task] });
+    const original = structuredClone(state);
+    expect(
+      applyCommand(state, { type: 'FAIL_TASK', taskId: task.id, failureReason: 'NO_PATH' }),
+    ).toMatchObject({ success: false, error: { code: 'INVALID_TASK_STATE', taskId: task.id } });
+    expect(state).toEqual(original);
+  });
+});
+
+describe('RESTORE_ROBOT cargo protection', () => {
+  it.each(['TO_PICKUP', 'TO_DELIVERY'] as const)('should handle failed cargo in %s', (phase) => {
+    const robot = createRobot({ status: 'fault' });
+    const task: Task = {
+      ...createActiveTask(robot.id, phase),
+      status: 'failed',
+      failureReason: 'NO_PATH',
+    };
+    const state = createState({ robots: [robot], tasks: [task] });
+    const original = structuredClone(state);
+    const result = applyCommand(state, { type: 'RESTORE_ROBOT', robotId: robot.id });
+    if (phase === 'TO_DELIVERY') {
+      expect(result).toMatchObject({
+        success: false,
+        error: { code: 'INVALID_ROBOT_STATE', robotId: robot.id },
+      });
+    } else {
+      if (!result.success) throw new Error(result.error.message);
+      expect(result.state.robots[0].status).toBe('idle');
+      expect(result.state.tasks).toEqual([task]);
+    }
+    expect(state).toEqual(original);
+  });
+
+  it('should restore a robot with an active delivery task', () => {
+    const robot = createRobot({ status: 'fault' });
+    const task = createActiveTask(robot.id, 'TO_DELIVERY');
+    const result = applyCommand(createState({ robots: [robot], tasks: [task] }), {
+      type: 'RESTORE_ROBOT',
+      robotId: robot.id,
+    });
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.state.robots[0]).toMatchObject({
+      status: 'waiting',
+      waitingReason: 'WAITING_FOR_PATH',
+    });
+    expect(result.state.tasks).toEqual([task]);
+    expect(result.events).toEqual([{ type: 'ROBOT_RESTORED', robotId: robot.id }]);
+  });
+});
+
+describe('RESUME_ROBOT', () => {
+  it.each(['TO_PICKUP', 'TO_DELIVERY', 'none'] as const)(
+    'should resume a waiting robot with %s task phase',
+    (phase) => {
+      const robot = createRobot({ status: 'waiting', waitingReason: 'BLOCKED' });
+      const other = createRobot({ id: 'robot-2', position: { x: 10, y: 10 } });
+      const tasks = phase === 'none' ? [] : [createActiveTask(robot.id, phase)];
+      const state = createState({ robots: [robot, other], tasks });
+      const original = structuredClone(state);
+      const result = applyCommand(state, { type: 'RESUME_ROBOT', robotId: robot.id });
+      if (!result.success) throw new Error(result.error.message);
+      expect(result.state).toEqual({
+        ...state,
+        robots: [
+          { ...robot, status: phase === 'none' ? 'idle' : 'busy', waitingReason: undefined },
+          other,
+        ],
+      });
+      expect(result.events).toEqual([{ type: 'ROBOT_RESUMED', robotId: robot.id }]);
+      expect(state).toEqual(original);
+    },
+  );
+
+  it.each(['idle', 'busy', 'fault'] as const)('should reject resuming a %s robot', (status) => {
+    const robot = createRobot({ status });
+    const state = createState({ robots: [robot] });
+    const original = structuredClone(state);
+    expect(applyCommand(state, { type: 'RESUME_ROBOT', robotId: robot.id })).toMatchObject({
+      success: false,
+      error: { code: 'INVALID_ROBOT_STATE', robotId: robot.id },
+    });
+    expect(state).toEqual(original);
+  });
+
+  it('should reject an unknown robot', () => {
+    expect(
+      applyCommand(createState(), { type: 'RESUME_ROBOT', robotId: 'missing-robot' }),
+    ).toMatchObject({
+      success: false,
+      error: { code: 'ROBOT_NOT_FOUND', robotId: 'missing-robot' },
+    });
   });
 });
