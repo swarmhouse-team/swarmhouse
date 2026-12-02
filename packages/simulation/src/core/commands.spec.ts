@@ -10,12 +10,22 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
+      maxSearchTicks: 100,
     },
     grid: {
       width: 20,
       height: 20,
       obstacles: [],
-      stations: [],
+      stations: [
+        {
+          id: 'station-1',
+          serviceCells: [{ x: 5, y: 5 }],
+        },
+        {
+          id: 'station-2',
+          serviceCells: [{ x: 15, y: 15 }],
+        },
+      ],
     },
     robotConfigs: [],
     robots: [],
@@ -153,6 +163,116 @@ describe('applyCommand', () => {
           status: 'queued',
         });
       }
+    });
+    it('should reject a task with a nonexistent pickup station', () => {
+      const state = createState();
+
+      const task = createTask({
+        pickupStationId: 'unknown-station',
+      });
+
+      const result = applyCommand(state, {
+        type: 'CREATE_TASK',
+        task,
+      });
+
+      expect(result.success).toBe(false);
+
+      if (!result.success) {
+        expect(result.error.code).toBe('STATION_NOT_FOUND');
+        expect(result.error.taskId).toBe(task.id);
+        expect(result.error.stationId).toBe(task.pickupStationId);
+      }
+    });
+
+    it('should reject a task with a nonexistent delivery station', () => {
+      const state = createState();
+
+      const task = createTask({
+        deliveryStationId: 'unknown-station',
+      });
+
+      const result = applyCommand(state, {
+        type: 'CREATE_TASK',
+        task,
+      });
+
+      expect(result.success).toBe(false);
+
+      if (!result.success) {
+        expect(result.error.code).toBe('STATION_NOT_FOUND');
+        expect(result.error.taskId).toBe(task.id);
+        expect(result.error.stationId).toBe(task.deliveryStationId);
+      }
+    });
+
+    it('should reject a task with identical pickup and delivery stations', () => {
+      const state = createState();
+
+      const task = createTask({
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-1',
+      });
+
+      const result = applyCommand(state, {
+        type: 'CREATE_TASK',
+        task,
+      });
+
+      expect(result.success).toBe(false);
+
+      if (!result.success) {
+        expect(result.error.code).toBe('INVALID_TASK_STATIONS');
+        expect(result.error.taskId).toBe(task.id);
+        expect(result.error.stationId).toBe(task.pickupStationId);
+      }
+    });
+
+    it('should reject a task when the grid has no stations', () => {
+      const state = createState({
+        grid: {
+          width: 20,
+          height: 20,
+          obstacles: [],
+          stations: [],
+        },
+      });
+
+      const task = createTask();
+
+      const result = applyCommand(state, {
+        type: 'CREATE_TASK',
+        task,
+      });
+
+      expect(result.success).toBe(false);
+
+      if (!result.success) {
+        expect(result.error.code).toBe('STATION_NOT_FOUND');
+        expect(result.error.taskId).toBe(task.id);
+        expect(result.error.stationId).toBe(task.pickupStationId);
+      }
+    });
+
+    it('should not mutate state when task station validation fails', () => {
+      const state = createState({
+        tasks: [createTask()],
+      });
+
+      const originalState = structuredClone(state);
+
+      const task = createTask({
+        id: 'task-2',
+        deliveryStationId: 'unknown-station',
+      });
+
+      const result = applyCommand(state, {
+        type: 'CREATE_TASK',
+        task,
+      });
+
+      expect(result.success).toBe(false);
+      expect(state).toEqual(originalState);
     });
   });
 
