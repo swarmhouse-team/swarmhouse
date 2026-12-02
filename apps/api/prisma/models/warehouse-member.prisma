@@ -1,0 +1,16 @@
+enum WarehouseRole {
+  OWNER
+  OBSERVER
+}
+
+model WarehouseMember {
+  warehouseId String          @map("warehouse_id") @db.Uuid
+  userId      String          @map("user_id")
+  role        WarehouseRole
+  warehouse   WarehouseRecord @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([warehouseId, userId])
+  @@index([userId])
+  @@map("warehouse_members")
+}

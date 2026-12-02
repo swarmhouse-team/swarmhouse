@@ -51,3 +51,9 @@ export class CorruptedMapStateError extends WarehouseApplicationError {
     this.reason = reason;
   }
 }
+
+export class WarehouseForbiddenError extends WarehouseApplicationError {
+  constructor() {
+    super('FORBIDDEN', 'Warehouse owner role required', {}, undefined, { clientStatus: 403 });
+  }
+}

@@ -178,6 +178,7 @@ describe('AuthService', () => {
     it('валидный токен → payload', async () => {
       const token = await jwt.signAsync({ sub: 'user-1', email: user.email });
       await expect(service.verifyAccessToken(token)).resolves.toEqual({
+        exp: expect.any(Number),
         sub: 'user-1',
         email: user.email,
       });

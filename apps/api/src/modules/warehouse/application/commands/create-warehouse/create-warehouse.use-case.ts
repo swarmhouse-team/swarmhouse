@@ -1,10 +1,11 @@
-import type { CachePort } from '../../../../../cache/application/ports/cache.port';
+import { WarehouseRole } from '../../../domain/enums/warehouse-role';
+import { WarehouseMember } from '../../../domain/entities/warehouse-member';
+import { type WarehouseMemberRepository } from '../../ports/repositories/warehouse-member.repository';
 import type { Clock } from '../../../../../common/application/clock';
 import type { IdGenerator } from '../../../../../common/application/id-generator';
 import type { LoggerPort } from '../../../../../common/application/logger.port';
 import { Warehouse } from '../../../domain/entities/warehouse';
 import { WarehouseMap } from '../../../domain/entities/warehouse-map';
-import { invalidateWarehouseCache } from '../../cache/invalidate-warehouse-cache';
 import type { Transaction } from '../../../../../common/application/transaction';
 import type { WarehouseRepository } from '../../ports/repositories/warehouse.repository';
 import type { WarehouseMapRepository } from '../../ports/repositories/warehouse-map.repository';
@@ -13,12 +14,12 @@ import type { CreateWarehouseInput, CreateWarehouseResult } from './create-wareh
 /** Creates a warehouse and its single empty map in one transaction. */
 export class CreateWarehouse {
   constructor(
+    private readonly members: WarehouseMemberRepository,
     private readonly transaction: Transaction,
     private readonly warehouses: WarehouseRepository,
     private readonly maps: WarehouseMapRepository,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
-    private readonly cache: CachePort,
     private readonly logger: LoggerPort,
   ) {}
 
@@ -30,8 +31,8 @@ export class CreateWarehouse {
     return this.transaction.run(async () => {
       await this.warehouses.insert(warehouse, recordedAt);
       await this.maps.insert(map);
-      this.transaction.afterCommit('warehouse.cache.invalidate_failed', () =>
-        invalidateWarehouseCache(this.cache, this.logger, []),
+      await this.members.insert(
+        new WarehouseMember(warehouse.id, input.actorUserId, WarehouseRole.OWNER),
       );
 
       const result: CreateWarehouseResult = {

@@ -1,3 +1,4 @@
+import { type WarehouseAccess } from '../../warehouse-access';
 import type { CachePort } from '../../../../../cache/application/ports/cache.port';
 import type { LoggerPort } from '../../../../../common/application/logger.port';
 import { invalidateWarehouseCache } from '../../cache/invalidate-warehouse-cache';
@@ -11,6 +12,7 @@ import type { DeleteWarehouseInput } from './delete-warehouse.types';
 /** Deletes a warehouse and every map that belongs to it in one transaction. */
 export class DeleteWarehouse {
   constructor(
+    private readonly access: WarehouseAccess,
     private readonly transaction: Transaction,
     private readonly warehouses: WarehouseRepository,
     private readonly maps: WarehouseMapRepository,
@@ -21,6 +23,7 @@ export class DeleteWarehouse {
 
   async execute(input: DeleteWarehouseInput): Promise<void> {
     return this.transaction.run(async () => {
+      await this.access.requireOwner(input.warehouseId, input.actorUserId);
       const record = await this.warehouses.findById(input.warehouseId);
       if (!record) {
         throw new WarehouseNotFoundError({ warehouseId: input.warehouseId });

@@ -6,13 +6,11 @@ import { CacheModule } from '../../cache/cache.module';
 import { CachePort } from '../../cache/application/ports/cache.port';
 import { validateEnv } from '../../config/env';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CreateWarehouse } from './application/commands/create-warehouse/create-warehouse.use-case';
 import { DeleteWarehouse } from './application/commands/delete-warehouse/delete-warehouse.use-case';
 import { EditWarehouseMap } from './application/commands/edit-warehouse-map/edit-warehouse-map.use-case';
 import { UpdateWarehouse } from './application/commands/update-warehouse/update-warehouse.use-case';
 import { GetWarehouseMap } from './application/queries/get-warehouse-map/get-warehouse-map.use-case';
 import { GetWarehouse } from './application/queries/get-warehouse/get-warehouse.use-case';
-import { ListWarehouses } from './application/queries/list-warehouses/list-warehouses.use-case';
 import { WarehouseModule } from './warehouse.module';
 
 describe('WarehouseModule', () => {
@@ -44,17 +42,13 @@ describe('WarehouseModule', () => {
     const fromCacheModule = moduleRef.select(CacheModule).get(CachePort);
     const fromWarehouseModule = warehouse.get(CachePort);
     const consumers = [
-      warehouse.get(CreateWarehouse),
       warehouse.get(UpdateWarehouse),
       warehouse.get(DeleteWarehouse),
       warehouse.get(GetWarehouse),
-      warehouse.get(ListWarehouses),
     ];
 
     expect(fromWarehouseModule).toBe(fromCacheModule);
     expect(consumers.map((consumer) => injectedCache(consumer))).toEqual([
-      fromCacheModule,
-      fromCacheModule,
       fromCacheModule,
       fromCacheModule,
       fromCacheModule,

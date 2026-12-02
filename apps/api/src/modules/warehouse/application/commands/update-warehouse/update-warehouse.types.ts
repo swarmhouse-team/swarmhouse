@@ -1,4 +1,5 @@
 export interface UpdateWarehouseInput {
+  actorUserId: string;
   warehouseId: string;
   name: string;
 }

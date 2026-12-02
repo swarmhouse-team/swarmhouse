@@ -1,19 +1,17 @@
+import { members } from '../../testing/owner-fixture';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CacheError } from '../../../../../cache/application/errors/cache.error';
 import { fixedClock } from '../../../../../common/testing/fixed-clock';
 import {
   createRecordingLogger,
   type LogEntry,
 } from '../../../../../common/testing/create-recording-logger';
-import { RecordingCache } from '../../../../../common/testing/recording-cache';
 import { scriptedIds } from '../../../../../common/testing/scripted-ids';
 import type { Warehouse } from '../../../domain/entities/warehouse';
 import type { WarehouseMap } from '../../../domain/entities/warehouse-map';
 import { InvalidNameError } from '../../../domain/errors/value.errors';
 import { stubWarehouses, stubMaps } from '../../testing/stub-warehouse-repositories';
 import { FakeTransaction } from '../../../../../common/testing/fake-transaction';
-import { WAREHOUSE_LIST_CACHE_KEY } from '../../queries/warehouse-cache.policy';
 import { CreateWarehouse } from './create-warehouse.use-case';
 
 const WAREHOUSE_ID = '11111111-1111-4111-8111-11111111111a';
@@ -26,7 +24,6 @@ interface Harness {
   inserted: { warehouse?: Warehouse; map?: WarehouseMap; recordedAt?: Date };
   calls: string[];
   logs: LogEntry[];
-  cache: RecordingCache;
   nowCalls: number;
   runCount: number;
 }
@@ -39,7 +36,6 @@ function createHarness(options?: {
 }): Harness {
   const inserted: Harness['inserted'] = {};
   const calls: string[] = [];
-  const cache = new RecordingCache();
   const { logger, logs } = createRecordingLogger();
   const recorded = fixedClock(RECORDED_AT);
   const transaction = new FakeTransaction(logger, options?.afterCallback);
@@ -72,18 +68,17 @@ function createHarness(options?: {
 
   return {
     useCase: new CreateWarehouse(
+      members,
       transaction,
       warehouses,
       maps,
       idGenerator,
       recorded.clock,
-      cache,
       logger,
     ),
     inserted,
     calls,
     logs,
-    cache,
     get nowCalls() {
       return recorded.nowCalls();
     },
@@ -94,50 +89,15 @@ function createHarness(options?: {
 }
 
 describe('CreateWarehouse', () => {
-  it('keeps the created warehouse when list invalidation fails', async () => {
-    const harness = createHarness();
-    harness.cache.deleteErrors.push(new CacheError('unavailable'));
-
-    await expect(harness.useCase.execute({ name: 'Main' })).resolves.toMatchObject({
-      warehouseId: WAREHOUSE_ID,
-    });
-    expect(harness.cache.deleted).toEqual([WAREHOUSE_LIST_CACHE_KEY]);
-    expect(harness.logs.map((entry) => entry.event)).toEqual([
-      'warehouse.cache.invalidate_failed',
-      'warehouse.created',
-    ]);
-  });
-
-  it('returns the created warehouse when cache delete throws an unexpected error', async () => {
-    const harness = createHarness();
-    harness.cache.unexpectedDeleteError = new Error('redis://secret');
-
-    await expect(harness.useCase.execute({ name: 'Main' })).resolves.toEqual({
-      warehouseId: WAREHOUSE_ID,
-      name: 'Main',
-      mapId: MAP_ID,
-      version: 0,
-    });
-    expect(harness.cache.deleted).toEqual([WAREHOUSE_LIST_CACHE_KEY]);
-    expect(harness.logs[0]).toEqual({
-      level: 'error',
-      event: 'warehouse.cache.invalidate_failed',
-      context: { errorClass: 'Error' },
-    });
-    expect(harness.logs.map((entry) => entry.event)).toContain('warehouse.created');
-    expect(JSON.stringify(harness.logs)).not.toContain('redis://secret');
-  });
-
   it('creates a warehouse and an empty 20x20 map inside one execute', async () => {
     const harness = createHarness();
 
-    const result = await harness.useCase.execute({ name: '  Main  ' });
+    const result = await harness.useCase.execute({ actorUserId: 'owner', name: '  Main  ' });
 
     expect(harness.runCount).toBe(1);
     expect(harness.calls).toEqual(['insert-warehouse', 'insert-map']);
     expect(harness.nowCalls).toBe(1);
     expect(harness.inserted.recordedAt).toBe(RECORDED_AT);
-    expect(harness.cache.deleted).toEqual([WAREHOUSE_LIST_CACHE_KEY]);
     expect(harness.inserted.warehouse?.id).toBe(WAREHOUSE_ID);
     expect(harness.inserted.map?.warehouseId).toBe(harness.inserted.warehouse?.id);
     expect(harness.inserted.map?.snapshot()).toEqual({
@@ -167,7 +127,9 @@ describe('CreateWarehouse', () => {
   it('does not insert anything when the name is empty', async () => {
     const harness = createHarness();
 
-    await expect(harness.useCase.execute({ name: '   ' })).rejects.toBeInstanceOf(InvalidNameError);
+    await expect(
+      harness.useCase.execute({ actorUserId: 'owner', name: '   ' }),
+    ).rejects.toBeInstanceOf(InvalidNameError);
     expect(harness.runCount).toBe(0);
     expect(harness.inserted.warehouse).toBeUndefined();
     expect(harness.inserted.map).toBeUndefined();
@@ -182,7 +144,9 @@ describe('CreateWarehouse', () => {
       },
     });
 
-    await expect(harness.useCase.execute({ name: 'Main' })).rejects.toBe(failure);
+    await expect(harness.useCase.execute({ actorUserId: 'owner', name: 'Main' })).rejects.toBe(
+      failure,
+    );
     expect(harness.calls).toEqual(['insert-warehouse']);
     expect(harness.inserted.map).toBeUndefined();
     expect(harness.logs).toEqual([]);
@@ -196,7 +160,9 @@ describe('CreateWarehouse', () => {
       },
     });
 
-    await expect(harness.useCase.execute({ name: 'Main' })).rejects.toBe(failure);
+    await expect(harness.useCase.execute({ actorUserId: 'owner', name: 'Main' })).rejects.toBe(
+      failure,
+    );
     expect(harness.calls).toEqual(['insert-warehouse', 'insert-map']);
     expect(harness.logs).toEqual([]);
   });
@@ -209,8 +175,9 @@ describe('CreateWarehouse', () => {
       },
     });
 
-    await expect(harness.useCase.execute({ name: 'Main' })).rejects.toBe(failure);
-    expect(harness.cache.deleted).toEqual([]);
+    await expect(harness.useCase.execute({ actorUserId: 'owner', name: 'Main' })).rejects.toBe(
+      failure,
+    );
     expect(harness.logs).toEqual([]);
   });
 
@@ -224,7 +191,7 @@ describe('CreateWarehouse', () => {
     });
 
     let settled = false;
-    const pending = harness.useCase.execute({ name: 'Main' }).finally(() => {
+    const pending = harness.useCase.execute({ actorUserId: 'owner', name: 'Main' }).finally(() => {
       settled = true;
     });
     await Promise.resolve();
