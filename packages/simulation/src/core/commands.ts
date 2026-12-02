@@ -24,7 +24,49 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
           },
         };
       }
+      const pickupStationExists = state.grid.stations.some(
+        (station) => station.id === command.task.pickupStationId,
+      );
 
+      if (!pickupStationExists) {
+        return {
+          success: false,
+          error: {
+            code: 'STATION_NOT_FOUND',
+            taskId: command.task.id,
+            stationId: command.task.pickupStationId,
+            message: 'Pickup station not found',
+          },
+        };
+      }
+
+      const deliveryStationExists = state.grid.stations.some(
+        (station) => station.id === command.task.deliveryStationId,
+      );
+
+      if (!deliveryStationExists) {
+        return {
+          success: false,
+          error: {
+            code: 'STATION_NOT_FOUND',
+            taskId: command.task.id,
+            stationId: command.task.deliveryStationId,
+            message: 'Delivery station not found',
+          },
+        };
+      }
+
+      if (command.task.pickupStationId === command.task.deliveryStationId) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_TASK_STATIONS',
+            taskId: command.task.id,
+            stationId: command.task.pickupStationId,
+            message: 'Pickup and delivery stations must be different',
+          },
+        };
+      }
       const newTask: Task = {
         id: command.task.id,
         pickupStationId: command.task.pickupStationId,

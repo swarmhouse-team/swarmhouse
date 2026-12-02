@@ -57,6 +57,7 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
+      maxSearchTicks: 100,
     },
     grid: {
       width: 7,

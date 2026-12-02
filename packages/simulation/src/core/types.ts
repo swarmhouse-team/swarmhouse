@@ -169,12 +169,15 @@ export type CommandErrorCode =
   | 'INVALID_ROBOT_STATE'
   | 'TASK_ALREADY_EXISTS'
   | 'TASK_NOT_FOUND'
-  | 'INVALID_TASK_STATE';
+  | 'INVALID_TASK_STATE'
+  | 'STATION_NOT_FOUND'
+  | 'INVALID_TASK_STATIONS';
 
 export type CommandError = {
   code: CommandErrorCode;
   robotId?: string;
   taskId?: string;
+  stationId?: string;
   message: string;
 };
 
