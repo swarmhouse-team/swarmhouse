@@ -3,9 +3,9 @@ import { hasLocale } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
 
 import { routing } from '@/shared/i18n';
-import { MapEditor } from '@/pages/map-editor';
+import { MapEditor } from '@/pages/warehouse-editor';
 
-export default async function Page({ params }: PageProps<'/[locale]/map-editor/[roomId]'>) {
+export default async function Page({ params }: PageProps<'/[locale]/warehouses/[roomId]'>) {
   const { locale, roomId } = await params;
   if (hasLocale(routing.locales, locale)) {
     setRequestLocale(locale);

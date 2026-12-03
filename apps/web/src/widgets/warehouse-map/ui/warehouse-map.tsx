@@ -1,5 +1,5 @@
 'use client';
-import { VStack } from '@/shared/ui/Stack';
+import { Text, VStack } from '@robots/ui';
 import type { WarehouseMapBody } from '@robots/shared';
 import { useTranslations } from 'next-intl';
 import { getMapSummary } from '../model/map-summary';
@@ -64,8 +64,10 @@ const WarehouseMapEditor = (props: WarehouseMapProps) => {
           <MapCanvas zoom={zoom} />
         </div>
       </div>
-      <div className="absolute top-4 right-4 rounded-[10px] border border-[#E4E4E7] bg-white px-3 py-2 text-[13px] text-[#3F3F46] shadow-[0_2px_8px_rgba(9,9,11,0.06)]">
-        {t(`hints.${HINT_KEY[activeTool]}`)}
+      <div className="absolute top-4 right-4 rounded-[10px] border border-[#E4E4E7] bg-white px-3 py-2 shadow-[0_2px_8px_rgba(9,9,11,0.06)]">
+        <Text as="span" className="text-[13px] text-[#3F3F46]">
+          {t(`hints.${HINT_KEY[activeTool]}`)}
+        </Text>
       </div>
       <EditorSummary summary={getMapSummary(map)} />
       <EditorZoom

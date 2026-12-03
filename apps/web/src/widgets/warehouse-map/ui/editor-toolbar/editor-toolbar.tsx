@@ -1,6 +1,6 @@
 'use client';
 import { Fragment, type FC, type SVGProps } from 'react';
-import { Button, cn } from '@robots/ui';
+import { Button, cn, HStack } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import { SelectIcon, ObstacleIcon, StationIcon, RobotIcon, EraserIcon } from '@/shared/icons';
 import { EditorTool } from '../../model/types';
@@ -35,11 +35,11 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
   const t = useTranslations('mapEditor');
 
   return (
-    <div
+    <HStack
       role="toolbar"
       aria-label={t('tools.groupLabel')}
       className={cn(
-        'flex items-center gap-0.5 rounded-[10px] border border-[#E4E4E7] bg-white p-1 shadow-[0_2px_8px_rgba(9,9,11,0.08)]',
+        'gap-0.5 rounded-[10px] border border-[#E4E4E7] bg-white p-1 shadow-[0_2px_8px_rgba(9,9,11,0.08)]',
         className,
       )}
     >
@@ -49,7 +49,7 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
           <Fragment key={tool.value}>
             <Button
               type="button"
-              variant="ghost"
+              variant={active ? 'default' : 'ghost'}
               size="icon"
               aria-label={t(`tools.${tool.key}`)}
               aria-pressed={active}
@@ -58,10 +58,6 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
                 hotkey: tool.hotkey,
               })}
               onClick={() => onChange(tool.value)}
-              className={cn(
-                'rounded-[7px] text-[#09090B] hover:bg-[#F4F4F5] hover:text-[#09090B]',
-                active && 'bg-[#18181B] text-white hover:bg-[#18181B] hover:text-white',
-              )}
             >
               <tool.Icon width={17} height={17} aria-hidden="true" />
             </Button>
@@ -71,6 +67,6 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
           </Fragment>
         );
       })}
-    </div>
+    </HStack>
   );
 };

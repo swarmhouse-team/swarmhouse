@@ -1,7 +1,21 @@
 'use client';
-import { Button, Icon } from '@robots/ui';
+import { Button, HStack, Icon, Text } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import type { MapSummary } from '../../model/map-summary';
+
+// Технические значения атрибутов: не текст для перевода.
+const SUMMARY_WRAP = 'wrap' as const;
+const ZOOM_LIVE_REGION = 'polite' as const;
+
+interface SummaryDotProps {
+  className: string;
+}
+
+/** Цветной маркер типа объекта в сводке. */
+const SummaryDot = (props: SummaryDotProps) => {
+  const { className } = props;
+  return <span aria-hidden="true" className={className} />;
+};
 
 interface EditorSummaryProps {
   summary: MapSummary;
@@ -12,23 +26,32 @@ export const EditorSummary = (props: EditorSummaryProps) => {
   const t = useTranslations('mapEditor.summary');
 
   return (
-    <div className="absolute bottom-4 left-4 flex flex-wrap items-center gap-3.5 rounded-[10px] border border-[#E4E4E7] bg-white px-3 py-2 text-xs text-[#3F3F46]">
-      <span className="font-semibold text-[#09090B]">
+    <HStack
+      wrap={SUMMARY_WRAP}
+      className="absolute bottom-4 left-4 gap-3.5 rounded-[10px] border border-[#E4E4E7] bg-white px-3 py-2 text-[#3F3F46]"
+    >
+      <Text as="span" size="xs" weight="semibold">
         {summary.width} × {summary.height}
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2.5 rounded-[2px] bg-[#2563EB]" />
-        {t('stations', { count: summary.stations })}
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2.5 rounded-full bg-[#EA580C]" />
-        {t('robots', { count: summary.robots })}
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2.5 rounded-[2px] bg-[#3F3F46]" />
-        {t('obstacles', { count: summary.obstacles })}
-      </span>
-    </div>
+      </Text>
+      <HStack className="items-center gap-1.5">
+        <SummaryDot className="size-2.5 rounded-[2px] bg-[#2563EB]" />
+        <Text as="span" size="xs">
+          {t('stations', { count: summary.stations })}
+        </Text>
+      </HStack>
+      <HStack className="items-center gap-1.5">
+        <SummaryDot className="size-2.5 rounded-full bg-[#EA580C]" />
+        <Text as="span" size="xs">
+          {t('robots', { count: summary.robots })}
+        </Text>
+      </HStack>
+      <HStack className="items-center gap-1.5">
+        <SummaryDot className="size-2.5 rounded-[2px] bg-[#3F3F46]" />
+        <Text as="span" size="xs">
+          {t('obstacles', { count: summary.obstacles })}
+        </Text>
+      </HStack>
+    </HStack>
   );
 };
 
@@ -48,10 +71,10 @@ export const EditorZoom = (props: EditorZoomProps) => {
   const t = useTranslations('mapEditor.zoom');
 
   return (
-    <div
+    <HStack
       role="group"
       aria-label={t('groupLabel')}
-      className="absolute right-4 bottom-4 flex items-center rounded-[10px] border border-[#E4E4E7] bg-white p-1"
+      className="absolute right-4 bottom-4 items-center rounded-[10px] border border-[#E4E4E7] bg-white p-1"
     >
       <Button
         type="button"
@@ -60,13 +83,20 @@ export const EditorZoom = (props: EditorZoomProps) => {
         aria-label={t('zoomOut')}
         disabled={!canZoomOut}
         onClick={onZoomOut}
-        className="rounded-md text-[#09090B] hover:bg-[#F4F4F5]"
       >
         <Icon name="minus" strokeWidth={2} />
       </Button>
-      <span aria-live="polite" className="min-w-12 text-center text-xs font-medium">
+
+      <Text
+        as="span"
+        size="xs"
+        weight="medium"
+        aria-live={ZOOM_LIVE_REGION}
+        className="min-w-12 text-center"
+      >
         {Math.round(zoom * 100)}%
-      </span>
+      </Text>
+
       <Button
         type="button"
         variant="ghost"
@@ -74,7 +104,6 @@ export const EditorZoom = (props: EditorZoomProps) => {
         aria-label={t('zoomIn')}
         disabled={!canZoomIn}
         onClick={onZoomIn}
-        className="rounded-md text-[#09090B] hover:bg-[#F4F4F5]"
       >
         <Icon name="plus" strokeWidth={2} />
       </Button>
@@ -85,10 +114,9 @@ export const EditorZoom = (props: EditorZoomProps) => {
         size="icon-sm"
         aria-label={t('fit')}
         onClick={onZoomFit}
-        className="rounded-md text-[#09090B] hover:bg-[#F4F4F5]"
       >
         <Icon name="maximize" strokeWidth={2} />
       </Button>
-    </div>
+    </HStack>
   );
 };

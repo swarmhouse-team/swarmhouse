@@ -1,6 +1,7 @@
-import { DetailedHTMLProps, HTMLAttributes, ReactNode } from 'react';
-import { cn } from '@robots/ui';
-import cls from './Flex.module.scss';
+import type { ComponentProps, ReactNode } from 'react';
+
+import { cn } from '../lib/cn';
+
 export type FlexJustify = 'start' | 'center' | 'end' | 'between';
 export type FlexAlign = 'start' | 'center' | 'end';
 export type FlexDirection = 'row' | 'column';
@@ -24,14 +25,18 @@ const directionClasses: Record<FlexDirection, string> = {
   row: 'flex-row',
   column: 'flex-col',
 };
-const gapClasses: Record<FlexGap, string> = {
-  4: 'gap-4',
-  8: 'gap-8',
+
+const wrapClasses: Record<FlexWrap, string> = {
+  nowrap: 'flex-nowrap',
+  wrap: 'flex-wrap',
 };
 
-type DivProps = DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>;
+const gapClasses: Record<FlexGap, string> = {
+  '4': 'gap-4',
+  '8': 'gap-8',
+};
 
-export interface FlexProps extends DivProps {
+export interface FlexProps extends ComponentProps<'div'> {
   className?: string;
   children: ReactNode;
   justify?: FlexJustify;
@@ -42,7 +47,7 @@ export interface FlexProps extends DivProps {
   gap?: FlexGap;
 }
 
-export const Flex = (props: FlexProps) => {
+export function Flex(props: FlexProps) {
   const {
     className,
     children,
@@ -55,18 +60,34 @@ export const Flex = (props: FlexProps) => {
     ...otherProps
   } = props;
 
-  const classes = [
-    className,
-    justifyClasses[justify],
-    alignClasses[align],
-    directionClasses[direction],
-    cls[wrap],
-    gap && gapClasses[gap],
-  ];
-
   return (
-    <div className={cn('flex', max && 'w-full', classes)} {...otherProps}>
+    <div
+      className={cn(
+        'flex',
+        max && 'w-full',
+        justifyClasses[justify],
+        alignClasses[align],
+        directionClasses[direction],
+        wrapClasses[wrap],
+        gap && gapClasses[gap],
+        className,
+      )}
+      {...otherProps}
+    >
       {children}
     </div>
   );
-};
+}
+
+export type HStackProps = Omit<FlexProps, 'direction'>;
+
+export function HStack(props: HStackProps) {
+  return <Flex direction="row" {...props} />;
+}
+
+export type VStackProps = Omit<FlexProps, 'direction'>;
+
+export function VStack(props: VStackProps) {
+  const { align = 'start' } = props;
+  return <Flex {...props} direction="column" align={align} />;
+}

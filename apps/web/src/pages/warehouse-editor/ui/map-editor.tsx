@@ -1,7 +1,6 @@
 'use client';
 import { Link } from '@/shared/i18n';
-import { Button, Icon, Tabs, TabsList, TabsTrigger, Text } from '@robots/ui';
-import { HStack, VStack } from '@/shared/ui/Stack';
+import { Button, cn, HStack, Icon, Tabs, TabsList, TabsTrigger, Text, VStack } from '@robots/ui';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { EditorTabType, isEditorTabType } from '../model/types';
@@ -15,8 +14,16 @@ const saveStateDot: Record<SaveState, string> = {
   unsaved: 'bg-[#EA580C]',
 };
 
-const iconButtonClass =
-  'flex size-9 cursor-pointer items-center justify-center rounded-lg text-[#09090B] transition-colors hover:bg-[#F4F4F5] disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-40';
+interface SaveStateDotProps {
+  state: SaveState;
+}
+
+const SaveStateDot = (props: SaveStateDotProps) => {
+  const { state } = props;
+  return <span aria-hidden="true" className={cn('size-1.5 rounded-full', saveStateDot[state])} />;
+};
+
+const iconButtonClass = 'cursor-pointer disabled:pointer-events-auto disabled:cursor-not-allowed';
 
 const tabLabelKeys = {
   [EditorTabType.ADD]: 'panel.tabs.add',
@@ -28,7 +35,7 @@ const tabLabelKeys = {
 const tabValues = Object.values(EditorTabType);
 
 export interface MapEditorProps {
-  /** Идентификатор из адреса `/map-editor/[roomId]`. */
+  /** Идентификатор из адреса `/warehouses/[roomId]`. */
   roomId: string;
 }
 
@@ -61,12 +68,11 @@ export const MapEditor = (props: MapEditorProps) => {
             <Text size="sm" weight="semibold" className="whitespace-nowrap">
               {t('warehouseName')}
             </Text>
-            <HStack className="items-center gap-1.5 whitespace-nowrap text-xs text-[#52525B]">
-              <span
-                aria-hidden="true"
-                className={`size-1.5 rounded-full ${saveStateDot[saveState]}`}
-              />
-              {t(`saveState.${saveState}`)}
+            <HStack className="items-center gap-1.5">
+              <SaveStateDot state={saveState} />
+              <Text as="span" size="xs" className="whitespace-nowrap text-[#52525B]">
+                {t(`saveState.${saveState}`)}
+              </Text>
             </HStack>
           </VStack>
         </HStack>
