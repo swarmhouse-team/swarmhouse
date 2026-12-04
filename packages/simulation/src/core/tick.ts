@@ -1,5 +1,5 @@
 import type { SimulationState, TickResult, SimulationEvent } from './types';
-import type { RobotState } from '../contracts/robot';
+import type { RobotState } from '../contracts';
 
 import { isInsideGrid, isObstacle } from '../utils';
 import { validateRouteStep, isHandlingCargo } from './utils';

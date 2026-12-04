@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { applyCommand } from './commands';
 
 import type { SimulationState } from './types';
-import type { RobotState, RobotRoute, RouteStep, Task } from '../contracts';
+import type { RobotState, RobotRoute, RouteStep, Task, RobotWaitingReason } from '../contracts';
 
 function createState(overrides: Partial<SimulationState> = {}): SimulationState {
   return {
@@ -35,13 +35,38 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
   };
 }
 
-function createRobot(overrides: Partial<RobotState> = {}): RobotState {
-  return {
+function createRobot(
+  overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
+    (
+      | {
+          status?: 'idle' | 'busy' | 'fault';
+          waitingReason?: never;
+        }
+      | {
+          status: 'waiting';
+          waitingReason: RobotWaitingReason;
+        }
+    ) = {},
+): RobotState {
+  const base = {
     id: 'robot-1',
     position: { x: 2, y: 3 },
-    direction: 'UP',
-    status: 'idle',
+    direction: 'UP' as const,
     ...overrides,
+  };
+
+  if (overrides.status === 'waiting') {
+    return {
+      ...base,
+      status: 'waiting',
+      waitingReason: overrides.waitingReason,
+    };
+  }
+
+  return {
+    ...base,
+    status: overrides.status ?? 'idle',
+    waitingReason: undefined,
   };
 }
 
@@ -2270,6 +2295,108 @@ describe('applyCommand', () => {
         expect(result.error.code).toBe('INVALID_ROBOT_STATE');
       }
     });
+    it.each(['TO_PICKUP', 'LOADING', 'TO_DELIVERY', 'UNLOADING'] as const)(
+      'should correctly handle the task queue on fault during %s',
+      (phase) => {
+        const robot = createRobot({
+          status: 'busy',
+        });
+
+        const taskBase = {
+          id: 'task-1',
+          pickupStationId: 'station-1',
+          deliveryStationId: 'station-2',
+        };
+
+        const activeTask: Task =
+          phase === 'LOADING' || phase === 'UNLOADING'
+            ? {
+                ...taskBase,
+                robotId: robot.id,
+                status: 'in_progress',
+                phase,
+                remainingHandlingTicks: 1,
+              }
+            : {
+                ...taskBase,
+                robotId: robot.id,
+                status: 'in_progress',
+                phase,
+              };
+
+        const queuedTaskA: Task = {
+          ...taskBase,
+          id: 'task-2',
+          status: 'queued',
+        };
+
+        const queuedTaskB: Task = {
+          ...taskBase,
+          id: 'task-3',
+          status: 'queued',
+        };
+
+        const state = createState({
+          robots: [robot],
+          tasks: [activeTask, queuedTaskA, queuedTaskB],
+        });
+
+        const originalState = structuredClone(state);
+
+        const result = applyCommand(state, {
+          type: 'FAULT_ROBOT',
+          robotId: robot.id,
+        });
+
+        if (!result.success) {
+          throw new Error(result.error.message);
+        }
+
+        expect(result.state.robots[0].status).toBe('fault');
+        expect(result.state.robots[0].position).toEqual(robot.position);
+        expect(result.state.tick).toBe(state.tick);
+
+        if (phase === 'TO_PICKUP' || phase === 'LOADING') {
+          expect(result.state.tasks).toEqual([
+            queuedTaskA,
+            queuedTaskB,
+            {
+              ...taskBase,
+              status: 'queued',
+            },
+          ]);
+
+          const requeuedTask = result.state.tasks[2];
+
+          expect(requeuedTask).not.toHaveProperty('robotId');
+          expect(requeuedTask).not.toHaveProperty('phase');
+          expect(requeuedTask).not.toHaveProperty('remainingHandlingTicks');
+
+          expect(result.events).toEqual([
+            {
+              type: 'ROBOT_FAULT',
+              robotId: robot.id,
+            },
+            {
+              type: 'TASK_REQUEUED',
+              taskId: activeTask.id,
+              robotId: robot.id,
+            },
+          ]);
+        } else {
+          expect(result.state.tasks).toEqual([activeTask, queuedTaskA, queuedTaskB]);
+
+          expect(result.events).toEqual([
+            {
+              type: 'ROBOT_FAULT',
+              robotId: robot.id,
+            },
+          ]);
+        }
+
+        expect(state).toEqual(originalState);
+      },
+    );
   });
 
   describe('RESTORE_ROBOT', () => {
@@ -2347,9 +2474,10 @@ describe('applyCommand', () => {
     it.each(['idle', 'busy', 'waiting'] as const)(
       'should reject restoration of a robot in %s state',
       (status) => {
-        const robot = createRobot({
-          status,
-        });
+        const robot =
+          status === 'waiting'
+            ? createRobot({ status, waitingReason: 'BLOCKED' })
+            : createRobot({ status });
 
         const state = createState({
           robots: [robot],
@@ -2850,7 +2978,10 @@ describe('ASSIGN_TASK', () => {
     'should reject a robot with status %s',
     (status) => {
       const task = createTask();
-      const robot = createRobot({ status });
+      const robot =
+        status === 'waiting'
+          ? createRobot({ status, waitingReason: 'BLOCKED' })
+          : createRobot({ status });
 
       const state = createState({
         tasks: [task],

@@ -213,6 +213,207 @@ describe('createSimulation', () => {
       expect(first.state.routes).not.toBe(second.state.routes);
       expect(first.state.tasks).not.toBe(second.state.tasks);
     });
+    it('should isolate simulation configuration from external changes', () => {
+      const initConfig = createInitConfig();
+
+      const result = createSimulation(initConfig);
+
+      if (!result.success) {
+        throw new Error('Simulation initialization failed');
+      }
+
+      expect(result.state.config).not.toBe(initConfig.config);
+
+      initConfig.config.cargoHandlingTicks = 10;
+      initConfig.config.maxSearchTicks = 200;
+
+      expect(result.state.config).toEqual({
+        cargoHandlingTicks: 2,
+        maxSearchTicks: 100,
+      });
+    });
+
+    it('should isolate the grid and its nested objects from external changes', () => {
+      const obstacle = { x: 4, y: 4 };
+      const serviceCell = { x: 5, y: 5 };
+
+      const station = {
+        id: 'station-1',
+        serviceCells: [serviceCell],
+      };
+
+      const obstacles = [obstacle];
+      const stations = [station];
+
+      const initConfig = createInitConfig({
+        grid: {
+          width: 10,
+          height: 10,
+          obstacles,
+          stations,
+        },
+      });
+
+      const result = createSimulation(initConfig);
+
+      if (!result.success) {
+        throw new Error('Simulation initialization failed');
+      }
+
+      const originalGrid = structuredClone(initConfig.grid);
+
+      expect(result.state.grid).not.toBe(initConfig.grid);
+
+      expect(result.state.grid.obstacles).not.toBe(obstacles);
+      expect(result.state.grid.obstacles[0]).not.toBe(obstacle);
+
+      expect(result.state.grid.stations).not.toBe(stations);
+      expect(result.state.grid.stations[0]).not.toBe(station);
+
+      expect(result.state.grid.stations[0].serviceCells).not.toBe(station.serviceCells);
+
+      expect(result.state.grid.stations[0].serviceCells[0]).not.toBe(serviceCell);
+
+      initConfig.grid.width = 20;
+      initConfig.grid.height = 20;
+
+      obstacle.x = 7;
+
+      serviceCell.y = 8;
+      station.id = 'modified-station';
+
+      obstacles.push({ x: 8, y: 8 });
+      stations.push({
+        id: 'station-2',
+        serviceCells: [{ x: 9, y: 9 }],
+      });
+
+      station.serviceCells.push({ x: 6, y: 6 });
+
+      expect(result.state.grid).toEqual(originalGrid);
+    });
+
+    it('should isolate robot configurations from external changes', () => {
+      const robotConfig = createRobotConfig();
+      const robotConfigs = [robotConfig];
+
+      const initConfig = createInitConfig({
+        robotConfigs,
+      });
+
+      const result = createSimulation(initConfig);
+
+      if (!result.success) {
+        throw new Error('Simulation initialization failed');
+      }
+
+      const originalRobotConfigs = structuredClone(robotConfigs);
+      const originalRobots = structuredClone(result.state.robots);
+
+      expect(result.state.robotConfigs).not.toBe(robotConfigs);
+      expect(result.state.robotConfigs[0]).not.toBe(robotConfig);
+
+      expect(result.state.robotConfigs[0].initialPosition).not.toBe(robotConfig.initialPosition);
+
+      expect(result.state.robotConfigs[0].homePosition).not.toBe(robotConfig.homePosition);
+
+      robotConfig.id = 'modified-robot';
+      robotConfig.name = 'Modified Robot';
+
+      robotConfig.initialPosition.x = 5;
+      robotConfig.homePosition.y = 6;
+
+      robotConfig.initialDirection = 'DOWN';
+      robotConfig.homeDirection = 'LEFT';
+
+      robotConfigs.push(
+        createRobotConfig({
+          id: 'robot-2',
+        }),
+      );
+
+      expect(result.state.robotConfigs).toEqual(originalRobotConfigs);
+      expect(result.state.robots).toEqual(originalRobots);
+    });
+
+    it('should not share nested configuration objects between simulations', () => {
+      const initConfig = createInitConfig({
+        grid: {
+          width: 10,
+          height: 10,
+          obstacles: [{ x: 4, y: 4 }],
+          stations: [
+            {
+              id: 'station-1',
+              serviceCells: [{ x: 5, y: 5 }],
+            },
+          ],
+        },
+      });
+
+      const first = createSimulation(initConfig);
+      const second = createSimulation(initConfig);
+
+      if (!first.success || !second.success) {
+        throw new Error('Simulation initialization failed');
+      }
+
+      expect(first.state).toEqual(second.state);
+
+      expect(first.state.config).not.toBe(second.state.config);
+      expect(first.state.grid).not.toBe(second.state.grid);
+
+      expect(first.state.grid.obstacles).not.toBe(second.state.grid.obstacles);
+
+      expect(first.state.grid.obstacles[0]).not.toBe(second.state.grid.obstacles[0]);
+
+      expect(first.state.grid.stations).not.toBe(second.state.grid.stations);
+
+      expect(first.state.grid.stations[0]).not.toBe(second.state.grid.stations[0]);
+
+      expect(first.state.grid.stations[0].serviceCells).not.toBe(
+        second.state.grid.stations[0].serviceCells,
+      );
+
+      expect(first.state.grid.stations[0].serviceCells[0]).not.toBe(
+        second.state.grid.stations[0].serviceCells[0],
+      );
+
+      expect(first.state.robotConfigs).not.toBe(second.state.robotConfigs);
+
+      expect(first.state.robotConfigs[0]).not.toBe(second.state.robotConfigs[0]);
+
+      expect(first.state.robotConfigs[0].initialPosition).not.toBe(
+        second.state.robotConfigs[0].initialPosition,
+      );
+
+      expect(first.state.robotConfigs[0].homePosition).not.toBe(
+        second.state.robotConfigs[0].homePosition,
+      );
+    });
+
+    it('should not mutate the input configuration during initialization', () => {
+      const initConfig = createInitConfig({
+        grid: {
+          width: 10,
+          height: 10,
+          obstacles: [{ x: 4, y: 4 }],
+          stations: [
+            {
+              id: 'station-1',
+              serviceCells: [{ x: 5, y: 5 }],
+            },
+          ],
+        },
+      });
+
+      const originalConfig = structuredClone(initConfig);
+
+      const result = createSimulation(initConfig);
+
+      expect(result.success).toBe(true);
+      expect(initConfig).toEqual(originalConfig);
+    });
   });
 
   describe('failed initialization', () => {

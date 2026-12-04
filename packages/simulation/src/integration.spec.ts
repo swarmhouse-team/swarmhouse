@@ -380,6 +380,17 @@ describe('simulation integration', () => {
       const robotBeforeFault = reached.state.robots[0];
       const taskBeforeFault = reached.state.tasks[0];
 
+      const shouldRequeue = phase === 'TO_PICKUP' || phase === 'LOADING';
+
+      const expectedTask = shouldRequeue
+        ? {
+            id: task.id,
+            pickupStationId: task.pickupStationId,
+            deliveryStationId: task.deliveryStationId,
+            status: 'queued',
+          }
+        : taskBeforeFault;
+
       let state = executeCommand(reached.state, {
         type: 'FAULT_ROBOT',
         robotId: robotBeforeFault.id,
@@ -387,7 +398,7 @@ describe('simulation integration', () => {
 
       expect(state.robots[0].status).toBe('fault');
       expect(state.routes).toEqual([]);
-      expect(state.tasks[0]).toEqual(taskBeforeFault);
+      expect(state.tasks[0]).toEqual(expectedTask);
 
       // Keep the robot faulty for three ticks.
 
@@ -400,8 +411,7 @@ describe('simulation integration', () => {
           status: 'fault',
         });
 
-        expect(state.tasks[0]).toEqual(taskBeforeFault);
-
+        expect(state.tasks[0]).toEqual(expectedTask);
         expect(state.routes).toEqual([]);
       }
 
@@ -410,11 +420,13 @@ describe('simulation integration', () => {
         robotId: robotBeforeFault.id,
       });
 
-      expect(state.tasks[0]).toEqual(taskBeforeFault);
+      expect(state.tasks[0]).toEqual(expectedTask);
 
       expect(state.robots[0].status).toBe(
-        phase === 'LOADING' || phase === 'UNLOADING' ? 'busy' : 'waiting',
+        shouldRequeue ? 'idle' : phase === 'UNLOADING' ? 'busy' : 'waiting',
       );
+
+      expect(state.routes).toEqual([]);
 
       const result = runUntil(state, (current) => isTaskCompleted(current, task.id));
 
@@ -451,27 +463,155 @@ describe('simulation integration', () => {
       robotId: 'robot-1',
     });
 
-    const frozenTask = failed.tasks[0];
     const frozenRobot = failed.robots[0];
+
+    expect(failed.tasks.find((task) => task.id === 'task-1')).toEqual({
+      id: 'task-1',
+      pickupStationId: tasks[0].pickupStationId,
+      deliveryStationId: tasks[0].deliveryStationId,
+      status: 'queued',
+    });
 
     const result = runUntil(failed, (state) => isTaskCompleted(state, 'task-2'));
 
-    expect(result.state.tasks[0]).toEqual(frozenTask);
     expect(result.state.robots[0]).toEqual(frozenRobot);
     expect(result.state.robots[0].status).toBe('fault');
 
-    expect(result.state.tasks[1].status).toBe('completed');
+    expect(result.state.tasks.find((task) => task.id === 'task-2')?.status).toBe('completed');
 
     const restored = executeCommand(result.state, {
       type: 'RESTORE_ROBOT',
       robotId: 'robot-1',
     });
 
+    expect(restored.robots[0].status).toBe('idle');
+
     const completed = runUntil(restored, (state) => isTaskCompleted(state, 'task-1'));
 
     expect(completed.state.tasks.map((task) => task.status)).toEqual(['completed', 'completed']);
   });
+  it('should reassign a requeued task to another robot', () => {
+    const robotConfigs = [
+      createRobotConfig('robot-1', { x: 0, y: 1 }, 'RIGHT'),
+      createRobotConfig('robot-2', { x: 0, y: 3 }, 'RIGHT'),
+    ];
 
+    const task = createTask();
+
+    const initial = createState({
+      grid: {
+        width: 7,
+        height: 5,
+        obstacles: [],
+        stations: [
+          {
+            id: task.pickupStationId,
+            serviceCells: [{ x: 3, y: 1 }],
+          },
+          {
+            id: task.deliveryStationId,
+            serviceCells: [{ x: 5, y: 1 }],
+          },
+        ],
+      },
+      robotConfigs,
+      robots: robotConfigs.map(createRobot),
+      tasks: [task],
+    });
+
+    const first = runCycle(initial);
+
+    expect(first.state.tasks[0]).toMatchObject({
+      status: 'in_progress',
+      phase: 'TO_PICKUP',
+      robotId: 'robot-1',
+    });
+
+    const failed = executeCommand(first.state, {
+      type: 'FAULT_ROBOT',
+      robotId: 'robot-1',
+    });
+
+    const frozenRobot = failed.robots[0];
+
+    expect(failed.tasks[0].status).toBe('queued');
+    expect(failed.tasks[0].robotId).toBeUndefined();
+
+    const reassigned = runUntil(failed, (state) =>
+      state.tasks.some(
+        (item) =>
+          item.id === task.id && item.status === 'in_progress' && item.robotId === 'robot-2',
+      ),
+    );
+
+    expect(reassigned.state.robots[0]).toEqual(frozenRobot);
+    expect(reassigned.state.robots[0].status).toBe('fault');
+
+    const completed = runUntil(reassigned.state, (state) => isTaskCompleted(state, task.id));
+
+    expect(completed.state.tasks[0]).toMatchObject({
+      id: task.id,
+      status: 'completed',
+      robotId: 'robot-2',
+    });
+
+    expect(completed.state.robots[0]).toEqual(frozenRobot);
+  });
+  it('should prioritize an existing queued task over a requeued task', () => {
+    const taskA = createTask('task-a');
+    const taskB = createTask('task-b');
+
+    const initial = createState({
+      tasks: [taskA, taskB],
+    });
+
+    const first = runCycle(initial);
+
+    expect(first.state.tasks[0]).toMatchObject({
+      id: taskA.id,
+      status: 'in_progress',
+      phase: 'TO_PICKUP',
+      robotId: 'robot-1',
+    });
+
+    expect(first.state.tasks[1].status).toBe('queued');
+
+    const failed = executeCommand(first.state, {
+      type: 'FAULT_ROBOT',
+      robotId: 'robot-1',
+    });
+
+    expect(failed.tasks.map((task) => task.id)).toEqual([taskB.id, taskA.id]);
+
+    expect(failed.tasks.every((task) => task.status === 'queued')).toBe(true);
+
+    const restored = executeCommand(failed, {
+      type: 'RESTORE_ROBOT',
+      robotId: 'robot-1',
+    });
+
+    expect(restored.robots[0].status).toBe('idle');
+
+    const assigned = runCycle(restored);
+
+    expect(assigned.state.tasks[0]).toMatchObject({
+      id: taskB.id,
+      status: 'in_progress',
+      robotId: 'robot-1',
+    });
+
+    expect(assigned.state.tasks[1]).toMatchObject({
+      id: taskA.id,
+      status: 'queued',
+    });
+
+    const completed = runUntil(
+      assigned.state,
+      (state) => isTaskCompleted(state, taskA.id) && isTaskCompleted(state, taskB.id),
+    );
+
+    expect(completed.state.tasks.map((task) => task.status)).toEqual(['completed', 'completed']);
+  });
   // Intersecting routes
 
   it('should complete intersecting routes without collisions', () => {

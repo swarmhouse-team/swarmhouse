@@ -634,6 +634,12 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
           },
         };
       }
+      const taskToRequeue = state.tasks.find(
+        (task) =>
+          task.status === 'in_progress' &&
+          task.robotId === command.robotId &&
+          (task.phase === 'TO_PICKUP' || task.phase === 'LOADING'),
+      );
 
       return {
         success: true,
@@ -649,12 +655,32 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
               : robot,
           ),
           routes: state.routes.filter((route) => route.robotId !== command.robotId),
+          tasks: taskToRequeue
+            ? [
+                ...state.tasks.filter((task) => task.id !== taskToRequeue.id),
+                {
+                  id: taskToRequeue.id,
+                  pickupStationId: taskToRequeue.pickupStationId,
+                  deliveryStationId: taskToRequeue.deliveryStationId,
+                  status: 'queued' as const,
+                },
+              ]
+            : state.tasks,
         },
         events: [
           {
             type: 'ROBOT_FAULT',
             robotId: command.robotId,
           },
+          ...(taskToRequeue
+            ? [
+                {
+                  type: 'TASK_REQUEUED' as const,
+                  taskId: taskToRequeue.id,
+                  robotId: command.robotId,
+                },
+              ]
+            : []),
         ],
       };
     }
@@ -706,20 +732,33 @@ export function applyCommand(state: SimulationState, command: SimulationCommand)
         success: true,
         state: {
           ...state,
-          robots: state.robots.map((robot) =>
-            robot.id === command.robotId
-              ? {
-                  ...robot,
-                  status: handlingCargo
-                    ? ('busy' as const)
-                    : hasActiveTask
-                      ? ('waiting' as const)
-                      : ('idle' as const),
-                  waitingReason:
-                    hasActiveTask && !handlingCargo ? ('WAITING_FOR_PATH' as const) : undefined,
-                }
-              : robot,
-          ),
+          robots: state.robots.map((robot): RobotState => {
+            if (robot.id !== command.robotId) {
+              return robot;
+            }
+
+            if (handlingCargo) {
+              return {
+                ...robot,
+                status: 'busy',
+                waitingReason: undefined,
+              };
+            }
+
+            if (hasActiveTask) {
+              return {
+                ...robot,
+                status: 'waiting',
+                waitingReason: 'WAITING_FOR_PATH',
+              };
+            }
+
+            return {
+              ...robot,
+              status: 'idle',
+              waitingReason: undefined,
+            };
+          }),
         },
         events: [
           {

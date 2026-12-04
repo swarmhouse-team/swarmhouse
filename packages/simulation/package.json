@@ -11,9 +11,10 @@
     }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:typecheck": "tsc -p tsconfig.test.json"
   },
   "devDependencies": {
     "typescript": "catalog:",

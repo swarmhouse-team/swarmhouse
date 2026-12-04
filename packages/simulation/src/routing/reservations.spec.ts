@@ -1,18 +1,43 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RobotState, RobotRoute } from '../contracts';
+import type { RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
 
 import type { RoutingRequest } from './types';
 
 import { buildReservationTable, isVertexReserved, isEdgeConflict } from './reservations';
 
-function createRobot(overrides: Partial<RobotState> = {}): RobotState {
-  return {
+function createRobot(
+  overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
+    (
+      | {
+          status?: 'idle' | 'busy' | 'fault';
+          waitingReason?: never;
+        }
+      | {
+          status: 'waiting';
+          waitingReason: RobotWaitingReason;
+        }
+    ) = {},
+): RobotState {
+  const base = {
     id: 'robot-a',
     position: { x: 0, y: 0 },
-    direction: 'RIGHT',
-    status: 'idle',
+    direction: 'RIGHT' as const,
     ...overrides,
+  };
+
+  if (overrides.status === 'waiting') {
+    return {
+      ...base,
+      status: 'waiting',
+      waitingReason: overrides.waitingReason,
+    };
+  }
+
+  return {
+    ...base,
+    status: overrides.status ?? 'idle',
+    waitingReason: undefined,
   };
 }
 
