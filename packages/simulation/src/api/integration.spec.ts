@@ -563,7 +563,7 @@ describe('Simulation integration', () => {
 
   // 9. Fault during pickup movement
 
-  it('should preserve the active task when a robot faults', () => {
+  it('should requeue the active task when an empty robot faults', () => {
     let state = createTask(initialize());
 
     state = advanceOne(state).state;
@@ -573,27 +573,35 @@ describe('Simulation integration', () => {
     const taskBeforeFault = getTask(state);
     const positionBeforeFault = getRobot(state).position;
 
+    const expectedTask = {
+      id: taskBeforeFault.id,
+      pickupStationId: taskBeforeFault.pickupStationId,
+      deliveryStationId: taskBeforeFault.deliveryStationId,
+      status: 'queued',
+    };
+
     state = dispatchCommand(state, {
       type: 'FAULT_ROBOT',
       robotId: 'robot-1',
     });
 
     expect(getRobot(state).status).toBe('fault');
-
+    expect(getTask(state)).toEqual(expectedTask);
     expect(state.routes).toEqual([]);
 
-    state = advanceTicks(state, 10).state;
+    const paused = advanceTicks(state, 10);
 
-    expect(getRobot(state).position).toEqual(positionBeforeFault);
+    expect(getRobot(paused.state).position).toEqual(positionBeforeFault);
+    expect(getRobot(paused.state).status).toBe('fault');
+    expect(getTask(paused.state)).toEqual(expectedTask);
+    expect(paused.state.routes).toEqual([]);
 
-    expect(getTask(state)).toEqual(taskBeforeFault);
-
-    expect(state.routes).toEqual([]);
+    expect(paused.events.some((event) => event.type === 'TASK_ASSIGNED')).toBe(false);
   });
 
-  // 10. Restore and resume
+  // 10. Restore and reassign
 
-  it('should resume the active task after restoring a robot', () => {
+  it('should allow a restored empty robot to receive a task again', () => {
     let state = createTask(initialize());
 
     state = advanceOne(state).state;
@@ -610,9 +618,10 @@ describe('Simulation integration', () => {
       robotId: 'robot-1',
     });
 
-    expect(getRobot(state).status).not.toBe('fault');
-
-    expect(isTaskInPhase(state, 'TO_PICKUP')).toBe(true);
+    expect(getRobot(state).status).toBe('idle');
+    expect(getRobot(state).waitingReason).toBeUndefined();
+    expect(getTask(state).status).toBe('queued');
+    expect(state.routes).toEqual([]);
 
     const result = advanceUntil(state, (currentState) => isTaskCompleted(currentState));
 
@@ -623,27 +632,47 @@ describe('Simulation integration', () => {
       y: 1,
     });
 
-    expect(result.events.some((event) => event.type === 'TASK_ASSIGNED')).toBe(false);
+    expect(result.events).toContainEqual({
+      type: 'TASK_ASSIGNED',
+      taskId: 'task-1',
+      robotId: 'robot-1',
+    });
   });
 
   // 11. Fault during loading
 
-  it('should pause cargo loading while the robot is faulted', () => {
+  it('should cancel loading and restart it after task reassignment', () => {
     let state = createTask(initialize());
 
     state = advanceUntil(state, (currentState) => isTaskInPhase(currentState, 'LOADING')).state;
 
+    // Make partial loading progress.
+
+    state = advanceOne(state).state;
+
+    expect(isTaskInPhase(state, 'LOADING')).toBe(true);
+
+    expect(getTask(state).remainingHandlingTicks).toBe(state.config.cargoHandlingTicks - 1);
+
     const taskBeforeFault = getTask(state);
+
+    const expectedTask = {
+      id: taskBeforeFault.id,
+      pickupStationId: taskBeforeFault.pickupStationId,
+      deliveryStationId: taskBeforeFault.deliveryStationId,
+      status: 'queued',
+    };
 
     state = dispatchCommand(state, {
       type: 'FAULT_ROBOT',
       robotId: 'robot-1',
     });
 
+    expect(getTask(state)).toEqual(expectedTask);
+
     const paused = advanceTicks(state, 10);
 
-    expect(getTask(paused.state)).toEqual(taskBeforeFault);
-
+    expect(getTask(paused.state)).toEqual(expectedTask);
     expect(getRobot(paused.state).status).toBe('fault');
 
     expect(paused.events.some((event) => event.type === 'LOADING_COMPLETED')).toBe(false);
@@ -653,7 +682,26 @@ describe('Simulation integration', () => {
       robotId: 'robot-1',
     });
 
-    const result = advanceUntil(state, (currentState) => isTaskCompleted(currentState));
+    expect(getRobot(state).status).toBe('idle');
+    expect(getTask(state).status).toBe('queued');
+
+    const restarted = advanceUntil(state, (currentState) => isTaskInPhase(currentState, 'LOADING'));
+
+    expect(getTask(restarted.state).remainingHandlingTicks).toBe(state.config.cargoHandlingTicks);
+
+    expect(restarted.events).toContainEqual({
+      type: 'TASK_ASSIGNED',
+      taskId: 'task-1',
+      robotId: 'robot-1',
+    });
+
+    expect(restarted.events).toContainEqual({
+      type: 'LOADING_STARTED',
+      taskId: 'task-1',
+      robotId: 'robot-1',
+    });
+
+    const result = advanceUntil(restarted.state, (currentState) => isTaskCompleted(currentState));
 
     expect(result.events).toContainEqual({
       type: 'LOADING_COMPLETED',

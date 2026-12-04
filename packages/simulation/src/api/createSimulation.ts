@@ -33,9 +33,24 @@ export function createSimulation(initConfig: SimulationInitConfig): CreateSimula
 
   const state: SimulationState = {
     tick: 0,
-    config,
-    grid,
-    robotConfigs,
+    config: { ...config },
+    grid: {
+      ...grid,
+      obstacles: grid.obstacles.map((obstacle) => ({
+        ...obstacle,
+      })),
+      stations: grid.stations.map((station) => ({
+        ...station,
+        serviceCells: station.serviceCells.map((cell) => ({
+          ...cell,
+        })),
+      })),
+    },
+    robotConfigs: robotConfigs.map((robotConfig) => ({
+      ...robotConfig,
+      initialPosition: { ...robotConfig.initialPosition },
+      homePosition: { ...robotConfig.homePosition },
+    })),
     robots,
     routes: [],
     tasks: [],

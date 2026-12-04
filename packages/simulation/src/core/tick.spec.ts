@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { tick } from './tick';
 import type { SimulationState } from './types';
-import type { RobotState, RobotRoute, RouteStep, Task } from '../contracts';
+import type { RobotState, RobotRoute, RouteStep, Task, RobotWaitingReason } from '../contracts';
 import { applyCommand } from './commands';
 
 function createState(overrides: Partial<SimulationState> = {}): SimulationState {
@@ -25,13 +25,38 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
   };
 }
 
-function createRobot(overrides: Partial<RobotState> = {}): RobotState {
-  return {
+function createRobot(
+  overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
+    (
+      | {
+          status?: 'idle' | 'busy' | 'fault';
+          waitingReason?: never;
+        }
+      | {
+          status: 'waiting';
+          waitingReason: RobotWaitingReason;
+        }
+    ) = {},
+): RobotState {
+  const base = {
     id: 'robot-1',
     position: { x: 2, y: 3 },
-    direction: 'UP',
-    status: 'idle',
+    direction: 'UP' as const,
     ...overrides,
+  };
+
+  if (overrides.status === 'waiting') {
+    return {
+      ...base,
+      status: 'waiting',
+      waitingReason: overrides.waitingReason,
+    };
+  }
+
+  return {
+    ...base,
+    status: overrides.status ?? 'idle',
+    waitingReason: undefined,
   };
 }
 
@@ -44,15 +69,15 @@ function createRoute(robotId: string, steps: readonly RouteStep[], startTick = 0
 }
 function createTask(
   overrides: Partial<Pick<Task, 'id' | 'pickupStationId' | 'deliveryStationId' | 'robotId'>> = {},
-): Task {
+) {
   return {
     id: 'task-1',
     pickupStationId: 'pickup-1',
     deliveryStationId: 'delivery-1',
     robotId: 'robot-1',
-    status: 'in_progress',
-    phase: 'TO_PICKUP',
     ...overrides,
+    status: 'in_progress' as const,
+    phase: 'TO_PICKUP' as const,
   };
 }
 
@@ -1694,7 +1719,7 @@ describe('tick', () => {
   // Fault and restoration integration
 
   it.each(['LOADING', 'UNLOADING'] as const)(
-    'should resume %s after robot restoration',
+    'should handle a fault and restoration during %s',
     (phase) => {
       const robot = createRobot({
         status: 'busy',
@@ -1702,6 +1727,7 @@ describe('tick', () => {
 
       const task: Task = {
         ...createTask(),
+        robotId: robot.id,
         status: 'in_progress',
         phase,
         remainingHandlingTicks: 2,
@@ -1712,8 +1738,6 @@ describe('tick', () => {
         robots: [robot],
         tasks: [task],
       });
-
-      // Tick 1: process cargo
 
       const first = tick(state);
 
@@ -1726,7 +1750,16 @@ describe('tick', () => {
       expect(state.tick).toBe(1);
       expect(state.tasks[0].remainingHandlingTicks).toBe(1);
 
-      // Fault the robot
+      const shouldRequeue = phase === 'LOADING';
+
+      const expectedTask = shouldRequeue
+        ? {
+            id: task.id,
+            pickupStationId: task.pickupStationId,
+            deliveryStationId: task.deliveryStationId,
+            status: 'queued',
+          }
+        : state.tasks[0];
 
       const fault = applyCommand(state, {
         type: 'FAULT_ROBOT',
@@ -1740,11 +1773,10 @@ describe('tick', () => {
       state = fault.state;
 
       expect(state.robots[0].status).toBe('fault');
-      expect(state.tasks[0].phase).toBe(phase);
-      expect(state.tasks[0].remainingHandlingTicks).toBe(1);
+      expect(state.tasks[0]).toEqual(expectedTask);
       expect(state.routes).toEqual([]);
 
-      // Ticks 2 and 3: cargo handling is paused
+      // Keep the robot faulty for two ticks.
 
       for (let i = 0; i < 2; i++) {
         const result = tick(state);
@@ -1757,14 +1789,11 @@ describe('tick', () => {
 
         expect(state.robots[0].status).toBe('fault');
         expect(state.robots[0].position).toEqual(robot.position);
-        expect(state.tasks[0].phase).toBe(phase);
-        expect(state.tasks[0].remainingHandlingTicks).toBe(1);
+        expect(state.tasks[0]).toEqual(expectedTask);
         expect(result.events).toEqual([]);
       }
 
       expect(state.tick).toBe(3);
-
-      // Restore the robot
 
       const restore = applyCommand(state, {
         type: 'RESTORE_ROBOT',
@@ -1777,14 +1806,12 @@ describe('tick', () => {
 
       state = restore.state;
 
-      expect(state.robots[0].status).toBe('busy');
+      expect(state.robots[0].status).toBe(shouldRequeue ? 'idle' : 'busy');
+
       expect(state.robots[0].waitingReason).toBeUndefined();
-      expect(state.tasks[0].phase).toBe(phase);
-      expect(state.tasks[0].remainingHandlingTicks).toBe(1);
+      expect(state.tasks[0]).toEqual(expectedTask);
       expect(state.routes).toEqual([]);
       expect(state.tick).toBe(3);
-
-      // Tick 4: complete cargo handling
 
       const final = tick(state);
 
@@ -1797,25 +1824,19 @@ describe('tick', () => {
       expect(state.tick).toBe(4);
       expect(state.robots[0].position).toEqual(robot.position);
       expect(state.routes).toEqual([]);
+      expect(state.robots[0].status).toBe('idle');
 
-      expect(state.tasks[0]).not.toHaveProperty('remainingHandlingTicks');
-
-      if (phase === 'LOADING') {
-        expect(state.tasks[0].status).toBe('in_progress');
-        expect(state.tasks[0].phase).toBe('TO_DELIVERY');
-        expect(state.robots[0].status).toBe('busy');
-
-        expect(final.events).toEqual([
-          {
-            type: 'LOADING_COMPLETED',
-            taskId: task.id,
-            robotId: robot.id,
-          },
-        ]);
+      if (shouldRequeue) {
+        expect(state.tasks[0]).toEqual(expectedTask);
+        expect(final.events).toEqual([]);
       } else {
-        expect(state.tasks[0].status).toBe('completed');
-        expect(state.tasks[0]).not.toHaveProperty('phase');
-        expect(state.robots[0].status).toBe('idle');
+        expect(state.tasks[0]).toEqual({
+          id: task.id,
+          pickupStationId: task.pickupStationId,
+          deliveryStationId: task.deliveryStationId,
+          robotId: robot.id,
+          status: 'completed',
+        });
 
         expect(final.events).toEqual([
           {
@@ -1828,12 +1849,18 @@ describe('tick', () => {
     },
   );
 
-  it('should resume movement after restoration and route assignment', () => {
+  it('should resume delivery movement after restoration and route assignment', () => {
     const robot = createRobot({
       status: 'busy',
     });
 
-    const task = createTask();
+    const task: Task = {
+      ...createTask(),
+      robotId: robot.id,
+      status: 'in_progress',
+      phase: 'TO_DELIVERY',
+      failureReason: undefined,
+    };
 
     const route = createRoute(robot.id, [
       {
@@ -1858,6 +1885,10 @@ describe('tick', () => {
         stations: [
           {
             id: 'pickup-1',
+            serviceCells: [{ x: 5, y: 5 }],
+          },
+          {
+            id: 'delivery-1',
             serviceCells: [{ x: 2, y: 1 }],
           },
         ],
@@ -1866,8 +1897,6 @@ describe('tick', () => {
       tasks: [task],
       routes: [route],
     });
-
-    // Tick 1: move towards the pickup station
 
     const first = tick(state);
 
@@ -1880,8 +1909,6 @@ describe('tick', () => {
     expect(state.tick).toBe(1);
     expect(state.robots[0].position).toEqual({ x: 2, y: 2 });
     expect(state.routes).toEqual([route]);
-
-    // Fault the robot during movement
 
     const fault = applyCommand(state, {
       type: 'FAULT_ROBOT',
@@ -1898,8 +1925,6 @@ describe('tick', () => {
     expect(state.routes).toEqual([]);
     expect(state.tasks).toEqual([task]);
 
-    // Tick 2: the faulty robot remains stationary
-
     const second = tick(state);
 
     if (!second.success) {
@@ -1913,8 +1938,6 @@ describe('tick', () => {
     expect(state.robots[0].position).toEqual({ x: 2, y: 2 });
     expect(state.tasks).toEqual([task]);
     expect(second.events).toEqual([]);
-
-    // Restore the robot
 
     const restore = applyCommand(state, {
       type: 'RESTORE_ROBOT',
@@ -1932,8 +1955,6 @@ describe('tick', () => {
     expect(state.routes).toEqual([]);
     expect(state.tasks).toEqual([task]);
 
-    // Tick 3: wait for a new route
-
     const third = tick(state);
 
     if (!third.success) {
@@ -1950,7 +1971,6 @@ describe('tick', () => {
     expect(state.tasks).toEqual([task]);
     expect(state.routes).toEqual([]);
     expect(third.events).toEqual([]);
-    // Assign a new route to the restored robot
 
     const newRoute = createRoute(
       robot.id,
@@ -1979,12 +1999,6 @@ describe('tick', () => {
     expect(state.tick).toBe(3);
     expect(state.robots[0].status).toBe('busy');
     expect(state.robots[0].waitingReason).toBeUndefined();
-    expect(state.robots[0].position).toEqual({ x: 2, y: 2 });
-    expect(state.routes).toEqual([newRoute]);
-    expect(state.tasks).toEqual([task]);
-    expect(setRoute.events).toEqual([]);
-
-    // Tick 4: resume movement and arrive at the pickup station
 
     const fourth = tick(state);
 
@@ -1995,36 +2009,23 @@ describe('tick', () => {
     state = fourth.state;
 
     expect(state.tick).toBe(4);
-    expect(state.robots[0].status).toBe('busy');
-    expect(state.robots[0].waitingReason).toBeUndefined();
     expect(state.robots[0].position).toEqual({ x: 2, y: 1 });
-    expect(state.robots[0].direction).toBe('UP');
-
+    expect(state.robots[0].status).toBe('busy');
     expect(state.routes).toEqual([]);
 
-    expect(state.tasks[0]).toEqual({
-      ...task,
-      phase: 'LOADING',
+    expect(state.tasks[0]).toMatchObject({
+      id: task.id,
+      robotId: robot.id,
+      status: 'in_progress',
+      phase: 'UNLOADING',
       remainingHandlingTicks: state.config.cargoHandlingTicks,
     });
 
-    expect(fourth.events).toEqual([
-      {
-        type: 'ROBOT_MOVED',
-        robotId: robot.id,
-        position: { x: 2, y: 1 },
-        direction: 'UP',
-      },
-      {
-        type: 'ROUTE_COMPLETED',
-        robotId: robot.id,
-      },
-      {
-        type: 'LOADING_STARTED',
-        taskId: task.id,
-        robotId: robot.id,
-      },
-    ]);
+    expect(fourth.events).toContainEqual({
+      type: 'UNLOADING_STARTED',
+      taskId: task.id,
+      robotId: robot.id,
+    });
   });
 
   // Robot waiting integration

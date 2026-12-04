@@ -21,6 +21,13 @@ export type RobotState = {
   id: string;
   position: Position;
   direction: Direction;
-  status: RobotStatus;
-  waitingReason?: RobotWaitingReason;
-};
+} & (
+  | {
+      status: 'idle' | 'busy' | 'fault';
+      waitingReason?: never;
+    }
+  | {
+      status: 'waiting';
+      waitingReason: RobotWaitingReason;
+    }
+);

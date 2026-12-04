@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { processTasks } from './tasks';
 
 import type { SimulationState } from './types';
-import type { RobotState, RobotRoute, RouteStep, Task } from '../contracts';
+import type { RobotState, RobotRoute, RouteStep, Task, RobotWaitingReason } from '../contracts';
 
 function createState(overrides: Partial<SimulationState> = {}): SimulationState {
   return {
@@ -41,13 +41,38 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
   };
 }
 
-function createRobot(overrides: Partial<RobotState> = {}): RobotState {
-  return {
+function createRobot(
+  overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
+    (
+      | {
+          status?: 'idle' | 'busy' | 'fault';
+          waitingReason?: never;
+        }
+      | {
+          status: 'waiting';
+          waitingReason: RobotWaitingReason;
+        }
+    ) = {},
+): RobotState {
+  const base = {
     id: 'robot-1',
     position: { x: 2, y: 3 },
-    direction: 'UP',
-    status: 'busy',
+    direction: 'UP' as const,
     ...overrides,
+  };
+
+  if (overrides.status === 'waiting') {
+    return {
+      ...base,
+      status: 'waiting',
+      waitingReason: overrides.waitingReason,
+    };
+  }
+
+  return {
+    ...base,
+    status: overrides.status ?? 'busy',
+    waitingReason: undefined,
   };
 }
 
@@ -61,15 +86,15 @@ function createRoute(robotId: string, steps: readonly RouteStep[], startTick = 0
 
 function createTask(
   overrides: Partial<Pick<Task, 'id' | 'pickupStationId' | 'deliveryStationId' | 'robotId'>> = {},
-): Task {
+) {
   return {
     id: 'task-1',
     pickupStationId: 'pickup-1',
     deliveryStationId: 'delivery-1',
     robotId: 'robot-1',
-    status: 'in_progress',
-    phase: 'TO_PICKUP',
     ...overrides,
+    status: 'in_progress' as const,
+    phase: 'TO_PICKUP' as const,
   };
 }
 

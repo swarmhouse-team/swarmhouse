@@ -5,7 +5,14 @@ import { applyCommand, tick } from '../core';
 
 import type { OrchestratorConfig } from './types';
 import type { SimulationState } from '../core';
-import type { RobotState, RobotRoute, RouteStep, Task, RobotConfig } from '../contracts';
+import type {
+  RobotState,
+  RobotRoute,
+  RouteStep,
+  Task,
+  RobotConfig,
+  RobotWaitingReason,
+} from '../contracts';
 
 const config: OrchestratorConfig = {
   maxSearchTicks: 50,
@@ -45,13 +52,38 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
   };
 }
 
-function createRobot(overrides: Partial<RobotState> = {}): RobotState {
-  return {
+function createRobot(
+  overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
+    (
+      | {
+          status?: 'idle' | 'busy' | 'fault';
+          waitingReason?: never;
+        }
+      | {
+          status: 'waiting';
+          waitingReason: RobotWaitingReason;
+        }
+    ) = {},
+): RobotState {
+  const base = {
     id: 'robot-1',
     position: { x: 2, y: 5 },
-    direction: 'RIGHT',
-    status: 'idle',
+    direction: 'RIGHT' as const,
     ...overrides,
+  };
+
+  if (overrides.status === 'waiting') {
+    return {
+      ...base,
+      status: 'waiting',
+      waitingReason: overrides.waitingReason,
+    };
+  }
+
+  return {
+    ...base,
+    status: overrides.status ?? 'idle',
+    waitingReason: undefined,
   };
 }
 
@@ -945,10 +977,14 @@ describe('orchestrate', () => {
     'should cancel an unsafe route before planning for a %s robot',
     (status) => {
       const robot = createRobot({
-        status,
         position: { x: 0, y: 0 },
         direction: 'RIGHT',
-        waitingReason: status === 'waiting' ? 'WAITING_FOR_PATH' : undefined,
+        ...(status === 'waiting'
+          ? {
+              status: 'waiting' as const,
+              waitingReason: 'WAITING_FOR_PATH' as const,
+            }
+          : { status }),
       });
 
       const other = createRobot({
@@ -1169,10 +1205,13 @@ describe('orchestrate home routes', () => {
   });
 
   it.each(['busy', 'fault', 'waiting'] as const)('should not park a %s robot', (status) => {
-    const robot = createRobot({
-      status,
-      waitingReason: status === 'waiting' ? 'BLOCKED' : undefined,
-    });
+    const robot =
+      status === 'waiting'
+        ? createRobot({
+            status,
+            waitingReason: 'BLOCKED',
+          })
+        : createRobot({ status });
     const state = parkingState(robot);
     expect(orchestrate(state, shortConfig)).toEqual({ state, events: [], errors: [] });
   });
@@ -1209,10 +1248,18 @@ describe('orchestrate home routes', () => {
     const first = orchestrate(parkingState(robot, { robots: [robot, blocker] }), shortConfig);
     expect(first.state.routes).toEqual([]);
     // Supply a later snapshot in which the other robot no longer occupies home.
-    const nextState = {
+    const nextState: SimulationState = {
       ...first.state,
       tick: 3,
-      robots: [robot, { ...blocker, position: { x: 4, y: 6 }, status: 'idle' as const }],
+      robots: [
+        robot,
+        {
+          ...blocker,
+          position: { x: 4, y: 6 },
+          status: 'idle',
+          waitingReason: undefined,
+        },
+      ],
     };
     const second = orchestrate(nextState, shortConfig);
     expect(second.state.routes).toHaveLength(1);

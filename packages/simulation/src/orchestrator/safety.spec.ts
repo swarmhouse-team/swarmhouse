@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import type { RobotState, RobotRoute, Task } from '../contracts';
+import type { RobotState, RobotWaitingReason, RobotRoute, Task } from '../contracts';
 import type { SimulationState } from '../core';
 import type { OrchestratorResult } from './types';
 
@@ -27,13 +27,38 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
   };
 }
 
-function createRobot(overrides: Partial<RobotState> = {}): RobotState {
-  return {
+function createRobot(
+  overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
+    (
+      | {
+          status?: 'idle' | 'busy' | 'fault';
+          waitingReason?: never;
+        }
+      | {
+          status: 'waiting';
+          waitingReason: RobotWaitingReason;
+        }
+    ) = {},
+): RobotState {
+  const base = {
     id: 'robot-1',
     position: { x: 2, y: 5 },
-    direction: 'RIGHT',
-    status: 'idle',
+    direction: 'RIGHT' as const,
     ...overrides,
+  };
+
+  if (overrides.status === 'waiting') {
+    return {
+      ...base,
+      status: 'waiting',
+      waitingReason: overrides.waitingReason,
+    };
+  }
+
+  return {
+    ...base,
+    status: overrides.status ?? 'idle',
+    waitingReason: undefined,
   };
 }
 
@@ -111,7 +136,12 @@ describe('findUnsafeRouteRobotIds', () => {
       const stationaryRobot = createRobot({
         id: 'stationary-robot',
         position: { x: 3, y: 5 },
-        status,
+        ...(status === 'waiting'
+          ? {
+              status: 'waiting' as const,
+              waitingReason: 'BLOCKED' as const,
+            }
+          : { status }),
       });
 
       const state = createState({

@@ -47,6 +47,11 @@ export type SimulationEvent =
       robotId: string;
     }
   | {
+      type: 'TASK_REQUEUED';
+      taskId: string;
+      robotId: string;
+    }
+  | {
       type: 'ROBOT_FAULT';
       robotId: string;
     }
