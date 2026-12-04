@@ -140,7 +140,10 @@
     "page": {
       "title": "Warehouses",
       "subtitle": "Manage warehouses, members and simulation settings.",
-      "create": "Create warehouse"
+      "create": "Create warehouse",
+      "loading": "Loading warehouses…",
+      "loadError": "Could not load warehouses.",
+      "retry": "Try again"
     },
     "newCard": {
       "title": "New warehouse",
@@ -149,7 +152,10 @@
     "card": {
       "mapPlaceholderLabel": "Map placeholder for warehouse “{name}”",
       "mapPlaceholder": "Map preview",
-      "summary": "{width} × {height} cells · {robots, plural, one {# robot} other {# robots}} · {stations, plural, one {# st.} other {# st.}}"
+      "mapSize": "Size: {size}",
+      "robots": "Robots: {count}",
+      "stations": "Stations: {count}",
+      "notAvailable": "—"
     },
     "menu": {
       "openLabel": "Open menu for warehouse “{name}”",
@@ -163,7 +169,8 @@
     "statuses": {
       "running": "Running",
       "paused": "Paused",
-      "notStarted": "Not started"
+      "notStarted": "Not started",
+      "notAvailable": "—"
     },
     "list": {
       "filterLabel": "Warehouse filter",
@@ -243,7 +250,8 @@
         "roleLabel": "Role for user {name}",
         "removeLabel": "Remove user {name}",
         "alreadyInvited": "This user has already been invited",
-        "done": "Done"
+        "done": "Done",
+        "unavailable": "Participant data is not available yet."
       }
     }
   },

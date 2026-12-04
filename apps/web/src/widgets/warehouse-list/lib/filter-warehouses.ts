@@ -1,12 +1,12 @@
-import type { MockWarehouse } from '@/entities/warehouse';
+import type { Warehouse } from '@/entities/warehouse';
 
 export type WarehouseFilter = 'all' | 'mine' | 'available';
 
 export function filterWarehouses(
-  warehouses: readonly MockWarehouse[],
+  warehouses: readonly Warehouse[],
   filter: WarehouseFilter,
   search: string,
-): MockWarehouse[] {
+): Warehouse[] {
   const normalizedSearch = search.trim().toLowerCase();
 
   return warehouses.filter((warehouse) => {

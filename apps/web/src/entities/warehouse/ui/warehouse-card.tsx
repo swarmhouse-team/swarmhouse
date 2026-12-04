@@ -2,12 +2,12 @@ import { Card, CardHeader, CardTitle, Text, cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
-import type { MockWarehouse } from '../model/mocks';
+import type { Warehouse } from '../model/warehouse';
 import { SimulationStatus } from './simulation-status';
 import { WarehouseRoleBadge } from './warehouse-role-badge';
 
 type WarehouseCardProps = {
-  warehouse: MockWarehouse;
+  warehouse: Warehouse;
   actions?: ReactNode;
   className?: string;
 };
@@ -42,12 +42,13 @@ export function WarehouseCard({ warehouse, actions, className }: WarehouseCardPr
           <CardTitle className="truncate pr-4">{name}</CardTitle>
 
           <Text variant="muted" size="sm">
-            {t('summary', {
-              width: mapSize.width,
-              height: mapSize.height,
-              robots: robotsCount,
-              stations: stationsCount,
-            })}
+            {[
+              t('mapSize', {
+                size: mapSize ? `${mapSize.width} × ${mapSize.height}` : t('notAvailable'),
+              }),
+              t('robots', { count: robotsCount ?? t('notAvailable') }),
+              t('stations', { count: stationsCount ?? t('notAvailable') }),
+            ].join(' · ')}
           </Text>
         </div>
 
