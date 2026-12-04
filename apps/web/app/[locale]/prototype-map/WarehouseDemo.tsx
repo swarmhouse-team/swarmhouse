@@ -2,25 +2,24 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Konva from 'konva';
-import { Image as MapImage, Layer, Rect, Shape, Stage } from 'react-konva';
+import { Group, Image as MapImage, Layer, Rect, Shape, Stage } from 'react-konva';
 
 const CELL = 30;
 const GRID = 20;
 const SIZE = CELL * GRID;
 const MARK_ARM = 3;
 const ROBOT_STEP_MS = 600;
+const ROBOT_CENTER = CELL / 2;
+const ROBOT_BADGE_SCALE = CELL / 32;
 
 const ICONS = {
   wall: 'warehouse-obstacle-svg/wall.svg',
   rack: 'warehouse-obstacle-svg/rack.svg',
   metalRack: 'warehouse-obstacle-svg/rack-metal.svg',
-  receiving: 'warehouse-station-svg/station-receiving.svg',
-  dispatch: 'warehouse-station-svg/station-dispatch.svg',
-  packing: 'warehouse-station-svg/station-packing.svg',
-  right: 'robot-svg/robot-working-right.svg',
-  down: 'robot-svg/robot-working-down.svg',
-  left: 'robot-svg/robot-carrying-left.svg',
-  up: 'robot-svg/robot-carrying-up.svg',
+  station: 'warehouse-station-svg/station.svg',
+  robot: 'robot-svg/robot.svg',
+  workingBadge: 'robot-svg/badge-working.svg',
+  carryingBadge: 'robot-svg/badge-carrying.svg',
 } as const;
 
 type Icon = keyof typeof ICONS;
@@ -30,16 +29,40 @@ type Images = Partial<Record<Icon, HTMLImageElement>>;
 const FIXTURES = [
   { icon: 'wall', col: 8, row: 5 },
   { icon: 'metalRack', col: 6, row: 5 },
-  { icon: 'receiving', col: 3, row: 11 },
-  { icon: 'packing', col: 16, row: 12 },
-  { icon: 'dispatch', col: 3, row: 17 },
+  { icon: 'station', col: 3, row: 11 },
+  { icon: 'station', col: 16, row: 12 },
+  { icon: 'station', col: 3, row: 17 },
 ] as const;
 
 const ROUTE = [
-  { from: { col: 3, row: 12 }, to: { col: 15, row: 12 }, icon: 'right', steps: 12 },
-  { from: { col: 15, row: 12 }, to: { col: 15, row: 16 }, icon: 'down', steps: 4 },
-  { from: { col: 15, row: 16 }, to: { col: 3, row: 16 }, icon: 'left', steps: 12 },
-  { from: { col: 3, row: 16 }, to: { col: 3, row: 12 }, icon: 'up', steps: 4 },
+  {
+    from: { col: 3, row: 12 },
+    to: { col: 15, row: 12 },
+    rotation: 0,
+    badge: 'workingBadge',
+    steps: 12,
+  },
+  {
+    from: { col: 15, row: 12 },
+    to: { col: 15, row: 16 },
+    rotation: 90,
+    badge: 'workingBadge',
+    steps: 4,
+  },
+  {
+    from: { col: 15, row: 16 },
+    to: { col: 3, row: 16 },
+    rotation: 180,
+    badge: 'carryingBadge',
+    steps: 12,
+  },
+  {
+    from: { col: 3, row: 16 },
+    to: { col: 3, row: 12 },
+    rotation: 270,
+    badge: 'carryingBadge',
+    steps: 4,
+  },
 ] as const;
 const ROUTE_STEPS = ROUTE.reduce((total, leg) => total + leg.steps, 0);
 
@@ -92,7 +115,9 @@ function drawGrid(context: Konva.Context, shape: Konva.Shape) {
 
 export default function WarehouseDemo() {
   const stageRef = useRef<Konva.Stage>(null);
-  const robotRef = useRef<Konva.Image>(null);
+  const robotRef = useRef<Konva.Group>(null);
+  const robotBodyRef = useRef<Konva.Image>(null);
+  const robotBadgeRef = useRef<Konva.Image>(null);
 
   const [images, setImages] = useState<Images | null>(null);
   const [object, setObject] = useState<Cell>({ col: 5, row: 5 });
@@ -114,21 +139,24 @@ export default function WarehouseDemo() {
 
   useEffect(() => {
     const robot = robotRef.current;
-    if (!robot || !images) return;
+    const body = robotBodyRef.current;
+    const badge = robotBadgeRef.current;
+    if (!robot || !body || !badge || !images) return;
 
     const animation = new Konva.Animation((frame) => {
       if (!frame) return;
 
       let step = (frame.time / ROBOT_STEP_MS) % ROUTE_STEPS;
-      for (const { from, to, icon, steps } of ROUTE) {
+      for (const { from, to, rotation, badge: badgeIcon, steps } of ROUTE) {
         if (step < steps) {
           const progress = step / steps;
           robot.position({
             x: (from.col + (to.col - from.col) * progress) * CELL,
             y: (from.row + (to.row - from.row) * progress) * CELL,
           });
-          const sprite = images[icon];
-          if (sprite && robot.image() !== sprite) robot.image(sprite);
+          if (body.rotation() !== rotation) body.rotation(rotation);
+          const badgeImage = images[badgeIcon];
+          if (badge.image() !== badgeImage) badge.image(badgeImage);
           break;
         }
         step -= steps;
@@ -159,8 +187,6 @@ export default function WarehouseDemo() {
       y: bound(pointer.y - mapY * scale, scale),
     });
   }
-
-  const initialRobotImage = images?.right ?? images?.down ?? images?.left ?? images?.up;
 
   return (
     <main style={{ padding: 20 }}>
@@ -199,7 +225,7 @@ export default function WarehouseDemo() {
             />
             {FIXTURES.map(({ icon, col, row }) => (
               <MapImage
-                key={icon}
+                key={`${col}-${row}`}
                 image={images?.[icon]}
                 x={col * CELL}
                 y={row * CELL}
@@ -249,15 +275,27 @@ export default function WarehouseDemo() {
           </Layer>
 
           <Layer listening={false}>
-            {initialRobotImage && (
-              <MapImage
-                ref={robotRef}
-                image={initialRobotImage}
-                x={ROUTE[0].from.col * CELL}
-                y={ROUTE[0].from.row * CELL}
-                width={CELL}
-                height={CELL}
-              />
+            {images?.robot && (
+              <Group ref={robotRef} x={ROUTE[0].from.col * CELL} y={ROUTE[0].from.row * CELL}>
+                <MapImage
+                  ref={robotBodyRef}
+                  image={images.robot}
+                  x={ROBOT_CENTER}
+                  y={ROBOT_CENTER}
+                  offsetX={ROBOT_CENTER}
+                  offsetY={ROBOT_CENTER}
+                  width={CELL}
+                  height={CELL}
+                />
+                <MapImage
+                  ref={robotBadgeRef}
+                  image={images[ROUTE[0].badge]}
+                  x={19 * ROBOT_BADGE_SCALE}
+                  y={ROBOT_BADGE_SCALE}
+                  width={12 * ROBOT_BADGE_SCALE}
+                  height={12 * ROBOT_BADGE_SCALE}
+                />
+              </Group>
             )}
           </Layer>
         </Stage>
