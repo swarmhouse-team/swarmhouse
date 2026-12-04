@@ -13,6 +13,9 @@ vi.mock('react-konva', () => ({
   Stage: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Layer: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Line: () => null,
+  Rect: () => null,
+  Circle: () => null,
+  Text: () => null,
 }));
 
 vi.mock('@/shared/i18n/routing/navigation', () => ({
@@ -62,6 +65,13 @@ describe('MapEditor', () => {
     );
   });
 
+  it('после динамической загрузки виджета показывает подсказку активного инструмента', async () => {
+    renderWithProviders(<MapEditor roomId="room-1" />);
+
+    // По умолчанию активен ластик (см. warehouse-map-store).
+    expect(await screen.findByText(m.hints.erase)).toBeInTheDocument();
+  });
+
   it('меняет масштаб кнопками зума', () => {
     renderWithProviders(<MapEditor roomId="room-1" />);
 
@@ -71,7 +81,9 @@ describe('MapEditor', () => {
     expect(screen.getByText('125%')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: m.zoom.zoomOut }));
+    expect(screen.getByText('100%')).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: m.zoom.zoomOut }));
-    expect(screen.getByText('75%')).toBeInTheDocument();
+    expect(screen.getByText('80%')).toBeInTheDocument();
   });
 });

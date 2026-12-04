@@ -151,9 +151,6 @@
         "check": "Check"
       }
     },
-    "canvas": {
-      "label": "Warehouse map {size} by {size} cells"
-    },
     "tools": {
       "groupLabel": "Map tools",
       "select": "Select and move",

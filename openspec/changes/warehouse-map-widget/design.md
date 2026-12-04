@@ -89,7 +89,7 @@ interface WarehouseMapZoomApi {
   canZoomIn: boolean;
   canZoomOut: boolean;
   zoomIn: () => void; // шаг ×1.25, не больше 3
-  zoomOut: () => void; // шаг /1.25, не меньше fitScale
+  zoomOut: () => void; // шаг /1.25, не меньше MIN_ZOOM = 0.25
   fit: () => void; // карта целиком
 }
 ```
@@ -110,7 +110,7 @@ interface WarehouseMapZoomApi {
 ### 10. Konva.pixelRatio
 
 - `Konva.pixelRatio` — глобальная настройка Konva. Если выставить её в `1` в превью, она станет `1` и на странице редактора.
-- Решение: задавать `pixelRatio` через проп `Stage`/`Layer`, если react-konva 19 его поддерживает (проверяется при реализации). Иначе выставлять `Konva.pixelRatio = 1` только в модуле превью и восстанавливать исходное значение при размонтировании.
+- Решение (проверено по исходникам konva 10): `Layer` создаёт канвас с `Konva.pixelRatio` в момент создания и не принимает `pixelRatio` в пропсах. Проп `pixelRatio` у `Stage` используется только при экспорте (`toDataURL`), на экран не влияет. Поэтому превью ставит `canvas.setPixelRatio(1)` на канвас своего слоя через ref. Глобальный `Konva.pixelRatio` не меняется, восстанавливать его не нужно.
 
 ### 11. Storybook
 

@@ -4,7 +4,13 @@ import { Button, cn, HStack, Icon, Tabs, TabsList, TabsTrigger, Text, VStack } f
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { EditorTabType, isEditorTabType } from '../model/types';
-import { WarehouseMap } from '@/widgets/warehouse-map';
+import {
+  WarehouseMap,
+  WarehouseMapProvider,
+  WarehouseMapSummary,
+  WarehouseMapToolbar,
+  WarehouseMapZoom,
+} from '@/widgets/warehouse-map';
 import { validWarehouseMap } from '@robots/shared';
 
 type SaveState = 'saved' | 'unsaved';
@@ -107,7 +113,14 @@ export const MapEditor = (props: MapEditorProps) => {
         </HStack>
       </HStack>
       <HStack className="min-h-0 flex-1">
-        <WarehouseMap map={validWarehouseMap} />
+        <WarehouseMapProvider map={validWarehouseMap}>
+          <div className="relative min-h-[520px] min-w-0 flex-1">
+            <WarehouseMap map={validWarehouseMap} />
+            <WarehouseMapToolbar />
+            <WarehouseMapSummary map={validWarehouseMap} />
+            <WarehouseMapZoom />
+          </div>
+        </WarehouseMapProvider>
         <aside
           aria-label={t('panel.label')}
           className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-[#E4E4E7] bg-white"

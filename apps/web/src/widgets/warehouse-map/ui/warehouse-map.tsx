@@ -2,15 +2,14 @@
 import { Text, VStack } from '@robots/ui';
 import type { WarehouseMapBody } from '@robots/shared';
 import { useTranslations } from 'next-intl';
-import { getMapSummary } from '../model/map-summary';
-import { EditorToolbar } from './editor-toolbar/editor-toolbar';
-import { EditorSummary, EditorZoom } from './editor-overlays/editor-overlays';
-import { MAP_BASE_SIZE, MapCanvas } from './map-canvas/map-canvas';
-import { warehouseMapStore, ZOOM_STEPS } from '../model/warehouse-map-store';
-import { useElementWidth } from '@/shared/lib/hooks';
+import { useEffect, useRef } from 'react';
+import type Konva from 'konva';
+import { Stage } from 'react-konva';
+import { useElementSize } from '@/shared/lib/hooks';
+import { clampPosition } from '../lib/viewport';
 import { EditorTool } from '../model/types';
-
-const FIT_RATIO = 0.6;
+import { warehouseMapStore } from '../model/warehouse-map-store';
+import { MapCanvas } from './map-canvas/map-canvas';
 
 const HINT_KEY: Record<EditorTool, 'select' | 'obstacle' | 'station' | 'robot' | 'erase'> = {
   [EditorTool.SELECT]: 'select',
@@ -24,60 +23,72 @@ export interface WarehouseMapProps {
   map: WarehouseMapBody;
 }
 
+/**
+ * Холст карты склада. Стор создаёт `WarehouseMapProvider` выше по дереву, поэтому тулбар,
+ * сводка и зум лежат на странице и читают тот же стор.
+ */
 export const WarehouseMap = (props: WarehouseMapProps) => {
-  const { map } = props;
-
-  return (
-    <warehouseMapStore.Provider baseSize={MAP_BASE_SIZE}>
-      <WarehouseMapEditor map={map} />
-    </warehouseMapStore.Provider>
-  );
-};
-
-const WarehouseMapEditor = (props: WarehouseMapProps) => {
   const { map } = props;
   const t = useTranslations('mapEditor');
 
   const activeTool = warehouseMapStore.useStore((s) => s.activeTool);
-  const setActiveTool = warehouseMapStore.useStore((s) => s.setActiveTool);
-  const zoomIndex = warehouseMapStore.useStore((s) => s.zoomIndex);
-  const zoomIn = warehouseMapStore.useStore((s) => s.zoomIn);
-  const zoomOut = warehouseMapStore.useStore((s) => s.zoomOut);
-  const zoomFit = warehouseMapStore.useStore((s) => s.zoomFit);
+  const selectedId = warehouseMapStore.useStore((s) => s.selectedId);
+  const select = warehouseMapStore.useStore((s) => s.select);
+  const world = warehouseMapStore.useStore((s) => s.world);
+  const view = warehouseMapStore.useStore((s) => s.view);
+  const zoom = warehouseMapStore.useStore((s) => s.zoom);
+  const position = warehouseMapStore.useStore((s) => s.position);
+  const setViewport = warehouseMapStore.useStore((s) => s.setViewport);
+  const setPosition = warehouseMapStore.useStore((s) => s.setPosition);
+  const zoomAt = warehouseMapStore.useStore((s) => s.zoomAt);
 
-  const zoom = ZOOM_STEPS[zoomIndex] ?? 1;
-  const canZoomOut = zoomIndex > 0;
-  const canZoomIn = zoomIndex < ZOOM_STEPS.length - 1;
+  const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
+  const stageRef = useRef<Konva.Stage | null>(null);
 
-  const [slotRef, slotWidth] = useElementWidth<HTMLDivElement>();
-  const handleZoomFit = () => zoomFit(slotWidth * FIT_RATIO);
+  // Размер холста попадает в стор: от него зависят «карта целиком» и границы.
+  useEffect(() => {
+    setViewport(slotSize);
+  }, [slotSize, setViewport]);
 
   return (
-    <VStack className="relative min-h-[520px] min-w-0 flex-1 overflow-hidden bg-[#F4F4F5] bg-[radial-gradient(#D4D4D8_1px,transparent_1px)] bg-[length:16px_16px]">
-      <EditorToolbar
-        value={activeTool}
-        onChange={setActiveTool}
-        className="z-9 absolute top-4 left-4"
-      />
-      <div ref={slotRef} className="absolute inset-0 overflow-auto">
-        <div className="grid min-h-full min-w-full place-items-center">
-          <MapCanvas zoom={zoom} />
-        </div>
+    <VStack className="absolute inset-0 overflow-hidden bg-[#F4F4F5] bg-[radial-gradient(#D4D4D8_1px,transparent_1px)] bg-[length:16px_16px]">
+      <div ref={slotRef} className="absolute inset-0 overflow-hidden">
+        {view.width > 0 && view.height > 0 && (
+          <Stage
+            ref={stageRef}
+            width={view.width}
+            height={view.height}
+            x={position.x}
+            y={position.y}
+            scaleX={zoom}
+            scaleY={zoom}
+            draggable
+            dragBoundFunc={(pos) => clampPosition(pos, world, view, zoom)}
+            onDragMove={(e) => setPosition(e.target.position())}
+            onDragEnd={(e) => setPosition(e.target.position())}
+            onMouseDown={(e) => {
+              // Перетаскивать карту можно только за пустое место: объекты не двигают карту.
+              stageRef.current?.draggable(e.target === e.target.getStage());
+            }}
+            onMouseUp={() => stageRef.current?.draggable(true)}
+            onWheel={(e) => {
+              e.evt.preventDefault();
+              const pointer = e.target.getStage()?.getPointerPosition();
+              if (pointer) zoomAt(pointer, e.evt.deltaY);
+            }}
+            onClick={(e) => {
+              if (e.target === e.target.getStage()) select(null);
+            }}
+          >
+            <MapCanvas map={map} selectedId={selectedId} onSelect={select} />
+          </Stage>
+        )}
       </div>
       <div className="absolute top-4 right-4 rounded-[10px] border border-[#E4E4E7] bg-white px-3 py-2 shadow-[0_2px_8px_rgba(9,9,11,0.06)]">
         <Text as="span" className="text-[13px] text-[#3F3F46]">
           {t(`hints.${HINT_KEY[activeTool]}`)}
         </Text>
       </div>
-      <EditorSummary summary={getMapSummary(map)} />
-      <EditorZoom
-        zoom={zoom}
-        canZoomOut={canZoomOut}
-        canZoomIn={canZoomIn}
-        onZoomOut={zoomOut}
-        onZoomIn={zoomIn}
-        onZoomFit={handleZoomFit}
-      />
     </VStack>
   );
 };
