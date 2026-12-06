@@ -1,3 +1,4 @@
+import { AuthService } from '../../../../auth/auth.service';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
@@ -47,6 +48,15 @@ describe('warehouse socket transport', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [WarehouseRealtimeModule],
       providers: [
+        {
+          provide: AuthService,
+          useValue: {
+            async verifyAccessToken(token: string) {
+              if (token !== 'valid') throw new Error('Unauthorized');
+              return { sub: 'owner', exp: Date.now() / 1000 + 60 };
+            },
+          },
+        },
         SocketIoWarehouseNotifier,
         { provide: NestjsLogger, useValue: logger },
         {
@@ -111,6 +121,7 @@ describe('warehouse socket transport', () => {
     transport: 'polling' | 'websocket',
   ): Promise<Socket> {
     const socket = io(`http://127.0.0.1:${port}/warehouse`, {
+      auth: { token: 'valid' },
       path: SOCKET_ENGINE_PATH,
       transports: [transport],
       upgrade: false,

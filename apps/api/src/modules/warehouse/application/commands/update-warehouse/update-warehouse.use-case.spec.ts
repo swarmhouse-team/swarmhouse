@@ -1,3 +1,4 @@
+import { ownerAccess } from '../../testing/owner-fixture';
 import { describe, expect, it } from 'vitest';
 
 import { CacheError } from '../../../../../cache/application/errors/cache.error';
@@ -21,10 +22,7 @@ import {
   createRecordingNotifier,
   type WarehouseNotice,
 } from '../../testing/create-recording-notifier';
-import {
-  WAREHOUSE_LIST_CACHE_KEY,
-  warehouseDetailsCacheKey,
-} from '../../queries/warehouse-cache.policy';
+import { warehouseDetailsCacheKey } from '../../queries/warehouse-cache.policy';
 import { UpdateWarehouse } from './update-warehouse.use-case';
 
 const WAREHOUSE_ID = '11111111-1111-4111-8111-11111111111a';
@@ -88,6 +86,7 @@ function createHarness(options?: {
     },
   });
   state.useCase = new UpdateWarehouse(
+    ownerAccess,
     transaction,
     warehouses,
     recorded.clock,
@@ -104,12 +103,9 @@ describe('UpdateWarehouse', () => {
     harness.cache.deleteErrors.push(new CacheError('command_failed'));
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).resolves.toEqual({ warehouseId: WAREHOUSE_ID, name: 'North' });
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey(WAREHOUSE_ID),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey(WAREHOUSE_ID)]);
     expect(harness.logs[0]).toMatchObject({
       level: 'warn',
       event: 'warehouse.cache.invalidate_failed',
@@ -120,17 +116,18 @@ describe('UpdateWarehouse', () => {
   it('saves a renamed warehouse and returns the normalized name', async () => {
     const harness = createHarness();
 
-    const result = await harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: '  North  ' });
+    const result = await harness.useCase.execute({
+      actorUserId: 'owner',
+      warehouseId: WAREHOUSE_ID,
+      name: '  North  ',
+    });
 
     expect(harness.calls).toEqual([`findById:${WAREHOUSE_ID}`, 'save']);
     expect(harness.saved?.id).toBe(WAREHOUSE_ID);
     expect(harness.saved?.name.value).toBe('North');
     expect(harness.nowCalls).toBe(1);
     expect(harness.savedAt).toBe(UPDATED_AT);
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey(WAREHOUSE_ID),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey(WAREHOUSE_ID)]);
     expect(result).toEqual({ warehouseId: WAREHOUSE_ID, name: 'North' });
     expect(harness.calls).not.toContain('map');
     expect(harness.logs).toEqual([
@@ -148,7 +145,7 @@ describe('UpdateWarehouse', () => {
       const harness = createHarness();
 
       await expect(
-        harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name }),
+        harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name }),
       ).rejects.toBeInstanceOf(InvalidNameError);
       expect(harness.calls).not.toContain('save');
     },
@@ -158,7 +155,7 @@ describe('UpdateWarehouse', () => {
     const harness = createHarness({ found: null });
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).rejects.toMatchObject({
       name: 'WarehouseNotFoundError',
       details: { warehouseId: WAREHOUSE_ID },
@@ -172,7 +169,11 @@ describe('UpdateWarehouse', () => {
       found: { id: WAREHOUSE_ID, name: 'Main', createdAt: CREATED_AT, updatedAt: CREATED_AT },
     });
 
-    const result = await harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: '  Main  ' });
+    const result = await harness.useCase.execute({
+      actorUserId: 'owner',
+      warehouseId: WAREHOUSE_ID,
+      name: '  Main  ',
+    });
 
     expect(result).toEqual({ warehouseId: WAREHOUSE_ID, name: 'Main' });
     expect(harness.calls).not.toContain('save');
@@ -187,7 +188,11 @@ describe('UpdateWarehouse', () => {
       found: { id: WAREHOUSE_ID, name: 'Main', createdAt: null, updatedAt: null },
     });
 
-    await harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' });
+    await harness.useCase.execute({
+      actorUserId: 'owner',
+      warehouseId: WAREHOUSE_ID,
+      name: 'North',
+    });
 
     expect(harness.savedAt).toBe(UPDATED_AT);
     expect(harness.calls).toContain('save');
@@ -202,7 +207,7 @@ describe('UpdateWarehouse', () => {
     });
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).rejects.toBe(failure);
     expect(harness.cache.deleted).toEqual([]);
   });
@@ -211,7 +216,7 @@ describe('UpdateWarehouse', () => {
     const harness = createHarness({ saveResult: { status: 'not_found' } });
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).rejects.toBeInstanceOf(WarehouseNotFoundError);
     expect(harness.calls).toContain('save');
   });
@@ -221,7 +226,7 @@ describe('UpdateWarehouse', () => {
     const harness = createHarness({ findError: failure });
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).rejects.toBe(failure);
   });
 
@@ -234,7 +239,7 @@ describe('UpdateWarehouse', () => {
     });
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).rejects.toBe(failure);
     expect(harness.logs).toEqual([]);
   });
@@ -247,7 +252,7 @@ describe('UpdateWarehouse', () => {
     const harness = createHarness({ afterCallback: () => gate });
     let settled = false;
     const pending = harness.useCase
-      .execute({ warehouseId: WAREHOUSE_ID, name: 'North' })
+      .execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' })
       .finally(() => {
         settled = true;
       });
@@ -273,31 +278,27 @@ describe('UpdateWarehouse', () => {
   it('does not publish a no-op rename', async () => {
     const harness = createHarness();
 
-    await harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'Main' });
+    await harness.useCase.execute({
+      actorUserId: 'owner',
+      warehouseId: WAREHOUSE_ID,
+      name: 'Main',
+    });
 
     expect(harness.notices).toEqual([]);
   });
 
-  it('deletes the list key and publishes when the details delete throws', async () => {
+  it('publishes when the details delete throws', async () => {
     const harness = createHarness();
     harness.cache.unexpectedDeleteError = new Error('redis://secret');
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).resolves.toEqual({ warehouseId: WAREHOUSE_ID, name: 'North' });
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey(WAREHOUSE_ID),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey(WAREHOUSE_ID)]);
     expect(harness.notices).toEqual([
       { type: 'warehouseUpdated', notice: { warehouseId: WAREHOUSE_ID } },
     ]);
     expect(harness.logs.filter((entry) => entry.level === 'error')).toEqual([
-      {
-        level: 'error',
-        event: 'warehouse.cache.invalidate_failed',
-        context: { errorClass: 'Error' },
-      },
       {
         level: 'error',
         event: 'warehouse.cache.invalidate_failed',
@@ -312,7 +313,7 @@ describe('UpdateWarehouse', () => {
     harness.failNotifier(new Error('socket down'));
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).resolves.toEqual({ warehouseId: WAREHOUSE_ID, name: 'North' });
     expect(harness.notices).toEqual([
       { type: 'warehouseUpdated', notice: { warehouseId: WAREHOUSE_ID } },
@@ -331,12 +332,9 @@ describe('UpdateWarehouse', () => {
     harness.failNotifier(new Error('socket down'));
 
     await expect(
-      harness.useCase.execute({ warehouseId: WAREHOUSE_ID, name: 'North' }),
+      harness.useCase.execute({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID, name: 'North' }),
     ).resolves.toEqual({ warehouseId: WAREHOUSE_ID, name: 'North' });
-    expect(harness.cache.deleted).toEqual([
-      warehouseDetailsCacheKey(WAREHOUSE_ID),
-      WAREHOUSE_LIST_CACHE_KEY,
-    ]);
+    expect(harness.cache.deleted).toEqual([warehouseDetailsCacheKey(WAREHOUSE_ID)]);
     expect(harness.notices).toEqual([
       { type: 'warehouseUpdated', notice: { warehouseId: WAREHOUSE_ID } },
     ]);

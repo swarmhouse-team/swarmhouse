@@ -9,7 +9,7 @@ export function stubWarehouses(overrides: Partial<WarehouseRepository> = {}): Wa
   return {
     insert: unused('insert'),
     findById: unused('findById'),
-    list: unused('list'),
+    listForUser: unused('listForUser'),
     save: unused('save'),
     delete: unused('delete'),
     ...overrides,
@@ -20,6 +20,7 @@ export function stubWarehouses(overrides: Partial<WarehouseRepository> = {}): Wa
 export function stubMaps(overrides: Partial<WarehouseMapRepository> = {}): WarehouseMapRepository {
   return {
     insert: unused('map insert'),
+    warehouseIdForMap: async () => 'warehouse',
     findById: unused('map findById'),
     findByWarehouseId: unused('map findByWarehouseId'),
     save: unused('map save'),

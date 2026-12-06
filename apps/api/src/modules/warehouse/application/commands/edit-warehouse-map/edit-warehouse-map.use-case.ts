@@ -1,3 +1,4 @@
+import { type WarehouseAccess } from '../../warehouse-access';
 import type { EditWarehouseMapOperation } from '@robots/shared';
 
 import type { IdGenerator } from '../../../../../common/application/id-generator';
@@ -28,6 +29,7 @@ interface AppliedEdit {
  */
 export class EditWarehouseMap {
   constructor(
+    private readonly access: WarehouseAccess,
     private readonly transaction: Transaction,
     private readonly maps: WarehouseMapRepository,
     private readonly ids: IdGenerator,
@@ -37,6 +39,10 @@ export class EditWarehouseMap {
 
   async execute(input: EditWarehouseMapInput): Promise<EditWarehouseMapResult> {
     return this.transaction.run(async () => {
+      const missing = new WarehouseMapNotFoundError({ mapId: input.mapId });
+      const warehouseId = await this.maps.warehouseIdForMap(input.mapId);
+      if (!warehouseId) throw missing;
+      await this.access.requireOwner(warehouseId, input.actorUserId, missing);
       const record = await this.maps.findById(input.mapId);
       if (!record) {
         throw new WarehouseMapNotFoundError({ mapId: input.mapId });

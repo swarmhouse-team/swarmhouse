@@ -15,7 +15,8 @@ model WarehouseRecord {
   createdAt DateTime? @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(3)
 
-  map WarehouseMapRecord?
+  members WarehouseMember[]
+  map     WarehouseMapRecord?
 
   @@map("warehouses")
 }

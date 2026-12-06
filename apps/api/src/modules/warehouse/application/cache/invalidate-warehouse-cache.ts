@@ -1,10 +1,7 @@
 import { CacheError } from '../../../../cache/application/errors/cache.error';
 import type { CachePort } from '../../../../cache/application/ports/cache.port';
 import type { LoggerPort } from '../../../../common/application/logger.port';
-import {
-  WAREHOUSE_LIST_CACHE_KEY,
-  warehouseDetailsCacheKey,
-} from '../queries/warehouse-cache.policy';
+import { warehouseDetailsCacheKey } from '../queries/warehouse-cache.policy';
 
 /**
  * Deletes cache keys after a committed warehouse change.
@@ -17,10 +14,7 @@ export async function invalidateWarehouseCache(
   logger: LoggerPort,
   warehouseIds: readonly string[],
 ): Promise<void> {
-  const keys = [
-    ...warehouseIds.map((warehouseId) => warehouseDetailsCacheKey(warehouseId)),
-    WAREHOUSE_LIST_CACHE_KEY,
-  ];
+  const keys = warehouseIds.map(warehouseDetailsCacheKey);
   for (const key of keys) {
     try {
       await cache.delete(key);

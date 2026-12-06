@@ -1,4 +1,5 @@
 export interface CreateWarehouseInput {
+  actorUserId: string;
   name: string;
 }
 

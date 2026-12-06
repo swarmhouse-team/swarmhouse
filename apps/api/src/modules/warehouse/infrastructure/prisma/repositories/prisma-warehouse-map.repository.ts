@@ -24,6 +24,14 @@ export class PrismaWarehouseMapRepository implements WarehouseMapRepository {
     });
   }
 
+  async warehouseIdForMap(mapId: string) {
+    const row = await this.transaction.db.warehouseMapRecord.findUnique({
+      where: { id: mapId },
+      select: { warehouseId: true },
+    });
+    return row?.warehouseId ?? null;
+  }
+
   async findById(mapId: string): Promise<StoredWarehouseMap | null> {
     const row = await this.transaction.db.warehouseMapRecord.findUnique({
       where: { id: mapId },

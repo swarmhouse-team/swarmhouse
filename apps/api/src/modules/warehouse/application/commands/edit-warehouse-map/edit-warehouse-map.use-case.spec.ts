@@ -1,3 +1,4 @@
+import { ownerAccess } from '../../testing/owner-fixture';
 import { describe, expect, it } from 'vitest';
 
 import { Position } from '../../../../../common/domain/position';
@@ -93,7 +94,7 @@ function createHarness(options?: {
   const ids = fixedId(options?.nextId ?? ROBOT_ID, () => {
     calls.push('nextId');
   });
-  state.useCase = new EditWarehouseMap(transaction, maps, ids, logger, notifier);
+  state.useCase = new EditWarehouseMap(ownerAccess, transaction, maps, ids, logger, notifier);
   return state;
 }
 
@@ -101,6 +102,7 @@ function addObstacle(expectedVersion = 0): EditWarehouseMapInput & {
   operation: Extract<EditWarehouseMapInput['operation'], { type: 'addObstacle' }>;
 } {
   return {
+    actorUserId: 'owner',
     mapId: MAP_ID,
     expectedVersion,
     operation: { type: 'addObstacle', position: { x: 4, y: 5 } },
@@ -297,6 +299,7 @@ describe('EditWarehouseMap moveObstacle', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'moveObstacle', from: { x: 1, y: 1 }, to: { x: 2, y: 3 } },
@@ -313,6 +316,7 @@ describe('EditWarehouseMap moveObstacle', () => {
     const harness = createHarness({ found: { snapshot: stored, version: 2 } });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'moveObstacle', from: { x: 1, y: 1 }, to: { x: 1, y: 1 } },
@@ -334,6 +338,7 @@ describe('EditWarehouseMap moveObstacle', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveObstacle', from: { x: 1, y: 1 }, to: { x: 1, y: 1 } },
@@ -351,6 +356,7 @@ describe('EditWarehouseMap moveObstacle', () => {
     });
     await expect(
       occupiedHarness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveObstacle', from: { x: 1, y: 1 }, to: { x: 2, y: 2 } },
@@ -360,6 +366,7 @@ describe('EditWarehouseMap moveObstacle', () => {
     const outside = createHarness({ found: { snapshot: mapWithObstacle(1, 1), version: 0 } });
     await expect(
       outside.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveObstacle', from: { x: 1, y: 1 }, to: { x: 20, y: 0 } },
@@ -376,6 +383,7 @@ describe('EditWarehouseMap moveObstacle', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveObstacle', from, to },
@@ -389,6 +397,7 @@ describe('EditWarehouseMap moveObstacle', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 1,
         operation: { type: 'moveObstacle', from: { x: 1, y: 1 }, to: { x: 1, y: 1 } },
@@ -411,6 +420,7 @@ describe('EditWarehouseMap removeObstacle', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'removeObstacle', position: { x: 1, y: 1 } },
@@ -426,6 +436,7 @@ describe('EditWarehouseMap removeObstacle', () => {
     const missing = createHarness();
     await expect(
       missing.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'removeObstacle', position: { x: 1, y: 1 } },
@@ -435,6 +446,7 @@ describe('EditWarehouseMap removeObstacle', () => {
     const invalid = createHarness({ found: { snapshot: mapWithObstacle(1, 1), version: 0 } });
     await expect(
       invalid.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'removeObstacle', position: { x: -1, y: 0 } },
@@ -456,14 +468,24 @@ describe('EditWarehouseMap removeObstacle', () => {
         saveResult: { status: 'conflict', actualVersion: 8 },
       });
       await expect(
-        conflict.useCase.execute({ mapId: MAP_ID, expectedVersion: 0, operation }),
+        conflict.useCase.execute({
+          actorUserId: 'owner',
+          mapId: MAP_ID,
+          expectedVersion: 0,
+          operation,
+        }),
       ).rejects.toMatchObject({
         details: { mapId: MAP_ID, expectedVersion: 0, actualVersion: 8 },
       });
 
       const missing = createHarness({ found, saveResult: { status: 'not_found' } });
       await expect(
-        missing.useCase.execute({ mapId: MAP_ID, expectedVersion: 0, operation }),
+        missing.useCase.execute({
+          actorUserId: 'owner',
+          mapId: MAP_ID,
+          expectedVersion: 0,
+          operation,
+        }),
       ).rejects.toBeInstanceOf(WarehouseMapNotFoundError);
     },
   );
@@ -482,6 +504,7 @@ describe('EditWarehouseMap placeRobot', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'placeRobot', name: '  loader  ', position: { x: 3, y: 4 } },
@@ -534,6 +557,7 @@ describe('EditWarehouseMap placeRobot', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'placeRobot', name: ' LOADER ', position: { x: 2, y: 2 } },
@@ -547,6 +571,7 @@ describe('EditWarehouseMap placeRobot', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'placeRobot', name: '   ', position: { x: 1, y: 1 } },
@@ -568,6 +593,7 @@ describe('EditWarehouseMap placeRobot', () => {
 
       await expect(
         harness.useCase.execute({
+          actorUserId: 'owner',
           mapId: MAP_ID,
           expectedVersion: 0,
           operation: { type: 'placeRobot', name: 'loader', position },
@@ -590,6 +616,7 @@ describe('EditWarehouseMap placeRobot', () => {
 
       await expect(
         harness.useCase.execute({
+          actorUserId: 'owner',
           mapId: MAP_ID,
           expectedVersion: 0,
           operation: { type: 'placeRobot', name: 'spare', position: { x: 2, y: 2 } },
@@ -615,6 +642,7 @@ describe('EditWarehouseMap moveRobot', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'moveRobot', robotId: ROBOT_ID, position: { x: 2, y: 3 } },
@@ -634,6 +662,7 @@ describe('EditWarehouseMap moveRobot', () => {
     const harness = createHarness({ found: { snapshot: mapWithRobot(), version: 2 } });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'moveRobot', robotId: ROBOT_ID, position: { x: 1, y: 1 } },
@@ -649,6 +678,7 @@ describe('EditWarehouseMap moveRobot', () => {
     const harness = createHarness({ found: { snapshot: mapWithRobot(), version: 2 } });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: {
@@ -668,6 +698,7 @@ describe('EditWarehouseMap moveRobot', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveRobot', robotId: ABSENT_ID, position: { x: 1, y: 1 } },
@@ -689,6 +720,7 @@ describe('EditWarehouseMap moveRobot', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveRobot', robotId: ROBOT_ID, position },
@@ -702,6 +734,7 @@ describe('EditWarehouseMap moveRobot', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 1,
         operation: { type: 'moveRobot', robotId: ROBOT_ID, position: { x: 1, y: 1 } },
@@ -729,6 +762,7 @@ describe('EditWarehouseMap removeRobot', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'removeRobot', robotId: ROBOT_ID },
@@ -749,6 +783,7 @@ describe('EditWarehouseMap removeRobot', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'removeRobot', robotId: ABSENT_ID },
@@ -778,14 +813,24 @@ describe('EditWarehouseMap robot save outcomes', () => {
         saveResult: { status: 'conflict', actualVersion: 8 },
       });
       await expect(
-        conflict.useCase.execute({ mapId: MAP_ID, expectedVersion: 0, operation }),
+        conflict.useCase.execute({
+          actorUserId: 'owner',
+          mapId: MAP_ID,
+          expectedVersion: 0,
+          operation,
+        }),
       ).rejects.toMatchObject({
         details: { mapId: MAP_ID, expectedVersion: 0, actualVersion: 8 },
       });
 
       const missing = createHarness({ found, saveResult: { status: 'not_found' } });
       await expect(
-        missing.useCase.execute({ mapId: MAP_ID, expectedVersion: 0, operation }),
+        missing.useCase.execute({
+          actorUserId: 'owner',
+          mapId: MAP_ID,
+          expectedVersion: 0,
+          operation,
+        }),
       ).rejects.toBeInstanceOf(WarehouseMapNotFoundError);
     },
   );
@@ -800,6 +845,7 @@ describe('EditWarehouseMap robot save outcomes', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'placeRobot', name: 'loader', position: { x: 1, y: 1 } },
@@ -825,6 +871,7 @@ describe('EditWarehouseMap robot save outcomes', () => {
 
       await expect(
         harness.useCase.execute({
+          actorUserId: 'owner',
           mapId: MAP_ID,
           expectedVersion,
           operation: { type: 'placeRobot', name: 'loader', position: { x: 1, y: 1 } },
@@ -871,6 +918,7 @@ describe('EditWarehouseMap placeStation', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: {
@@ -902,6 +950,7 @@ describe('EditWarehouseMap placeStation', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: {
@@ -919,6 +968,7 @@ describe('EditWarehouseMap placeStation', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: {
@@ -941,6 +991,7 @@ describe('EditWarehouseMap placeStation', () => {
 
       await expect(
         harness.useCase.execute({
+          actorUserId: 'owner',
           mapId: MAP_ID,
           expectedVersion: 0,
           operation: {
@@ -972,6 +1023,7 @@ describe('EditWarehouseMap placeStation', () => {
 
       await expect(
         harness.useCase.execute({
+          actorUserId: 'owner',
           mapId: MAP_ID,
           expectedVersion: 0,
           operation: {
@@ -1000,6 +1052,7 @@ describe('EditWarehouseMap moveStation', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'moveStation', stationId: STATION_ID, position: { x: 3, y: 4 } },
@@ -1019,6 +1072,7 @@ describe('EditWarehouseMap moveStation', () => {
     const harness = createHarness({ found: { snapshot: mapWithStation(), version: 2 } });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'moveStation', stationId: STATION_ID, position: { x: 1, y: 0 } },
@@ -1035,6 +1089,7 @@ describe('EditWarehouseMap moveStation', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveStation', stationId: ABSENT_ID, position: { x: 1, y: 1 } },
@@ -1056,6 +1111,7 @@ describe('EditWarehouseMap moveStation', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'moveStation', stationId: STATION_ID, position },
@@ -1069,6 +1125,7 @@ describe('EditWarehouseMap moveStation', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 1,
         operation: { type: 'moveStation', stationId: STATION_ID, position: { x: 1, y: 0 } },
@@ -1096,6 +1153,7 @@ describe('EditWarehouseMap removeStation', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 2,
       operation: { type: 'removeStation', stationId: STATION_ID },
@@ -1117,6 +1175,7 @@ describe('EditWarehouseMap removeStation', () => {
       saveResult: { status: 'saved', version: 1 },
     });
     await removed.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 0,
       operation: { type: 'removeStation', stationId: STATION_ID },
@@ -1128,6 +1187,7 @@ describe('EditWarehouseMap removeStation', () => {
       nextId: STATION_2_ID,
     });
     const result = await placed.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 1,
       operation: {
@@ -1148,6 +1208,7 @@ describe('EditWarehouseMap removeStation', () => {
 
     await expect(
       harness.useCase.execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: { type: 'removeStation', stationId: ABSENT_ID },
@@ -1182,7 +1243,12 @@ describe('EditWarehouseMap station save outcomes', () => {
         nextId: STATION_9_ID,
       });
       await expect(
-        conflict.useCase.execute({ mapId: MAP_ID, expectedVersion: 0, operation }),
+        conflict.useCase.execute({
+          actorUserId: 'owner',
+          mapId: MAP_ID,
+          expectedVersion: 0,
+          operation,
+        }),
       ).rejects.toMatchObject({
         details: { mapId: MAP_ID, expectedVersion: 0, actualVersion: 8 },
       });
@@ -1193,7 +1259,12 @@ describe('EditWarehouseMap station save outcomes', () => {
         nextId: STATION_9_ID,
       });
       await expect(
-        missing.useCase.execute({ mapId: MAP_ID, expectedVersion: 0, operation }),
+        missing.useCase.execute({
+          actorUserId: 'owner',
+          mapId: MAP_ID,
+          expectedVersion: 0,
+          operation,
+        }),
       ).rejects.toBeInstanceOf(WarehouseMapNotFoundError);
     },
   );
@@ -1207,6 +1278,7 @@ describe('EditWarehouseMap station save outcomes', () => {
     let settled = false;
     const pending = harness.useCase
       .execute({
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 0,
         operation: {
@@ -1235,6 +1307,7 @@ describe('EditWarehouseMap realtime', () => {
     });
 
     const result = await harness.useCase.execute({
+      actorUserId: 'owner',
       mapId: MAP_ID,
       expectedVersion: 4,
       operation: { type: 'moveRobot', robotId: ROBOT_ID, position: { x: 1, y: 1 } },
@@ -1269,7 +1342,12 @@ describe('EditWarehouseMap realtime', () => {
       saveResult: { status: 'saved', version: 5 },
     });
 
-    await harness.useCase.execute({ mapId: MAP_ID, expectedVersion: 4, operation });
+    await harness.useCase.execute({
+      actorUserId: 'owner',
+      mapId: MAP_ID,
+      expectedVersion: 4,
+      operation,
+    });
 
     expect(operation.robotId).toBe(upperRobotId);
     expect(harness.notices).toEqual([
