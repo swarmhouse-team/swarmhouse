@@ -1,10 +1,8 @@
 import { z } from 'zod';
 
+import { API_ERROR_CODES } from '../api-error';
+
 const idSchema = z.string().min(1);
-
-export const taskStatusSchema = z.enum(['queued', 'in_progress', 'completed', 'failed']);
-
-export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
 function rejectSameStations(
   fromStationId: string,
@@ -14,6 +12,7 @@ function rejectSameStations(
   if (fromStationId === toStationId) {
     ctx.addIssue({
       code: 'custom',
+      params: { apiCode: API_ERROR_CODES.TASK_SAME_STATIONS },
       message: 'Source and destination stations must differ',
       path: ['toStationId'],
     });
@@ -22,27 +21,17 @@ function rejectSameStations(
 
 export const taskSchema = z
   .object({
-    id: idSchema,
+    id: z.uuid(),
     warehouseId: idSchema,
     fromStationId: idSchema,
     toStationId: idSchema,
-    status: taskStatusSchema,
-    robotId: idSchema.optional(),
-    failureReason: z.string().min(1).optional(),
+    fromStationName: z.string().trim().min(1),
+    toStationName: z.string().trim().min(1),
     createdBy: idSchema,
     createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
   })
   .superRefine((task, ctx) => {
     rejectSameStations(task.fromStationId, task.toStationId, ctx);
-
-    if (task.status === 'failed' && task.failureReason === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'failureReason is required when status is failed',
-        path: ['failureReason'],
-      });
-    }
   });
 
 export type Task = z.infer<typeof taskSchema>;
@@ -51,7 +40,7 @@ export const createTaskRequestSchema = z
   .object({
     fromStationId: idSchema,
     toStationId: idSchema,
-    idempotencyKey: idSchema,
+    idempotencyKey: z.string().max(128).regex(/\S/),
   })
   .superRefine((request, ctx) => {
     rejectSameStations(request.fromStationId, request.toStationId, ctx);
@@ -63,9 +52,8 @@ export const createTaskResponseSchema = taskSchema;
 export type CreateTaskResponse = z.infer<typeof createTaskResponseSchema>;
 
 export const listTasksQuerySchema = z.object({
-  status: taskStatusSchema.optional(),
-  limit: z.int().min(1).max(100),
-  offset: z.int().min(0),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;
