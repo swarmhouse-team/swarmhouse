@@ -1,3 +1,5 @@
+import { TaskNotifier } from './application/task-notifier';
+import { SocketIoTaskNotifier } from './infrastructure/socket-io-task-notifier';
 import { TasksController } from './presentation/http/tasks.controller';
 import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtime.module';
 import {
@@ -21,6 +23,7 @@ import { PrismaTaskRepository } from './infrastructure/prisma-task.repository';
   imports: [WarehouseRealtimeModule, WarehouseModule, TransactionModule],
   controllers: [TasksController],
   providers: [
+    { provide: TaskNotifier, useClass: SocketIoTaskNotifier },
     CountStationReferencesHandler,
     ReleaseStationReferencesHandler,
     UuidV7IdGenerator,
@@ -31,20 +34,32 @@ import { PrismaTaskRepository } from './infrastructure/prisma-task.repository';
     },
     {
       provide: CreateTask,
-      inject: [WarehouseAccess, Transaction, TaskRepository, QueryBus, UuidV7IdGenerator],
+      inject: [
+        WarehouseAccess,
+        Transaction,
+        TaskRepository,
+        QueryBus,
+        UuidV7IdGenerator,
+        TaskNotifier,
+      ],
       useFactory: (
         access: WarehouseAccess,
         tx: Transaction,
         tasks: TaskRepository,
         queries: QueryBus,
         ids: UuidV7IdGenerator,
-      ) => new CreateTask(access, tx, tasks, queries, ids),
+        notifier: TaskNotifier,
+      ) => new CreateTask(access, tx, tasks, queries, ids, notifier),
     },
     {
       provide: DeleteTask,
-      inject: [WarehouseAccess, Transaction, TaskRepository],
-      useFactory: (access: WarehouseAccess, tx: Transaction, tasks: TaskRepository) =>
-        new DeleteTask(access, tx, tasks),
+      inject: [WarehouseAccess, Transaction, TaskRepository, TaskNotifier],
+      useFactory: (
+        access: WarehouseAccess,
+        tx: Transaction,
+        tasks: TaskRepository,
+        notifier: TaskNotifier,
+      ) => new DeleteTask(access, tx, tasks, notifier),
     },
     {
       provide: ListTasks,

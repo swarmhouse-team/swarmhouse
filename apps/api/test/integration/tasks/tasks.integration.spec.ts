@@ -1,3 +1,12 @@
+import { io, type Socket } from 'socket.io-client';
+import { AppSocketIoAdapter } from '../../../src/common/socket/app-socket-io.adapter';
+import {
+  taskDeletedEventSchema,
+  warehouseMapChangedEventSchema,
+  SOCKET_ENGINE_PATH,
+  WAREHOUSE_SOCKET_NAMESPACE,
+  WAREHOUSE_REALTIME_EVENTS as events,
+} from '@robots/shared';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -45,7 +54,7 @@ const page = { warehouseId, actorUserId: 'observer', limit: 1, offset: 0 };
 
 describe('Task use cases', () => {
   let app: INestApplication;
-  const publish = vi.fn();
+  let publish: ReturnType<typeof vi.fn<WarehouseRoomPublisher['publish']>>;
   const mapId = randomUUID();
   const edit = (confirmationToken?: string, expectedVersion = 0) =>
     app.get(EditWarehouseMap).execute({
@@ -84,8 +93,6 @@ describe('Task use cases', () => {
         TasksModule,
       ],
     })
-      .overrideProvider(WarehouseRoomPublisher)
-      .useValue({ publish, attach: vi.fn(), detach: vi.fn() })
       .overrideProvider(CachePort)
       .useValue(new MemoryCache({ maxEntries: 100 }))
       .overrideProvider(PrismaService)
@@ -93,7 +100,11 @@ describe('Task use cases', () => {
       .compile();
     app = moduleRef.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');
-    await app.init();
+    const publisher = app.get(WarehouseRoomPublisher);
+    publish = vi.fn(publisher.publish.bind(publisher));
+    publisher.publish = publish;
+    app.useWebSocketAdapter(new AppSocketIoAdapter(app, ['http://fixture.local']));
+    await app.listen(0, '127.0.0.1');
     create = app.get(CreateTask);
     remove = app.get(DeleteTask);
     list = app.get(ListTasks);
@@ -242,10 +253,10 @@ describe('Task use cases', () => {
     expect(
       publish.mock.calls
         .slice(0, 2)
-        .map((c) => c[2].taskId)
+        .map((c) => taskDeletedEventSchema.parse(c[2]).taskId)
         .sort(),
     ).toEqual([a.task.id, b.task.id].sort());
-    expect(publish.mock.calls[2]?.[2].operation).toEqual({
+    expect(warehouseMapChangedEventSchema.parse(publish.mock.calls[2]?.[2]).operation).toEqual({
       type: 'removeStation',
       stationId: fromStationId,
     });
@@ -345,6 +356,85 @@ describe('Task use cases', () => {
       await expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
     },
   );
+
+  it('queues direct task changes only on commit and suppresses replay and rollback', async () => {
+    const tx = app.get(PrismaTransaction);
+    await expect(
+      tx.run(async () => {
+        await create.execute(input);
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect(publish).not.toHaveBeenCalled();
+    const { task } = await tx.run(async () => {
+      const result = await create.execute(input);
+      expect(publish).not.toHaveBeenCalled();
+      return result;
+    });
+    await create.execute(input);
+    expect(publish.mock.calls).toEqual([[warehouseId, events.taskCreated, task]]);
+    const deletion = { warehouseId, actorUserId: 'owner', taskId: task.id };
+    await expect(
+      tx.run(async () => {
+        await remove.execute(deletion);
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    await tx.run(async () => {
+      await remove.execute(deletion);
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+    expect(publish.mock.calls[1]).toEqual([
+      warehouseId,
+      events.taskDeleted,
+      { warehouseId, taskId: task.id },
+    ]);
+  });
+
+  it('delivers exactly one event per change to the subscribed warehouse only', async () => {
+    const url = (await app.getUrl()) + WAREHOUSE_SOCKET_NAMESPACE;
+    const token = app
+      .get(JwtService)
+      .sign({ sub: 'observer', email: 'observer@fixture.invalid' }, { expiresIn: 60 });
+    const sockets: Socket[] = [];
+    async function subscribe(id: string) {
+      const socket = io(url, {
+        path: SOCKET_ENGINE_PATH,
+        auth: { token },
+        forceNew: true,
+        transports: ['websocket'],
+        reconnection: false,
+        extraHeaders: { Origin: 'http://fixture.local' },
+      });
+      sockets.push(socket);
+      const received: unknown[] = [];
+      socket.onAny((event, payload) => received.push([event, payload]));
+      expect(await socket.timeout(3000).emitWithAck(events.subscribe, { warehouseId: id })).toEqual(
+        { ok: true },
+      );
+      return received;
+    }
+    try {
+      const first = await subscribe(warehouseId);
+      const second = await subscribe(other);
+      const { task } = await create.execute(input);
+      await create.execute(input);
+      await remove.execute({ warehouseId, actorUserId: 'owner', taskId: task.id });
+      const otherResult = await create.execute({ ...input, warehouseId: other });
+      // Acknowledgements follow earlier events on each ordered Socket.IO connection.
+      for (const socket of sockets)
+        await socket.timeout(3000).emitWithAck(events.unsubscribe, {
+          warehouseId: socket === sockets[0] ? warehouseId : other,
+        });
+      expect(first).toEqual([
+        [events.taskCreated, task],
+        [events.taskDeleted, { warehouseId, taskId: task.id }],
+      ]);
+      expect(second).toEqual([[events.taskCreated, otherResult.task]]);
+    } finally {
+      for (const socket of sockets) socket.disconnect();
+    }
+  });
 
   describe('HTTP', () => {
     const url = '/api/warehouses/' + warehouseId + '/tasks';

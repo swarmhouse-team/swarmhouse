@@ -5,13 +5,12 @@ import {
   type ICommandHandler,
   type IQueryHandler,
 } from '@nestjs/cqrs';
-import { WAREHOUSE_REALTIME_EVENTS } from '@robots/shared';
+import { TaskNotifier } from '../application/task-notifier';
 import { PrismaTransaction } from '../../../common/infrastructure/prisma-transaction';
 import {
   CountStationReferencesQuery,
   ReleaseStationReferencesCommand,
 } from '../../warehouse/public';
-import { WarehouseRoomPublisher } from '../../warehouse-realtime/warehouse-room.publisher';
 
 @QueryHandler(CountStationReferencesQuery)
 export class CountStationReferencesHandler implements IQueryHandler<CountStationReferencesQuery> {
@@ -33,7 +32,7 @@ export class CountStationReferencesHandler implements IQueryHandler<CountStation
 export class ReleaseStationReferencesHandler implements ICommandHandler<ReleaseStationReferencesCommand> {
   constructor(
     private readonly tx: PrismaTransaction,
-    private readonly publisher: WarehouseRoomPublisher,
+    private readonly notifier: TaskNotifier,
   ) {}
   async execute({ warehouseId, stationId }: ReleaseStationReferencesCommand) {
     if (!this.tx.isActive) throw new Error('Station release requires an active transaction');
@@ -42,12 +41,7 @@ export class ReleaseStationReferencesHandler implements ICommandHandler<ReleaseS
  AND (from_station_id = ${stationId}::uuid OR to_station_id = ${stationId}::uuid)
  RETURNING id`;
     for (const { id: taskId } of rows) {
-      this.tx.afterCommit('tasks.realtime.publish_failed', () =>
-        this.publisher.publish(warehouseId, WAREHOUSE_REALTIME_EVENTS.taskDeleted, {
-          warehouseId,
-          taskId,
-        }),
-      );
+      this.notifier.deleted({ warehouseId, taskId });
     }
     return rows.map((row) => row.id);
   }

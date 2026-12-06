@@ -1,3 +1,4 @@
+import type { TaskNotifier } from './task-notifier';
 import { TaskRoute } from '../domain/task-route';
 import type { QueryBus } from '@nestjs/cqrs';
 import type { CreateTaskRequest, Task } from '@robots/shared';
@@ -16,6 +17,7 @@ export class CreateTask {
     private readonly tasks: TaskRepository,
     private readonly queries: QueryBus,
     private readonly ids: IdGenerator,
+    private readonly notifier: TaskNotifier,
   ) {}
   execute(input: Input) {
     return this.tx.run(async () => {
@@ -48,7 +50,10 @@ export class CreateTask {
           createdBy: actorUserId,
           idempotencyKey,
         });
-        if (task) return { created: true, task };
+        if (task) {
+          this.notifier.created(task);
+          return { created: true, task };
+        }
         const winner = await this.tasks.findByKey(warehouseId, idempotencyKey);
         if (winner) return replay(winner);
       }
