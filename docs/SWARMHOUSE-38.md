@@ -24,11 +24,11 @@
 
 ## 2. Хранение · 1–2 ч
 
-- [ ] Создать Prisma-модель для таблицы Task с полями id, warehouseId, fromStationId, toStationId, fromStationName, toStationName, idempotencyKey, createdBy, createdAt.
-- [ ] Связать warehouseId со складом через onDelete: Cascade. Сохранять идентификатор автора и имена станций на момент создания.
-- [ ] Добавить уникальный индекс (warehouseId, idempotencyKey) и индекс (warehouseId, createdAt). Для стабильной сортировки рассмотреть расширение второго индекса полем id.
-- [ ] Добавить индексы (warehouseId, fromStationId) и (warehouseId, toStationId) для поиска ссылок.
-- [ ] Создать миграцию, применить на чистой PostgreSQL и сгенерировать Prisma Client.
+- [x] Создать Prisma-модель для таблицы Task с полями id, warehouseId, fromStationId, toStationId, fromStationName, toStationName, idempotencyKey, createdBy, createdAt.
+- [x] Связать warehouseId со складом через onDelete: Cascade. Сохранять идентификатор автора и имена станций на момент создания.
+- [x] Добавить уникальный индекс (warehouseId, idempotencyKey) и индекс (warehouseId, createdAt). Для стабильной сортировки второй индекс расширен полем id.
+- [x] Добавить индексы (warehouseId, fromStationId) и (warehouseId, toStationId) для поиска ссылок.
+- [x] Создать миграцию, применить на чистой PostgreSQL и сгенерировать Prisma Client.
 
 ## 3. Публичный интерфейс склада · 4–5 ч
 
