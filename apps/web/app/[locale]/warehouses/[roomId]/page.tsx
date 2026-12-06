@@ -2,6 +2,7 @@
 import { hasLocale } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
 
+import { RequireSession } from '@/app/layout';
 import { routing } from '@/shared/i18n';
 import { MapEditor } from '@/pages/warehouse-editor';
 
@@ -11,5 +12,9 @@ export default async function Page({ params }: PageProps<'/[locale]/warehouses/[
     setRequestLocale(locale);
   }
 
-  return <MapEditor roomId={roomId} />;
+  return (
+    <RequireSession>
+      <MapEditor roomId={roomId} />
+    </RequireSession>
+  );
 }
