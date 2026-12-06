@@ -34,7 +34,8 @@ export class WarehouseMapsController {
   @ApiBadRequestResponse({ description: 'Invalid path or body' })
   @ApiNotFoundResponse({ description: 'Warehouse map was not found' })
   @ApiConflictResponse({
-    description: 'The map version is stale; the client reads the map again',
+    description:
+      'MAP_VERSION_CONFLICT: reload the map. For STATION_IN_USE, show details[].params.count and retry removeStation with the original expectedVersion, confirm: true and details[].params.confirmationToken. Ask again if the token is stale.',
   })
   @ApiUnprocessableEntityResponse({ description: 'The operation broke a map rule' })
   @ApiInternalServerErrorResponse({ description: 'Stored map data is corrupted' })

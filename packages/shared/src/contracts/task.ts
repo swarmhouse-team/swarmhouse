@@ -64,3 +64,6 @@ export const listTasksResponseSchema = z.object({
 });
 
 export type ListTasksResponse = z.infer<typeof listTasksResponseSchema>;
+
+export const taskCollectionParamsSchema = z.strictObject({ id: z.uuid() });
+export const taskPathParamsSchema = taskCollectionParamsSchema.extend({ taskId: z.uuid() });

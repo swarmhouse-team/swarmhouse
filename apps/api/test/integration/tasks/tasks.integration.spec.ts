@@ -1,3 +1,10 @@
+import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { cleanupOpenApiDoc } from 'nestjs-zod';
+import request from 'supertest';
+import { taskSchema } from '@robots/shared';
+import { httpProviders } from '../../../src/common/http/http.providers';
 import { mapThrownError } from '../../../src/common/http/map-thrown-error';
 import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
 import { WarehouseRoomPublisher } from '../../../src/modules/warehouse-realtime/warehouse-room.publisher';
@@ -7,7 +14,7 @@ import { TaskRepository } from '../../../src/modules/tasks/application/task.repo
 import { randomUUID } from 'node:crypto';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
-import { Test, type TestingModule } from '@nestjs/testing';
+import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CachePort } from '../../../src/cache/application/ports/cache.port';
 import { MemoryCache } from '../../../src/cache/infrastructure/memory/memory-cache';
@@ -37,7 +44,7 @@ const input = {
 const page = { warehouseId, actorUserId: 'observer', limit: 1, offset: 0 };
 
 describe('Task use cases', () => {
-  let app: TestingModule;
+  let app: INestApplication;
   const publish = vi.fn();
   const mapId = randomUUID();
   const edit = (confirmationToken?: string, expectedVersion = 0) =>
@@ -65,7 +72,8 @@ describe('Task use cases', () => {
   }
   let create: CreateTask, remove: DeleteTask, list: ListTasks;
   beforeAll(async () => {
-    app = await Test.createTestingModule({
+    const moduleRef = await Test.createTestingModule({
+      providers: [...httpProviders],
       imports: [
         ConfigModule.forRoot({
           isGlobal: true,
@@ -77,12 +85,14 @@ describe('Task use cases', () => {
       ],
     })
       .overrideProvider(WarehouseRoomPublisher)
-      .useValue({ publish, detach: vi.fn() })
+      .useValue({ publish, attach: vi.fn(), detach: vi.fn() })
       .overrideProvider(CachePort)
       .useValue(new MemoryCache({ maxEntries: 100 }))
       .overrideProvider(PrismaService)
       .useValue(getTestPrisma())
       .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    app.setGlobalPrefix('api');
     await app.init();
     create = app.get(CreateTask);
     remove = app.get(DeleteTask);
@@ -335,4 +345,116 @@ describe('Task use cases', () => {
       await expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
     },
   );
+
+  describe('HTTP', () => {
+    const url = '/api/warehouses/' + warehouseId + '/tasks';
+    const body = { fromStationId, toStationId, idempotencyKey: 'http' };
+    function auth(sub = 'owner') {
+      return (
+        'Bearer ' +
+        app.get(JwtService).sign({ sub, email: sub + '@fixture.invalid' }, { expiresIn: 300 })
+      );
+    }
+    it('creates, replays, lists and deletes with the documented statuses', async () => {
+      const client = request(app.getHttpServer());
+      const owner = auth();
+      const created = await client.post(url).set('Authorization', owner).send(body).expect(201);
+      const task = taskSchema.parse(created.body);
+      expect(created.body).toEqual(task);
+      await client.post(url).set('Authorization', owner).send(body).expect(200, task);
+      await client
+        .get(url + '?limit=1&offset=0')
+        .set('Authorization', auth('observer'))
+        .expect(200, { items: [task], total: 1 });
+      await client
+        .post(url)
+        .set('Authorization', owner)
+        .send({ ...body, toStationId: third })
+        .expect(409)
+        .expect((r) => {
+          expect(r.body.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+        });
+      await client
+        .delete(url + '/' + task.id)
+        .set('Authorization', auth('observer'))
+        .expect(403);
+      await client
+        .delete(url + '/' + task.id)
+        .set('Authorization', owner)
+        .expect(204, '');
+      await client
+        .delete(url + '/' + task.id)
+        .set('Authorization', owner)
+        .expect(404)
+        .expect((r) => {
+          expect(r.body.code).toBe('TASK_NOT_FOUND');
+        });
+    });
+    it('checks credentials, validation and station errors', async () => {
+      const client = request(app.getHttpServer());
+      await client.get(url).expect(401);
+      await client.get(url).set('Authorization', auth('visitor')).expect(404);
+      await client.post(url).set('Authorization', auth('observer')).send(body).expect(403);
+      await client
+        .get(url + '?limit=101')
+        .set('Authorization', auth())
+        .expect(400);
+      await client
+        .delete(url + '/bad')
+        .set('Authorization', auth())
+        .expect(400);
+      for (const [payload, status, code] of [
+        [{ ...body, toStationId: fromStationId }, 400, 'TASK_SAME_STATIONS'],
+        [{ ...body, idempotencyKey: '' }, 400, 'VALIDATION_ERROR'],
+        [{ ...body, fromStationId: randomUUID() }, 404, 'STATION_NOT_FOUND'],
+      ] as const) {
+        const response = await client
+          .post(url)
+          .set('Authorization', auth())
+          .send(payload)
+          .expect(status);
+        expect(apiErrorSchema.parse(response.body).code).toBe(code);
+      }
+    });
+    it('returns confirmation params over HTTP and accepts a confirmed retry', async () => {
+      const client = request(app.getHttpServer());
+      await client.post(url).set('Authorization', auth()).send(body).expect(201);
+      const operation = { type: 'removeStation', stationId: fromStationId };
+      const path = '/api/maps/' + mapId + '/operations';
+      const res = await client
+        .post(path)
+        .set('Authorization', auth())
+        .send({ expectedVersion: 0, operation })
+        .expect(409);
+      const { confirmationToken } = stationInUseParamsSchema.parse(
+        apiErrorSchema.parse(res.body).details?.[0]?.params,
+      );
+      await client
+        .post(path)
+        .set('Authorization', auth())
+        .send({ expectedVersion: 0, operation: { ...operation, confirm: true, confirmationToken } })
+        .expect(200);
+      await client.get(url).set('Authorization', auth()).expect(200, { items: [], total: 0 });
+    });
+    it('generates OpenAPI paths, DTOs and pagination parameters', () => {
+      const doc = cleanupOpenApiDoc(
+        SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build()),
+      );
+      const path = '/api/warehouses/{id}/tasks';
+      const routes = doc.paths[path];
+      expect(routes?.post?.requestBody).toBeDefined();
+      expect(Object.keys(routes?.post?.responses ?? {})).toEqual(
+        expect.arrayContaining(['200', '201', '400', '401', '403', '404', '409']),
+      );
+      expect(routes?.get?.parameters).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'id', in: 'path' }),
+          expect.objectContaining({ name: 'limit', in: 'query' }),
+          expect.objectContaining({ name: 'offset', in: 'query' }),
+        ]),
+      );
+      expect(doc.paths[path + '/{taskId}']?.delete?.responses['204']).toBeDefined();
+      expect(doc.components?.schemas?.TaskDto).toBeDefined();
+    });
+  });
 });

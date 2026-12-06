@@ -1,0 +1,137 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
+import {
+  ApiTags,
+  ApiBearerAuth,
+  ApiUnauthorizedResponse,
+  ApiBadRequestResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiConflictResponse,
+  ApiOkResponse,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOperation,
+  ApiBody,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
+import { createZodDto } from 'nestjs-zod';
+import {
+  apiErrorSchema,
+  createTaskRequestSchema,
+  taskSchema,
+  listTasksQuerySchema,
+  listTasksResponseSchema,
+  taskCollectionParamsSchema,
+  taskPathParamsSchema,
+  type Task,
+  type ListTasksResponse,
+} from '@robots/shared';
+import { ActorUserId } from '../../../../common/auth/actor-user-id.decorator';
+import { CreateTask } from '../../application/create-task';
+import { DeleteTask } from '../../application/delete-task';
+import { ListTasks } from '../../application/list-tasks';
+
+class TaskCollectionParamsDto extends createZodDto(taskCollectionParamsSchema) {}
+class TaskPathParamsDto extends createZodDto(taskPathParamsSchema) {}
+class CreateTaskDto extends createZodDto(createTaskRequestSchema) {}
+class ListTasksQueryDto extends createZodDto(listTasksQuerySchema) {}
+class TaskDto extends createZodDto(taskSchema) {}
+class TaskListDto extends createZodDto(listTasksResponseSchema) {}
+class TaskApiErrorDto extends createZodDto(apiErrorSchema) {}
+
+@ApiTags('tasks')
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ type: TaskApiErrorDto, description: 'A valid access JWT is required' })
+@Controller('warehouses/:id/tasks')
+export class TasksController {
+  constructor(
+    private readonly createTask: CreateTask,
+    private readonly deleteTask: DeleteTask,
+    private readonly listTasks: ListTasks,
+  ) {}
+  @Post()
+  @ApiOperation({
+    summary: 'Plan a task between two stations',
+    description:
+      'Owner only. Reuse the same idempotencyKey and route within a warehouse to retrieve the existing task. Deleting the task releases its key.',
+  })
+  @ApiBody({ type: CreateTaskDto })
+  @ApiCreatedResponse({ type: TaskDto, description: 'Task created' })
+  @ApiOkResponse({ type: TaskDto, description: 'Idempotent replay' })
+  @ApiBadRequestResponse({
+    type: TaskApiErrorDto,
+    description: 'Invalid path or body, including TASK_SAME_STATIONS',
+  })
+  @ApiForbiddenResponse({ type: TaskApiErrorDto, description: 'Owner role required' })
+  @ApiNotFoundResponse({
+    type: TaskApiErrorDto,
+    description: 'Warehouse not found or STATION_NOT_FOUND',
+  })
+  @ApiConflictResponse({
+    type: TaskApiErrorDto,
+    description: 'IDEMPOTENCY_KEY_CONFLICT: the key is in use for a different route',
+  })
+  async create(
+    @ActorUserId() actorUserId: string,
+    @Param() params: TaskCollectionParamsDto,
+    @Body() body: CreateTaskDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<Task> {
+    const { task, created } = await this.createTask.execute({
+      ...body,
+      actorUserId,
+      warehouseId: params.id,
+    });
+    response.status(created ? HttpStatus.CREATED : HttpStatus.OK);
+    return task;
+  }
+
+  @Get()
+  @ApiOperation({
+    summary: 'List planned tasks',
+    description: 'Owners and observers. Newest first, ordered by createdAt and id descending.',
+  })
+  @ApiOkResponse({ type: TaskListDto, description: 'One page and the total number of tasks' })
+  @ApiBadRequestResponse({
+    type: TaskApiErrorDto,
+    description: 'Invalid warehouse UUID or pagination',
+  })
+  @ApiNotFoundResponse({ type: TaskApiErrorDto, description: 'Warehouse not found' })
+  list(
+    @ActorUserId() actorUserId: string,
+    @Param() params: TaskCollectionParamsDto,
+    @Query() query: ListTasksQueryDto,
+  ): Promise<ListTasksResponse> {
+    return this.listTasks.execute({
+      actorUserId,
+      warehouseId: params.id,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  }
+
+  @Delete(':taskId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete a planned task' })
+  @ApiNoContentResponse({ description: 'Task deleted' })
+  @ApiBadRequestResponse({ type: TaskApiErrorDto, description: 'Invalid warehouse or task UUID' })
+  @ApiForbiddenResponse({ type: TaskApiErrorDto, description: 'Owner role required' })
+  @ApiNotFoundResponse({
+    type: TaskApiErrorDto,
+    description: 'Warehouse not found or TASK_NOT_FOUND',
+  })
+  delete(@ActorUserId() actorUserId: string, @Param() params: TaskPathParamsDto): Promise<void> {
+    return this.deleteTask.execute({ actorUserId, warehouseId: params.id, taskId: params.taskId });
+  }
+}

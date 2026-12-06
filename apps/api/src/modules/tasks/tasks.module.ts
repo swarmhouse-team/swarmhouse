@@ -1,3 +1,4 @@
+import { TasksController } from './presentation/http/tasks.controller';
 import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtime.module';
 import {
   CountStationReferencesHandler,
@@ -18,6 +19,7 @@ import { PrismaTaskRepository } from './infrastructure/prisma-task.repository';
 
 @Module({
   imports: [WarehouseRealtimeModule, WarehouseModule, TransactionModule],
+  controllers: [TasksController],
   providers: [
     CountStationReferencesHandler,
     ReleaseStationReferencesHandler,
