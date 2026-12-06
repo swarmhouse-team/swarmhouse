@@ -94,7 +94,9 @@ function createHarness(options?: {
   const ids = fixedId(options?.nextId ?? ROBOT_ID, () => {
     calls.push('nextId');
   });
-  state.useCase = new EditWarehouseMap(ownerAccess, transaction, maps, ids, logger, notifier);
+  state.useCase = new EditWarehouseMap(ownerAccess, transaction, maps, ids, logger, notifier, {
+    async release() {},
+  });
   return state;
 }
 

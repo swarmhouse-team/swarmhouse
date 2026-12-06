@@ -1,3 +1,8 @@
+import { mapThrownError } from '../../../src/common/http/map-thrown-error';
+import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
+import { WarehouseRoomPublisher } from '../../../src/modules/warehouse-realtime/warehouse-room.publisher';
+import { EditWarehouseMap } from '../../../src/modules/warehouse/application/commands/edit-warehouse-map/edit-warehouse-map.use-case';
+import { stationInUseParamsSchema, apiErrorSchema } from '@robots/shared';
 import { TaskRepository } from '../../../src/modules/tasks/application/task.repository';
 import { randomUUID } from 'node:crypto';
 import { ConfigModule } from '@nestjs/config';
@@ -21,6 +26,7 @@ const warehouseId = randomUUID(),
   other = randomUUID(),
   fromStationId = randomUUID(),
   toStationId = randomUUID();
+const third = randomUUID();
 const input = {
   warehouseId,
   actorUserId: 'owner',
@@ -32,6 +38,31 @@ const page = { warehouseId, actorUserId: 'observer', limit: 1, offset: 0 };
 
 describe('Task use cases', () => {
   let app: TestingModule;
+  const publish = vi.fn();
+  const mapId = randomUUID();
+  const edit = (confirmationToken?: string, expectedVersion = 0) =>
+    app.get(EditWarehouseMap).execute({
+      actorUserId: 'owner',
+      mapId,
+      expectedVersion,
+      operation: {
+        type: 'removeStation',
+        stationId: fromStationId,
+        ...(confirmationToken ? { confirm: true, confirmationToken } : {}),
+      },
+    });
+  async function warning(token?: string) {
+    try {
+      await edit(token);
+    } catch (error) {
+      const mapped = mapThrownError(error);
+      expect(mapped).toMatchObject({ status: 409, body: { code: 'STATION_IN_USE' } });
+      const details = apiErrorSchema.parse(mapped?.body).details;
+      expect(details?.[0]).toMatchObject({ path: 'operation.stationId', code: 'STATION_IN_USE' });
+      return stationInUseParamsSchema.parse(details?.[0]?.params);
+    }
+    throw new Error('Expected confirmation request');
+  }
   let create: CreateTask, remove: DeleteTask, list: ListTasks;
   beforeAll(async () => {
     app = await Test.createTestingModule({
@@ -45,6 +76,8 @@ describe('Task use cases', () => {
         TasksModule,
       ],
     })
+      .overrideProvider(WarehouseRoomPublisher)
+      .useValue({ publish, detach: vi.fn() })
       .overrideProvider(CachePort)
       .useValue(new MemoryCache({ maxEntries: 100 }))
       .overrideProvider(PrismaService)
@@ -60,9 +93,11 @@ describe('Task use cases', () => {
     await disconnectTestPrisma();
   });
   beforeEach(async () => {
+    publish.mockClear();
     await cleanWarehouseTables();
     for (const id of [warehouseId, other]) {
-      const map = WarehouseMap.create(randomUUID(), id);
+      const map = WarehouseMap.create(id === warehouseId ? mapId : randomUUID(), id);
+      map.placeStation(third, 'Buffer', Position.create(3, 3));
       map.placeStation(fromStationId, 'Source', Position.create(1, 1));
       map.placeStation(toStationId, 'Target', Position.create(2, 2));
       await getTestPrisma().warehouseRecord.create({
@@ -168,4 +203,136 @@ describe('Task use cases', () => {
     }
     expect(await list.execute({ ...page, offset: 2 })).toEqual({ items: [], total: 2 });
   });
+
+  it('requires confirmation and deletes only linked tasks before the map event', async () => {
+    const a = await create.execute(input);
+    const b = await create.execute({
+      ...input,
+      idempotencyKey: 'reverse',
+      fromStationId: toStationId,
+      toStationId: fromStationId,
+    });
+    const keep = await create.execute({ ...input, idempotencyKey: 'keep', fromStationId: third });
+    publish.mockClear();
+    const params = await warning();
+    expect(params).toMatchObject({ stationId: fromStationId, count: 2 });
+    expect((await list.execute(page)).total).toBe(3);
+    expect(publish).not.toHaveBeenCalled();
+    await app.get(PrismaTransaction).run(async () => {
+      const result = await edit(params.confirmationToken);
+      expect(result.snapshot.stations.some((s) => s.id === fromStationId)).toBe(false);
+      expect(publish).not.toHaveBeenCalled();
+    });
+    expect(await list.execute(page)).toEqual({ items: [keep.task], total: 1 });
+    expect(publish.mock.calls.map((c) => c[1])).toEqual([
+      'task.deleted',
+      'task.deleted',
+      'warehouse.map.changed',
+    ]);
+    expect(
+      publish.mock.calls
+        .slice(0, 2)
+        .map((c) => c[2].taskId)
+        .sort(),
+    ).toEqual([a.task.id, b.task.id].sort());
+    expect(publish.mock.calls[2]?.[2].operation).toEqual({
+      type: 'removeStation',
+      stationId: fromStationId,
+    });
+    await expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
+  });
+  it('checks the map version before releasing references and rolls back aborted edits', async () => {
+    await create.execute(input);
+    publish.mockClear();
+    const { confirmationToken } = await warning();
+    await expect(edit(confirmationToken, 1)).rejects.toMatchObject({
+      code: 'MAP_VERSION_CONFLICT',
+    });
+    await expect(
+      app.get(PrismaTransaction).run(async () => {
+        await edit(confirmationToken);
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect((await list.execute(page)).total).toBe(1);
+    expect((await warning()).confirmationToken).toBe(confirmationToken);
+    expect(publish).not.toHaveBeenCalled();
+  });
+  it('invalidates confirmation when a task is replaced at the same count', async () => {
+    const { task } = await create.execute(input);
+    const first = await warning();
+    await remove.execute({ ...input, taskId: task.id });
+    await create.execute(input);
+    const second = await warning(first.confirmationToken);
+    expect(second.count).toBe(first.count);
+    expect(second.confirmationToken).not.toBe(first.confirmationToken);
+    expect((await list.execute(page)).total).toBe(1);
+  });
+
+  it('serializes manual deletion against confirmed removal', async () => {
+    const { task } = await create.execute(input);
+    const { confirmationToken } = await warning();
+    const tx = app.get(PrismaTransaction);
+    let competing: Promise<unknown> | undefined;
+    await tx.run(async () => {
+      await edit(confirmationToken);
+      const [backend] = await tx.db.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      competing = getTestPrisma()
+        .taskRecord.deleteMany({ where: { id: task.id } })
+        .then((result) => result.count);
+      await vi.waitFor(
+        async () => {
+          const rows = await getTestPrisma().$queryRaw<
+            { pid: number }[]
+          >`SELECT pid FROM pg_stat_activity WHERE ${backend!.pid}::int = ANY(pg_blocking_pids(pid))`;
+          expect(rows.length).toBeGreaterThan(0);
+        },
+        { timeout: 2500 },
+      );
+    });
+    await expect(competing).resolves.toBe(0);
+  });
+  it.each(['create', 'remove'])(
+    'serializes concurrent operations when %s locks first',
+    async (first) => {
+      const tx = app.get(PrismaTransaction);
+      let unlock!: () => void, locked!: (pid: number) => void;
+      const ready = new Promise<number>((resolve) => {
+        locked = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+      const holder = tx.run(async () => {
+        const [backend] = await tx.db.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        if (first === 'create') await create.execute(input);
+        else await edit();
+        locked(backend!.pid);
+        await gate;
+      });
+      const pid = await ready;
+      const competing =
+        first === 'create'
+          ? warning()
+          : expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
+      try {
+        await vi.waitFor(
+          async () => {
+            const rows = await getTestPrisma().$queryRaw<
+              { pid: number }[]
+            >`SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+            expect(rows.length).toBeGreaterThan(0);
+          },
+          { timeout: 2500 },
+        );
+      } finally {
+        unlock();
+        await holder;
+      }
+      await competing;
+      if (first === 'create') await edit((await warning()).confirmationToken);
+      expect((await list.execute(page)).total).toBe(0);
+      await expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
+    },
+  );
 });

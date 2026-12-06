@@ -1,3 +1,5 @@
+import type { StationReferences } from '../../station-references';
+import { MapObjectNotFoundError } from '../../../domain/errors/map.errors';
 import { type WarehouseAccess } from '../../warehouse-access';
 import type { EditWarehouseMapOperation } from '@robots/shared';
 
@@ -35,6 +37,7 @@ export class EditWarehouseMap {
     private readonly ids: IdGenerator,
     private readonly logger: LoggerPort,
     private readonly notifier: WarehouseNotifier,
+    private readonly references: Pick<StationReferences, 'release'>,
   ) {}
 
   async execute(input: EditWarehouseMapInput): Promise<EditWarehouseMapResult> {
@@ -59,6 +62,12 @@ export class EditWarehouseMap {
       }
 
       const map = restoreStoredWarehouseMap(record.snapshot);
+      if (input.operation.type === 'removeStation') {
+        const stationId = normalizeId(input.operation.stationId);
+        if (!map.getStations().some((s) => s.id === stationId))
+          throw new MapObjectNotFoundError('station');
+        await this.references.release(warehouseId, record.version, input.operation);
+      }
       const applied = this.apply(map, input.operation);
       if (!applied.changed) {
         this.transaction.afterCommit('warehouse.log_failed', () =>

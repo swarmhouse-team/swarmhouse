@@ -1,3 +1,8 @@
+import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtime.module';
+import {
+  CountStationReferencesHandler,
+  ReleaseStationReferencesHandler,
+} from './infrastructure/station-reference.handlers';
 import { Module } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 import { TransactionModule } from '../../common/transaction.module';
@@ -12,8 +17,10 @@ import { TaskRepository } from './application/task.repository';
 import { PrismaTaskRepository } from './infrastructure/prisma-task.repository';
 
 @Module({
-  imports: [WarehouseModule, TransactionModule],
+  imports: [WarehouseRealtimeModule, WarehouseModule, TransactionModule],
   providers: [
+    CountStationReferencesHandler,
+    ReleaseStationReferencesHandler,
     UuidV7IdGenerator,
     {
       provide: TaskRepository,

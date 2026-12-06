@@ -1,3 +1,4 @@
+import { StationReferences } from './application/station-references';
 import {
   GetStationsForTaskHandler,
   STATION_MAP_READER,
@@ -36,6 +37,7 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
   controllers: [WarehousesController, WarehouseMapsController],
   exports: [WarehouseAccess],
   providers: [
+    StationReferences,
     GetStationsForTaskHandler,
     { provide: STATION_MAP_READER, useExisting: PrismaWarehouseMapRepository },
     {
@@ -120,6 +122,7 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         UuidV7IdGenerator,
         NestjsLogger,
         SocketIoWarehouseNotifier,
+        StationReferences,
       ],
       useFactory: (
         access: WarehouseAccess,
@@ -128,7 +131,8 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         ids: UuidV7IdGenerator,
         logger: NestjsLogger,
         notifier: SocketIoWarehouseNotifier,
-      ) => new EditWarehouseMap(access, transaction, maps, ids, logger, notifier),
+        references: StationReferences,
+      ) => new EditWarehouseMap(access, transaction, maps, ids, logger, notifier, references),
     },
     {
       provide: UpdateWarehouse,
