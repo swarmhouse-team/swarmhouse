@@ -1,6 +1,6 @@
-import type { WarehouseDetails } from '@robots/shared';
+import type { WarehouseDetails, WarehouseListItem } from '@robots/shared';
 
-export type WarehouseRole = 'owner' | 'observer';
+export type WarehouseRole = WarehouseListItem['myRole'];
 export type SimulationStatus = 'running' | 'paused' | 'not_started';
 export type WarehouseMapSize = { width: number; height: number };
 export type WarehouseMemberRole = WarehouseRole;
@@ -24,7 +24,6 @@ export type Warehouse = WarehouseDetails & {
   members?: readonly WarehouseMember[];
 };
 
-export function toWarehouse(details: WarehouseDetails): Warehouse {
-  // Temporary display role until the API returns myRole.
-  return { ...details, role: 'owner' };
+export function toWarehouse({ myRole, ...details }: WarehouseListItem): Warehouse {
+  return { ...details, role: myRole };
 }

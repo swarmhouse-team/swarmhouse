@@ -15,6 +15,7 @@ const warehouse = {
   name: 'Центральный склад',
   createdAt: null,
   updatedAt: null,
+  myRole: 'owner',
 };
 const newWarehouseId = '22222222-2222-4222-8222-222222222222';
 const mapId = '33333333-3333-4333-8333-333333333333';
@@ -71,6 +72,34 @@ it('loads the list after showing skeletons and preserves filter navigation', asy
   rerender(<WarehousesPage />);
   expect(screen.getByRole('tab', { name: /Все/ })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText(warehouse.name)).toBeInTheDocument();
+});
+
+it('uses the role returned by the API to filter shared warehouses and hide owner actions', async () => {
+  const sharedWarehouse = {
+    ...warehouse,
+    warehouseId: '44444444-4444-4444-8444-444444444444',
+    name: 'Учебный склад',
+    myRole: 'observer',
+  };
+  server.use(
+    http.get(collectionUrl, () =>
+      HttpResponse.json({ items: [warehouse, sharedWarehouse], total: 2 }),
+    ),
+  );
+  const { rerender } = renderWithProviders(<WarehousesPage />);
+
+  expect(await screen.findByText(sharedWarehouse.name)).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /Открыть меню склада/ })).toHaveLength(1);
+  expect(
+    screen.getByRole('button', { name: /Открыть меню склада.*Центральный склад/ }),
+  ).toBeInTheDocument();
+  expect(screen.getByText('Наблюдатель')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('tab', { name: /Доступные мне/ }));
+  rerender(<WarehousesPage />);
+  expect(screen.getByText(sharedWarehouse.name)).toBeInTheDocument();
+  expect(screen.queryByText(warehouse.name)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Открыть меню склада/ })).not.toBeInTheDocument();
 });
 
 it('retries a failed list request', async () => {

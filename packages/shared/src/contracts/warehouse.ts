@@ -178,13 +178,16 @@ export const getWarehouseResponseSchema = warehouseDetailsSchema;
 
 export type GetWarehouseResponse = z.infer<typeof getWarehouseResponseSchema>;
 
-/**
- * Temporary stage contract: every warehouse, not the warehouses a user can access.
- * There is no pagination. `total` is the number of returned items.
- */
+const warehouseListItemSchema = warehouseDetailsSchema.extend({
+  myRole: z.enum(['owner', 'observer']),
+});
+
+export type WarehouseListItem = z.infer<typeof warehouseListItemSchema>;
+
+/** Warehouses the requesting user belongs to. `total` is the number of items returned. */
 export const listWarehousesResponseSchema = z
   .strictObject({
-    items: z.array(warehouseDetailsSchema),
+    items: z.array(warehouseListItemSchema),
     total: z.int().nonnegative(),
   })
   .refine((list) => list.total === list.items.length, {

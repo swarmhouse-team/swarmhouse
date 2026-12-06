@@ -68,7 +68,7 @@ export function WarehouseSettingsDialog({
   });
 
   const {
-    formState: { isDirty, isValid, isSubmitting },
+    formState: { isValid, isSubmitting },
     handleSubmit,
     reset,
   } = form;
@@ -79,6 +79,7 @@ export function WarehouseSettingsDialog({
   });
 
   const nameLength = nameValue.length;
+  const hasNameChanged = nameValue.trim() !== warehouse?.name;
 
   const handleSave = useCallback(
     async (values: RenameWarehouseRequest) => {
@@ -290,7 +291,7 @@ export function WarehouseSettingsDialog({
                       {t('general.cancel')}
                     </Button>
 
-                    <Button type="submit" disabled={!isDirty || !isValid || isSubmitting}>
+                    <Button type="submit" disabled={!hasNameChanged || !isValid || isSubmitting}>
                       {t('general.save')}
                     </Button>
                   </DialogFooter>
