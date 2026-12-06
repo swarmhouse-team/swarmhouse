@@ -1,0 +1,26 @@
+import type { Transaction } from '../../../common/application/transaction';
+import type { WarehouseAccess } from '../../warehouse/public';
+import type { TaskRepository } from './task.repository';
+import { TaskNotFoundError } from './task.errors';
+
+export class DeleteTask {
+  constructor(
+    private readonly access: WarehouseAccess,
+    private readonly tx: Transaction,
+    private readonly tasks: TaskRepository,
+  ) {}
+  execute({
+    warehouseId,
+    actorUserId,
+    taskId,
+  }: {
+    warehouseId: string;
+    actorUserId: string;
+    taskId: string;
+  }) {
+    return this.tx.run(async () => {
+      await this.access.requireOwner(warehouseId, actorUserId);
+      if (!(await this.tasks.delete(warehouseId, taskId))) throw new TaskNotFoundError();
+    });
+  }
+}
