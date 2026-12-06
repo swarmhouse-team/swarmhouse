@@ -1,3 +1,7 @@
+import {
+  GetStationsForTaskHandler,
+  STATION_MAP_READER,
+} from './application/queries/get-stations-for-task.handler';
 import { AuthModule } from '../../auth/auth.module';
 import { PrismaWarehouseMemberRepository } from './infrastructure/prisma/repositories/prisma-warehouse-member.repository';
 import { WarehouseAccess } from './application/warehouse-access';
@@ -30,7 +34,10 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
 @Module({
   imports: [AuthModule, TransactionModule, CacheModule, WarehouseRealtimeModule],
   controllers: [WarehousesController, WarehouseMapsController],
+  exports: [WarehouseAccess],
   providers: [
+    GetStationsForTaskHandler,
+    { provide: STATION_MAP_READER, useExisting: PrismaWarehouseMapRepository },
     {
       provide: PrismaWarehouseMemberRepository,
       inject: [PrismaTransaction],

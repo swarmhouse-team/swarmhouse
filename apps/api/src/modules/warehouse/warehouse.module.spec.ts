@@ -1,6 +1,9 @@
+import { CqrsModule, QueryBus } from '@nestjs/cqrs';
+import { GetStationsForTaskQuery } from './public/station-messages';
+import { WarehouseAccess } from './application/warehouse-access';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CacheModule } from '../../cache/cache.module';
 import { CachePort } from '../../cache/application/ports/cache.port';
@@ -29,6 +32,7 @@ describe('WarehouseModule', () => {
               CACHE_MEMORY_MAX_ENTRIES: '8',
             }),
         }),
+        CqrsModule.forRoot(),
         WarehouseModule,
       ],
     })
@@ -56,6 +60,12 @@ describe('WarehouseModule', () => {
     expect(warehouse.get(GetWarehouseMap)).toBeInstanceOf(GetWarehouseMap);
     expect(warehouse.get(EditWarehouseMap)).toBeInstanceOf(EditWarehouseMap);
     expect(injectedCache(warehouse.get(GetWarehouseMap))).toBeUndefined();
+    await moduleRef.init();
+    const denied = new Error('Access denied');
+    vi.spyOn(warehouse.get(WarehouseAccess), 'requireOwner').mockRejectedValueOnce(denied);
+    await expect(
+      moduleRef.get(QueryBus).execute(new GetStationsForTaskQuery('warehouse', 'observer', [])),
+    ).rejects.toBe(denied);
     await moduleRef.close();
   });
 });

@@ -1,3 +1,4 @@
+import { CqrsModule } from '@nestjs/cqrs';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
@@ -11,6 +12,7 @@ import { WarehouseModule } from './modules/warehouse/warehouse.module';
 
 @Module({
   imports: [
+    CqrsModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
