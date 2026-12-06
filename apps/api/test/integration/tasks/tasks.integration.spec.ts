@@ -1,3 +1,4 @@
+import { PrismaWarehouseMapRepository } from '../../../src/modules/warehouse/infrastructure/prisma/repositories/prisma-warehouse-map.repository';
 import { io, type Socket } from 'socket.io-client';
 import { AppSocketIoAdapter } from '../../../src/common/socket/app-socket-io.adapter';
 import {
@@ -24,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { CachePort } from '../../../src/cache/application/ports/cache.port';
 import { MemoryCache } from '../../../src/cache/infrastructure/memory/memory-cache';
 import { PrismaService } from '../../../src/prisma/prisma.service';
@@ -136,9 +137,7 @@ describe('Task use cases', () => {
       });
     }
   });
-  it('returns one new task and one replay for simultaneous requests', async ({
-    onTestFinished,
-  }) => {
+  function synchronizeInserts() {
     const repo = app.get(TaskRepository);
     const insert = repo.insertIfAbsent.bind(repo);
     let arrived = 0;
@@ -151,9 +150,10 @@ describe('Task use cases', () => {
       await ready;
       return insert(data);
     });
-    onTestFinished(() => {
-      spy.mockRestore();
-    });
+    return () => spy.mockRestore();
+  }
+  it('returns one new task and one replay for simultaneous requests', async () => {
+    onTestFinished(synchronizeInserts());
     const results = await Promise.all([create.execute(input), create.execute(input)]);
     expect(results.filter((r) => r.created)).toHaveLength(1);
     const task = results[0]!.task;
@@ -261,6 +261,33 @@ describe('Task use cases', () => {
       stationId: fromStationId,
     });
     await expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
+  });
+  it('removes an unreferenced station without confirmation or task events', async () => {
+    const result = await edit();
+    expect(result.version).toBe(1);
+    expect(result.snapshot.stations.map((s) => s.id)).not.toContain(fromStationId);
+    expect(publish.mock.calls.map((c) => c[1])).toEqual([events.mapChanged]);
+    await expect(create.execute(input)).rejects.toMatchObject({ code: 'STATION_NOT_FOUND' });
+  });
+  it('restores released tasks when map persistence fails', async () => {
+    const { task } = await create.execute(input);
+    const { confirmationToken } = await warning();
+    publish.mockClear();
+    const tx = app.get(PrismaTransaction);
+    const failure = new Error('simulated map write failure');
+    const save = vi
+      .spyOn(app.get(PrismaWarehouseMapRepository), 'save')
+      .mockImplementationOnce(async () => {
+        expect(await tx.db.taskRecord.count({ where: { warehouseId } })).toBe(0);
+        throw failure;
+      });
+    onTestFinished(() => {
+      save.mockRestore();
+    });
+    await expect(edit(confirmationToken)).rejects.toBe(failure);
+    expect(await list.execute(page)).toEqual({ items: [task], total: 1 });
+    expect((await warning()).confirmationToken).toBe(confirmationToken);
+    expect(publish).not.toHaveBeenCalled();
   });
   it('checks the map version before releasing references and rolls back aborted edits', async () => {
     await create.execute(input);
@@ -445,6 +472,53 @@ describe('Task use cases', () => {
         app.get(JwtService).sign({ sub, email: sub + '@fixture.invalid' }, { expiresIn: 300 })
       );
     }
+    it('cascades warehouse deletion without affecting an identical key in another warehouse', async () => {
+      const client = request(app.getHttpServer());
+      const owner = auth();
+      await client.post(url).set('Authorization', owner).send(body).expect(201);
+      const otherUrl = '/api/warehouses/' + other + '/tasks';
+      const saved = await client.post(otherUrl).set('Authorization', owner).send(body).expect(201);
+      const task = taskSchema.parse(saved.body);
+      await client
+        .delete(url + '/' + task.id)
+        .set('Authorization', owner)
+        .expect(404)
+        .expect((r) => {
+          expect(r.body.code).toBe('TASK_NOT_FOUND');
+        });
+      await client
+        .delete('/api/warehouses/' + warehouseId)
+        .set('Authorization', owner)
+        .expect(204);
+      expect(await getTestPrisma().taskRecord.count({ where: { warehouseId } })).toBe(0);
+      await client
+        .get(otherUrl)
+        .set('Authorization', owner)
+        .expect(200, { items: [task], total: 1 });
+    });
+    it.each([false, true])(
+      'serializes simultaneous POSTs with the same key (different route: %s)',
+      async (differentRoute) => {
+        onTestFinished(synchronizeInserts());
+        const client = request(app.getHttpServer());
+        const owner = auth();
+        const responses = await Promise.all(
+          [body, differentRoute ? { ...body, toStationId: third } : body].map((payload) =>
+            client.post(url).set('Authorization', owner).send(payload),
+          ),
+        );
+        expect(responses.map((r) => r.status).sort()).toEqual(
+          differentRoute ? [201, 409] : [200, 201],
+        );
+        const winner = taskSchema.parse(responses.find((r) => r.status === 201)?.body);
+        const otherResponse = responses.find((r) => r.status !== 201);
+        if (differentRoute)
+          expect(apiErrorSchema.parse(otherResponse?.body).code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+        else expect(otherResponse?.body).toEqual(winner);
+        expect(await list.execute(page)).toEqual({ items: [winner], total: 1 });
+        expect(publish.mock.calls).toEqual([[warehouseId, events.taskCreated, winner]]);
+      },
+    );
     it('creates, replays, lists and deletes with the documented statuses', async () => {
       const client = request(app.getHttpServer());
       const owner = auth();
