@@ -1,4 +1,4 @@
-import type { Position } from '../contracts';
+import type { Position, RobotState } from '../contracts';
 import type { RoutingRequest } from './types';
 
 export type ReservationTable = {
@@ -13,6 +13,21 @@ function getVertexKey(position: Position, tick: number): string {
 function getEdgeKey(from: Position, to: Position, tick: number): string {
   return `${from.x},${from.y}:${to.x},${to.y}:${tick}`;
 }
+function getReservedRoute(request: RoutingRequest, robot: RobotState) {
+  if (robot.status === 'fault' || robot.status === 'waiting') {
+    return undefined;
+  }
+
+  return request.routes.find((route) => route.robotId === robot.id);
+}
+
+export function getStationaryRobotPositions(request: RoutingRequest): readonly Position[] {
+  return request.robots
+    .filter(
+      (robot) => robot.id !== request.robot.id && getReservedRoute(request, robot) === undefined,
+    )
+    .map((robot) => robot.position);
+}
 export function buildReservationTable(request: RoutingRequest): ReservationTable {
   const vertices = new Set<string>();
   const edges = new Set<string>();
@@ -24,10 +39,7 @@ export function buildReservationTable(request: RoutingRequest): ReservationTable
       continue;
     }
 
-    const route =
-      robot.status === 'fault' || robot.status === 'waiting'
-        ? undefined
-        : request.routes.find((route) => route.robotId === robot.id);
+    const route = getReservedRoute(request, robot);
 
     let position = robot.position;
 

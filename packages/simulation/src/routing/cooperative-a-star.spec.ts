@@ -683,7 +683,7 @@ describe('findRoute', () => {
 
     expect(findRoute(request)).toEqual({
       success: false,
-      reason: 'SEARCH_LIMIT',
+      reason: 'BLOCKED',
     });
   });
 
@@ -832,7 +832,7 @@ describe('findRoute', () => {
     });
   });
 
-  it('returns SEARCH_LIMIT when a faulty robot blocks a corridor', () => {
+  it('returns BLOCKED when a faulty robot blocks a corridor', () => {
     const robot = createRobot();
 
     const blockingRobot = createRobot({
@@ -855,7 +855,7 @@ describe('findRoute', () => {
 
     expect(findRoute(request)).toEqual({
       success: false,
-      reason: 'SEARCH_LIMIT',
+      reason: 'BLOCKED',
     });
   });
 

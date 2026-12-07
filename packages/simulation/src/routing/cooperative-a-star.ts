@@ -3,7 +3,11 @@ import type { SearchNode, RoutingGoal, RoutingRequest, RoutingResult } from './t
 import type { ReservationTable } from './reservations';
 
 import { calculateHeuristic } from './heuristic';
-import { buildReservationTable, isVertexReserved } from './reservations';
+import {
+  buildReservationTable,
+  getStationaryRobotPositions,
+  isVertexReserved,
+} from './reservations';
 import { generateNeighbors } from './neighbors';
 import { isGoalReachable } from './reachability';
 
@@ -144,6 +148,15 @@ export function findRoute(request: RoutingRequest): RoutingResult {
     return {
       success: false,
       reason: 'NO_PATH',
+    };
+  }
+
+  const stationaryRobotPositions = getStationaryRobotPositions(request);
+
+  if (stationaryRobotPositions.length > 0 && !isGoalReachable(request, stationaryRobotPositions)) {
+    return {
+      success: false,
+      reason: 'BLOCKED',
     };
   }
 
