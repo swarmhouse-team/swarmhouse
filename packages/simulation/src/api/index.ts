@@ -8,5 +8,6 @@ export type {
   SimulationInitError,
   CreateSimulationResult,
   ApiCommand,
+  DispatchResult,
   StepResult,
 } from './types';

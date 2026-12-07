@@ -9,6 +9,7 @@ export type {
   SimulationInitError,
   CreateSimulationResult,
   ApiCommand,
+  DispatchResult,
   StepResult,
 } from './api';
 

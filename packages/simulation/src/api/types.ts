@@ -1,6 +1,6 @@
 import type { Grid, RobotConfig, SimulationConfig, Position } from '../contracts';
 
-import type { SimulationState, SimulationEvent, SimulationError } from '../core';
+import type { SimulationState, SimulationEvent, SimulationError, CommandError } from '../core';
 
 import type { OrchestratorError } from '../orchestrator';
 
@@ -59,6 +59,23 @@ export type ApiCommand =
   | {
       type: 'RESTORE_ROBOT';
       robotId: string;
+    };
+
+export type DispatchResult =
+  | {
+      success: true;
+      state: SimulationState;
+      events: readonly SimulationEvent[];
+    }
+  | {
+      success: false;
+      source: 'CORE';
+      error: CommandError;
+    }
+  | {
+      success: false;
+      source: 'ORCHESTRATOR';
+      errors: readonly OrchestratorError[];
     };
 
 export type StepResult =

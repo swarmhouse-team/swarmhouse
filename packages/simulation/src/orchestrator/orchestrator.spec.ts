@@ -1027,7 +1027,7 @@ describe('orchestrate', () => {
           {
             ...robot,
             status: 'waiting',
-            waitingReason: 'WAITING_FOR_PATH',
+            waitingReason: 'BLOCKED',
           },
           other,
         ],
@@ -1039,15 +1039,11 @@ describe('orchestrate', () => {
           type: 'ROUTE_CANCELLED',
           robotId: other.id,
         },
-        ...(status === 'busy'
-          ? [
-              {
-                type: 'ROBOT_WAITING',
-                robotId: robot.id,
-                reason: 'WAITING_FOR_PATH',
-              },
-            ]
-          : []),
+        {
+          type: 'ROBOT_WAITING',
+          robotId: robot.id,
+          reason: 'BLOCKED',
+        },
       ]);
 
       expect(result.errors).toEqual([]);
@@ -1087,7 +1083,7 @@ describe('orchestrate', () => {
     const result = orchestrate(state, { maxSearchTicks: 6 });
     expect(result.state).toEqual({
       ...state,
-      robots: [{ ...robot, status: 'waiting', waitingReason: 'WAITING_FOR_PATH' }, other],
+      robots: [{ ...robot, status: 'waiting', waitingReason: 'BLOCKED' }, other],
     });
     expect(result.errors).toEqual([]);
   });
@@ -1504,7 +1500,7 @@ describe('orchestrate safety', () => {
     expect(result.state.robots[0]).toEqual({
       ...robot,
       status: 'waiting',
-      waitingReason: 'WAITING_FOR_PATH',
+      waitingReason: 'BLOCKED',
     });
 
     expect(result.events).toEqual([
@@ -1512,11 +1508,6 @@ describe('orchestrate safety', () => {
         type: 'ROBOT_WAITING',
         robotId: robot.id,
         reason: 'BLOCKED',
-      },
-      {
-        type: 'ROBOT_WAITING',
-        robotId: robot.id,
-        reason: 'WAITING_FOR_PATH',
       },
     ]);
 

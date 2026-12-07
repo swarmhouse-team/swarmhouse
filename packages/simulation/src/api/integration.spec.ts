@@ -59,14 +59,18 @@ function initialize(config: SimulationInitConfig = createInitConfig()): Simulati
   return result.state;
 }
 
-function dispatchCommand(state: SimulationState, command: ApiCommand): SimulationState {
+function dispatchWithEvents(state: SimulationState, command: ApiCommand) {
   const result = dispatch(state, command);
 
   if (!result.success) {
-    throw new Error(`Dispatch failed: ${JSON.stringify(result.error)}`);
+    throw new Error(`Dispatch failed: ${JSON.stringify(result)}`);
   }
 
-  return result.state;
+  return result;
+}
+
+function dispatchCommand(state: SimulationState, command: ApiCommand): SimulationState {
+  return dispatchWithEvents(state, command).state;
 }
 
 function createTask(
@@ -274,10 +278,18 @@ describe('Simulation integration', () => {
   it('should complete the full task lifecycle', () => {
     let state = initialize();
 
-    state = createTask(state);
+    const created = dispatchWithEvents(state, {
+      type: 'CREATE_TASK',
+      task: {
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+      },
+    });
+    state = created.state;
 
     expect(state.tick).toBe(0);
-    expect(getTask(state).status).toBe('queued');
+    expect(getTask(state).status).toBe('in_progress');
 
     const phases = new Set<TaskPhase>();
 
@@ -304,11 +316,12 @@ describe('Simulation integration', () => {
 
     expect(result.state.routes).toEqual([]);
 
-    const taskEvents = result.events
+    const taskEvents = [...created.events, ...result.events]
       .filter((event) => 'taskId' in event && event.taskId === 'task-1')
       .map((event) => event.type);
 
     expect(taskEvents).toEqual([
+      'TASK_CREATED',
       'TASK_ASSIGNED',
       'LOADING_STARTED',
       'LOADING_COMPLETED',
@@ -350,7 +363,15 @@ describe('Simulation integration', () => {
   it('should complete multiple tasks sequentially', () => {
     let state = initialize();
 
-    state = createTask(state, 'task-1');
+    const created = dispatchWithEvents(state, {
+      type: 'CREATE_TASK',
+      task: {
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+      },
+    });
+    state = created.state;
 
     state = createTask(state, 'task-2', 'station-2', 'station-1');
 
@@ -364,7 +385,7 @@ describe('Simulation integration', () => {
 
     expect(result.state.tasks).toHaveLength(3);
 
-    const assignedTaskIds = result.events.flatMap((event) =>
+    const assignedTaskIds = [...created.events, ...result.events].flatMap((event) =>
       event.type === 'TASK_ASSIGNED' ? [event.taskId] : [],
     );
 
@@ -517,10 +538,16 @@ describe('Simulation integration', () => {
       ],
     });
 
-    const state = createTask(initialize(config));
+    const result = dispatchWithEvents(initialize(config), {
+      type: 'CREATE_TASK',
+      task: {
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+      },
+    });
 
-    const result = advanceOne(state);
-
+    expect(result.state.tick).toBe(0);
     expect(getTask(result.state)).toMatchObject({
       status: 'in_progress',
       robotId: 'robot-2',
@@ -613,15 +640,19 @@ describe('Simulation integration', () => {
 
     state = advanceTicks(state, 5).state;
 
-    state = dispatchCommand(state, {
+    const beforeRestore = state;
+    const restored = dispatchWithEvents(state, {
       type: 'RESTORE_ROBOT',
       robotId: 'robot-1',
     });
+    state = restored.state;
 
-    expect(getRobot(state).status).toBe('idle');
+    expect(state.tick).toBe(beforeRestore.tick);
+    expect(getRobot(state).position).toEqual(getRobot(beforeRestore).position);
+    expect(getRobot(state).status).toBe('busy');
     expect(getRobot(state).waitingReason).toBeUndefined();
-    expect(getTask(state).status).toBe('queued');
-    expect(state.routes).toEqual([]);
+    expect(getTask(state).status).toBe('in_progress');
+    expect(state.routes.some((route) => route.robotId === 'robot-1')).toBe(true);
 
     const result = advanceUntil(state, (currentState) => isTaskCompleted(currentState));
 
@@ -632,7 +663,7 @@ describe('Simulation integration', () => {
       y: 1,
     });
 
-    expect(result.events).toContainEqual({
+    expect(restored.events).toContainEqual({
       type: 'TASK_ASSIGNED',
       taskId: 'task-1',
       robotId: 'robot-1',
@@ -677,19 +708,21 @@ describe('Simulation integration', () => {
 
     expect(paused.events.some((event) => event.type === 'LOADING_COMPLETED')).toBe(false);
 
-    state = dispatchCommand(paused.state, {
+    const restored = dispatchWithEvents(paused.state, {
       type: 'RESTORE_ROBOT',
       robotId: 'robot-1',
     });
+    state = restored.state;
 
-    expect(getRobot(state).status).toBe('idle');
-    expect(getTask(state).status).toBe('queued');
+    expect(state.tick).toBe(paused.state.tick);
+    expect(getRobot(state).status).toBe('busy');
+    expect(getTask(state).status).toBe('in_progress');
 
     const restarted = advanceUntil(state, (currentState) => isTaskInPhase(currentState, 'LOADING'));
 
     expect(getTask(restarted.state).remainingHandlingTicks).toBe(state.config.cargoHandlingTicks);
 
-    expect(restarted.events).toContainEqual({
+    expect(restored.events).toContainEqual({
       type: 'TASK_ASSIGNED',
       taskId: 'task-1',
       robotId: 'robot-1',
@@ -734,10 +767,15 @@ describe('Simulation integration', () => {
 
     expect(getTask(state)).toEqual(taskBeforeFault);
 
+    const beforeRestore = state;
     state = dispatchCommand(state, {
       type: 'RESTORE_ROBOT',
       robotId: 'robot-1',
     });
+
+    expect(state.tick).toBe(beforeRestore.tick);
+    expect(getTask(state)).toEqual(taskBeforeFault);
+    expect(state.routes.some((route) => route.robotId === 'robot-1')).toBe(true);
 
     const result = advanceUntil(state, (currentState) => isTaskCompleted(currentState));
 
@@ -1118,26 +1156,26 @@ describe('Simulation integration', () => {
       ),
     ).toBe(true);
 
-    // Fault the blocking robot through the public API.
-    state = dispatchCommand(state, {
+    // Fault and replan through the public API, without advancing time.
+    const tickBeforeReplanning = state.tick;
+    const beforeDispatch = state;
+    const replanned = dispatchWithEvents(state, {
       type: 'FAULT_ROBOT',
       robotId: 'robot-2',
     });
+    state = replanned.state;
 
+    expect(state.tick).toBe(tickBeforeReplanning);
+    expect(getRobot(state).position).toEqual(getRobot(beforeDispatch).position);
+    expect(getRobot(state, 'robot-2').position).toEqual(faultPosition);
     expect(getRobot(state, 'robot-2').status).toBe('fault');
-
     expect(state.routes.some((route) => route.robotId === 'robot-2')).toBe(false);
+    expectSafeState(state);
 
-    // The working robot still has its original unsafe route.
-    expect(state.routes.find((route) => route.robotId === 'robot-1')).toEqual(oldRoute);
-
-    const tickBeforeReplanning = state.tick;
-
-    // Safety must cancel the unsafe route before movement.
-    const replanned = advanceOne(state);
-
-    expectSafeState(replanned.state);
-    expectNoEdgeCollisions(state, replanned.state);
+    expect(replanned.events[0]).toEqual({
+      type: 'ROBOT_FAULT',
+      robotId: 'robot-2',
+    });
 
     expect(replanned.events).toContainEqual({
       type: 'ROBOT_WAITING',
@@ -1161,8 +1199,16 @@ describe('Simulation integration', () => {
     // The task and cargo delivery phase must be preserved.
     expect(getTask(replanned.state)).toEqual(taskBeforeFault);
     expect(getRobot(replanned.state).status).toBe('busy');
-
-    state = replanned.state;
+    expect(
+      state.routes.every((route) =>
+        route.steps.every(
+          (routeStep) =>
+            routeStep.tick <= state.tick ||
+            routeStep.position.x !== faultPosition.x ||
+            routeStep.position.y !== faultPosition.y,
+        ),
+      ),
+    ).toBe(true);
 
     // Continue until the original task is completed.
     const events: SimulationEvent[] = [...replanned.events];
