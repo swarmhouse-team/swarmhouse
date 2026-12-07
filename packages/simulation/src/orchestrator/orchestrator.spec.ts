@@ -398,6 +398,142 @@ describe('orchestrate', () => {
     expect(result.errors).toEqual([]);
   });
 
+  describe('Static pickup reachability', () => {
+    const grid: SimulationState['grid'] = {
+      width: 7,
+      height: 1,
+      obstacles: [{ x: 2, y: 0 }],
+      stations: [
+        { id: 'pickup-1', serviceCells: [{ x: 6, y: 0 }] },
+        { id: 'pickup-2', serviceCells: [{ x: 1, y: 0 }] },
+        { id: 'delivery-1', serviceCells: [{ x: 5, y: 0 }] },
+        { id: 'delivery-2', serviceCells: [{ x: 0, y: 0 }] },
+      ],
+    };
+
+    const leftRobot = createRobot({ position: { x: 0, y: 0 } });
+    const shortConfig: OrchestratorConfig = { maxSearchTicks: 8 };
+
+    it.each([1, 2])(
+      'should fail a queued task when pickup is unreachable for all %i robots',
+      (robotCount) => {
+        const task = createTask();
+        const robots = [
+          leftRobot,
+          ...(robotCount === 2 ? [createRobot({ id: 'robot-2', position: { x: 1, y: 0 } })] : []),
+        ];
+        const state = createState({ grid, robots, tasks: [task] });
+        const original = structuredClone(state);
+
+        const result = orchestrate(state, shortConfig);
+
+        expect(result.state).toEqual({
+          ...state,
+          tasks: [{ ...task, status: 'failed', failureReason: 'NO_PATH' }],
+        });
+        expect(result.events).toEqual([
+          { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_PATH' },
+        ]);
+        expect(result.errors).toEqual([]);
+        expect(state).toEqual(original);
+
+        expect(orchestrate(result.state, shortConfig)).toEqual({
+          state: result.state,
+          events: [],
+          errors: [],
+        });
+      },
+    );
+
+    it.each(['busy', 'fault', 'waiting'] as const)(
+      'should keep a task queued when a potentially reachable robot is %s',
+      (status) => {
+        const task = createTask();
+        const other = createRobot({
+          id: 'robot-2',
+          position: { x: 3, y: 0 },
+          ...(status === 'waiting'
+            ? { status: 'waiting' as const, waitingReason: 'WAITING_FOR_PATH' as const }
+            : { status }),
+        });
+
+        const activeTask = createActiveTask(other.id, 'TO_PICKUP', { id: 'active-task' });
+        const state = createState({
+          grid,
+          robots: [leftRobot, other],
+          tasks: status === 'fault' ? [task] : [task, activeTask],
+        });
+
+        const result = orchestrate(state, shortConfig);
+
+        expect(result.state.tasks[0]).toEqual(task);
+        expect(result.events.some((event) => event.type === 'TASK_FAILED')).toBe(false);
+        expect(result.errors).toEqual([]);
+      },
+    );
+
+    it('should keep a task queued when one robot has NO_PATH and another is blocked', () => {
+      const task = createTask();
+      const state = createState({
+        grid,
+        robots: [
+          leftRobot,
+          createRobot({ id: 'robot-2', position: { x: 3, y: 0 } }),
+          createRobot({ id: 'blocker', position: { x: 4, y: 0 }, status: 'fault' }),
+        ],
+        tasks: [task],
+      });
+
+      const result = orchestrate(state, shortConfig);
+
+      expect(result.state.tasks).toEqual([task]);
+      expect(result.state.routes).toEqual([]);
+      expect(result.events).toEqual([]);
+      expect(result.errors).toEqual([]);
+    });
+
+    it('should keep a task queued when one robot has NO_PATH and another reaches SEARCH_LIMIT', () => {
+      const task = createTask();
+      const state = createState({
+        grid,
+        robots: [leftRobot, createRobot({ id: 'robot-2', position: { x: 3, y: 0 } })],
+        tasks: [task],
+      });
+
+      const result = orchestrate(state, { maxSearchTicks: 1 });
+
+      expect(result.state.tasks).toEqual([task]);
+      expect(result.state.routes).toEqual([]);
+      expect(result.events).toEqual([]);
+      expect(result.errors).toEqual([]);
+    });
+
+    it('should fail an unreachable task and assign the next task in the same cycle', () => {
+      const taskA = createTask({ id: 'task-a' });
+      const taskB = createTask({
+        id: 'task-b',
+        pickupStationId: 'pickup-2',
+        deliveryStationId: 'delivery-2',
+      });
+      const state = createState({ grid, robots: [leftRobot], tasks: [taskA, taskB] });
+
+      const result = orchestrate(state, shortConfig);
+
+      expect(result.state.tasks).toEqual([
+        { ...taskA, status: 'failed', failureReason: 'NO_PATH' },
+        { ...taskB, status: 'in_progress', robotId: leftRobot.id, phase: 'TO_PICKUP' },
+      ]);
+      expect(result.state.routes).toHaveLength(1);
+      expect(result.state.routes[0]?.robotId).toBe(leftRobot.id);
+      expect(result.events).toEqual([
+        { type: 'TASK_FAILED', taskId: taskA.id, failureReason: 'NO_PATH' },
+        { type: 'TASK_ASSIGNED', taskId: taskB.id, robotId: leftRobot.id },
+      ]);
+      expect(result.state.tick).toBe(state.tick);
+      expect(result.errors).toEqual([]);
+    });
+  });
+
   // Flexible FIFO
 
   it('should assign the next task when the first task is blocked', () => {

@@ -163,10 +163,15 @@ describe('step', () => {
       }
     });
 
-    it('should continue when no route to the pickup station exists', () => {
+    it('should fail an unreachable queued task and continue the simulation', () => {
       const initialState = createStateWithQueuedTask();
+
       const state = createState({
         tasks: initialState.tasks,
+        config: {
+          ...initialState.config,
+          maxSearchTicks: 8,
+        },
         grid: {
           ...initialState.grid,
           obstacles: [
@@ -177,14 +182,30 @@ describe('step', () => {
           ],
         },
       });
+
       const result = step(state);
 
       expect(result.success).toBe(true);
+
       if (result.success) {
         expect(result.state.tick).toBe(1);
-        expect(result.state.tasks[0]?.status).toBe('queued');
-        expect(result.state.robots[0]?.status).toBe('idle');
+
+        expect(result.state.tasks[0]).toEqual({
+          ...initialState.tasks[0],
+          status: 'failed',
+          failureReason: 'NO_PATH',
+        });
+
+        expect(result.state.robots).toEqual(state.robots);
         expect(result.state.routes).toEqual([]);
+
+        expect(result.events).toEqual([
+          {
+            type: 'TASK_FAILED',
+            taskId: 'task-1',
+            failureReason: 'NO_PATH',
+          },
+        ]);
       }
     });
   });

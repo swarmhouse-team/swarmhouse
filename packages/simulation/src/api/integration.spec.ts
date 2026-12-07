@@ -874,7 +874,7 @@ describe('Simulation integration', () => {
 
   // 15. Unreachable pickup station
 
-  it('should keep a task queued when its pickup station is unreachable', () => {
+  it('should fail a task immediately when its pickup station is unreachable', () => {
     const defaultConfig = createInitConfig();
 
     const config = createInitConfig({
@@ -893,11 +893,32 @@ describe('Simulation integration', () => {
       },
     });
 
-    const state = createTask(initialize(config));
+    const created = dispatchWithEvents(initialize(config), {
+      type: 'CREATE_TASK',
+      task: {
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+      },
+    });
 
-    const result = advanceTicks(state, 3);
+    expect(created.state.tick).toBe(0);
+    expect(getTask(created.state)).toEqual({
+      id: 'task-1',
+      pickupStationId: 'station-1',
+      deliveryStationId: 'station-2',
+      status: 'failed',
+      failureReason: 'NO_PATH',
+    });
+    expect(created.events).toEqual([
+      { type: 'TASK_CREATED', taskId: 'task-1' },
+      { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_PATH' },
+    ]);
 
-    expect(getTask(result.state).status).toBe('queued');
+    const result = advanceTicks(created.state, 3);
+
+    expect(getTask(result.state)).toEqual(getTask(created.state));
+    expect(result.events).toEqual([]);
 
     expect(getRobot(result.state).status).toBe('idle');
 
@@ -948,7 +969,10 @@ describe('Simulation integration', () => {
 
     const result = advanceUntil(state, (currentState) => isTaskCompleted(currentState, 'task-2'));
 
-    expect(getTask(result.state, 'task-1').status).toBe('queued');
+    expect(getTask(result.state, 'task-1')).toMatchObject({
+      status: 'failed',
+      failureReason: 'NO_PATH',
+    });
 
     expect(getTask(result.state, 'task-2').status).toBe('completed');
   });

@@ -8,6 +8,17 @@ type AssignmentCandidate = {
   robotId: string;
   route: RobotRoute;
 };
+type AssignmentSearchResult =
+  | {
+      status: 'FOUND';
+      candidate: AssignmentCandidate;
+    }
+  | {
+      status: 'NO_PATH';
+    }
+  | {
+      status: 'UNAVAILABLE';
+    };
 
 function getAvailableRobots(state: SimulationState): readonly RobotState[] {
   return state.robots.filter(
@@ -21,10 +32,11 @@ function findBestCandidate(
   state: SimulationState,
   station: Station,
   config: OrchestratorConfig,
-): AssignmentCandidate | null {
+): AssignmentSearchResult {
   const availableRobots = getAvailableRobots(state);
 
   let bestCandidate: AssignmentCandidate | null = null;
+  let noPathCount = 0;
 
   for (const robot of availableRobots) {
     const routingResult = findRoute({
@@ -40,6 +52,10 @@ function findBestCandidate(
     });
 
     if (!routingResult.success) {
+      if (routingResult.reason === 'NO_PATH') {
+        noPathCount++;
+      }
+
       continue;
     }
 
@@ -54,7 +70,22 @@ function findBestCandidate(
     }
   }
 
-  return bestCandidate;
+  if (bestCandidate !== null) {
+    return {
+      status: 'FOUND',
+      candidate: bestCandidate,
+    };
+  }
+
+  if (state.robots.length > 0 && noPathCount === state.robots.length) {
+    return {
+      status: 'NO_PATH',
+    };
+  }
+
+  return {
+    status: 'UNAVAILABLE',
+  };
 }
 
 export function assignTasks(
@@ -74,11 +105,23 @@ export function assignTasks(
       continue;
     }
 
-    const candidate = findBestCandidate(nextResult.state, station, config);
+    const searchResult = findBestCandidate(nextResult.state, station, config);
 
-    if (!candidate) {
+    if (searchResult.status === 'NO_PATH') {
+      nextResult = executeCommand(nextResult, {
+        type: 'FAIL_TASK',
+        taskId: task.id,
+        failureReason: 'NO_PATH',
+      });
+
       continue;
     }
+
+    if (searchResult.status === 'UNAVAILABLE') {
+      continue;
+    }
+
+    const candidate = searchResult.candidate;
 
     const previousErrorCount = nextResult.errors.length;
 

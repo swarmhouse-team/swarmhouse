@@ -104,6 +104,42 @@ describe('dispatch', () => {
       ]);
     });
 
+    it('should immediately fail a task with a statically unreachable pickup', () => {
+      const initialState = createState();
+      const state = createState({
+        tick: 10,
+        grid: {
+          ...initialState.grid,
+          obstacles: [
+            { x: 4, y: 3 },
+            { x: 6, y: 3 },
+            { x: 5, y: 2 },
+            { x: 5, y: 4 },
+          ],
+        },
+      });
+      const original = structuredClone(state);
+      const result = dispatchSuccessfully(state, createTaskCommand());
+
+      expect(result.state.tasks).toEqual([
+        {
+          id: 'task-1',
+          pickupStationId: 'station-1',
+          deliveryStationId: 'station-2',
+          status: 'failed',
+          failureReason: 'NO_PATH',
+        },
+      ]);
+      expect(result.events).toEqual([
+        { type: 'TASK_CREATED', taskId: 'task-1' },
+        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_PATH' },
+      ]);
+      expect(result.state.tick).toBe(state.tick);
+      expect(result.state.robots).toEqual(state.robots);
+      expect(result.state.routes).toEqual([]);
+      expect(state).toEqual(original);
+    });
+
     it('should keep a task queued when no robot is available', () => {
       const state = createState({ robots: [], robotConfigs: [] });
       const result = dispatchSuccessfully(state, createTaskCommand());
@@ -315,6 +351,49 @@ describe('dispatch', () => {
       expect(result.events.slice(0, 2)).toEqual([
         { type: 'ROBOT_RESTORED', robotId: 'robot-1' },
         { type: 'TASK_ASSIGNED', taskId: 'task-1', robotId: 'robot-1' },
+      ]);
+    });
+
+    it('should fail a queued task when the last unchecked robot is restored and has NO_PATH', () => {
+      const state = createState({
+        grid: {
+          width: 5,
+          height: 1,
+          obstacles: [{ x: 2, y: 0 }],
+          stations: [
+            { id: 'station-1', serviceCells: [{ x: 4, y: 0 }] },
+            { id: 'station-2', serviceCells: [{ x: 3, y: 0 }] },
+          ],
+        },
+        robotConfigs: [],
+        robots: [
+          { id: 'robot-1', position: { x: 0, y: 0 }, direction: 'RIGHT', status: 'idle' },
+          { id: 'robot-2', position: { x: 1, y: 0 }, direction: 'RIGHT', status: 'fault' },
+        ],
+      });
+
+      const created = dispatchSuccessfully(state, createTaskCommand());
+      expect(created.state.tasks[0]?.status).toBe('queued');
+      expect(created.events).toEqual([{ type: 'TASK_CREATED', taskId: 'task-1' }]);
+
+      const restored = dispatchSuccessfully(created.state, {
+        type: 'RESTORE_ROBOT',
+        robotId: 'robot-2',
+      });
+
+      expect(restored.state.tasks[0]).toEqual({
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+        status: 'failed',
+        failureReason: 'NO_PATH',
+      });
+      expect(restored.state.tick).toBe(state.tick);
+      expect(restored.state.robots.every((robot) => robot.status === 'idle')).toBe(true);
+      expect(restored.state.routes).toEqual([]);
+      expect(restored.events).toEqual([
+        { type: 'ROBOT_RESTORED', robotId: 'robot-2' },
+        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_PATH' },
       ]);
     });
 
