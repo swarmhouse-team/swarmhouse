@@ -1,4 +1,1 @@
-export interface Position {
-  x: number;
-  y: number;
-}
+export type { Position } from '@robots/shared';

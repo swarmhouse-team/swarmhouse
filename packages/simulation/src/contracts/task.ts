@@ -1,4 +1,6 @@
-export type TaskStatus = 'queued' | 'in_progress' | 'completed' | 'failed';
+import type { TaskStatus } from '@robots/shared';
+
+export type { TaskStatus };
 
 export type TaskPhase = 'TO_PICKUP' | 'LOADING' | 'TO_DELIVERY' | 'UNLOADING';
 
