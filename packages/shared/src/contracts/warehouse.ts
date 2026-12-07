@@ -128,6 +128,7 @@ const warehouseMapCellSchema = z.strictObject({
   x: nonnegativeIntegerSchema,
   y: nonnegativeIntegerSchema,
 });
+export type WarehouseMapCell = z.infer<typeof warehouseMapCellSchema>;
 
 export const warehouseMapBodySchema = z.strictObject({
   mapId: uuidSchema,
