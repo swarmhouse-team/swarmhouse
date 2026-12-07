@@ -31,7 +31,7 @@ import { useForm } from 'react-hook-form';
 type CreateWarehouseDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (name: string) => void;
+  onCreate: (name: string) => Promise<void>;
 };
 
 export function CreateWarehouseDialog({
@@ -48,25 +48,40 @@ export function CreateWarehouseDialog({
     },
   });
 
-  const { handleSubmit, reset } = form;
+  const {
+    handleSubmit,
+    reset,
+    formState: { isSubmitting },
+  } = form;
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
+      if (isSubmitting) {
+        return;
+      }
+
       if (!nextOpen) {
         reset();
       }
 
       onOpenChange(nextOpen);
     },
-    [onOpenChange, reset],
+    [isSubmitting, onOpenChange, reset],
   );
 
   const handleCreate = useCallback(
-    ({ name }: CreateWarehouseRequest) => {
-      onCreate(name);
-      handleOpenChange(false);
+    async ({ name }: CreateWarehouseRequest) => {
+      try {
+        await onCreate(name);
+      } catch {
+        // The shared mutation cache shows the error toast.
+        return;
+      }
+
+      reset();
+      onOpenChange(false);
     },
-    [handleOpenChange, onCreate],
+    [onCreate, onOpenChange, reset],
   );
 
   const submit = handleSubmit(handleCreate);
@@ -107,14 +122,16 @@ export function CreateWarehouseDialog({
             </DialogBody>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={handleCancel}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCancel}
+                disabled={isSubmitting}
+              >
                 {t('cancel')}
               </Button>
 
-              <Button
-                type="submit"
-                disabled={!form.formState.isValid || form.formState.isSubmitting}
-              >
+              <Button type="submit" disabled={!form.formState.isValid || isSubmitting}>
                 {t('submit')}
               </Button>
             </DialogFooter>

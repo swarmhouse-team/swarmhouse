@@ -10,6 +10,7 @@ import {
   apiErrorSchema,
   createWarehouseResponseSchema,
   editWarehouseMapResponseSchema,
+  listWarehousesResponseSchema,
   mapVersionConflictErrorSchema,
   renameWarehouseResponseSchema,
   warehouseMapBodySchema,
@@ -210,14 +211,15 @@ describe('warehouse HTTP on the test database', () => {
     await getTestPrisma().warehouseMember.create({
       data: { warehouseId: created.warehouseId, userId: 'observer', role: 'OBSERVER' },
     });
-    for (const [client, id] of [
-      [owner, created.warehouseId],
-      [visitor, other.warehouseId],
-      [observer, created.warehouseId],
-      [visitor, other.warehouseId],
+    for (const [client, id, role] of [
+      [owner, created.warehouseId, 'owner'],
+      [visitor, other.warehouseId, 'owner'],
+      [observer, created.warehouseId, 'observer'],
+      [visitor, other.warehouseId, 'owner'],
     ] as const) {
       const res = await client.get('/api/warehouses').expect(200);
-      expect(res.body.items.map((item: { warehouseId: string }) => item.warehouseId)).toEqual([id]);
+      const { items } = listWarehousesResponseSchema.parse(res.body);
+      expect(items.map(({ warehouseId, myRole }) => [warehouseId, myRole])).toEqual([[id, role]]);
     }
     const path = '/api/warehouses/' + created.warehouseId;
     const edits = '/api/maps/' + created.mapId + '/operations';
