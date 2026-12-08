@@ -885,10 +885,10 @@ describe('Simulation integration', () => {
       grid: {
         ...defaultConfig.grid,
         obstacles: [
-          { x: 3, y: 1 },
-          { x: 5, y: 1 },
-          { x: 4, y: 0 },
-          { x: 4, y: 2 },
+          { x: 0, y: 1 },
+          { x: 2, y: 1 },
+          { x: 1, y: 0 },
+          { x: 1, y: 2 },
         ],
       },
     });
@@ -1274,5 +1274,259 @@ describe('Simulation integration', () => {
           event.type === 'LOADING_COMPLETED',
       ),
     ).toBe(false);
+  });
+
+  it('should reject unreachable delivery before pickup and allow the robot to execute another task', () => {
+    const config = createInitConfig({
+      grid: {
+        width: 7,
+        height: 5,
+        obstacles: [
+          ...Array.from({ length: 5 }, (_, y) => ({
+            x: 3,
+            y,
+          })),
+          { x: 1, y: 2 },
+          { x: 5, y: 2 },
+          { x: 1, y: 4 },
+        ],
+        stations: [
+          {
+            id: 'station-1',
+            serviceCells: [
+              { x: 1, y: 1 },
+              { x: 2, y: 2 },
+              { x: 1, y: 3 },
+              { x: 0, y: 2 },
+            ],
+          },
+          {
+            id: 'station-2',
+            serviceCells: [
+              { x: 5, y: 1 },
+              { x: 6, y: 2 },
+              { x: 5, y: 3 },
+              { x: 4, y: 2 },
+            ],
+          },
+          {
+            id: 'station-3',
+            serviceCells: [
+              { x: 0, y: 4 },
+              { x: 1, y: 3 },
+              { x: 2, y: 4 },
+            ],
+          },
+        ],
+      },
+      robotConfigs: [
+        createRobotConfig({
+          initialPosition: { x: 0, y: 1 },
+          homePosition: { x: 0, y: 1 },
+        }),
+      ],
+    });
+
+    const state = initialize(config);
+
+    const created = dispatchWithEvents(state, {
+      type: 'CREATE_TASK',
+      task: {
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+      },
+    });
+
+    expect(created.state.tick).toBe(state.tick);
+
+    expect(getTask(created.state)).toEqual({
+      id: 'task-1',
+      pickupStationId: 'station-1',
+      deliveryStationId: 'station-2',
+      status: 'failed',
+      failureReason: 'NO_PATH',
+    });
+
+    expect(created.state.robots).toEqual(state.robots);
+    expect(created.state.routes).toEqual([]);
+
+    expect(created.events).toEqual([
+      {
+        type: 'TASK_CREATED',
+        taskId: 'task-1',
+      },
+      {
+        type: 'TASK_FAILED',
+        taskId: 'task-1',
+        failureReason: 'NO_PATH',
+      },
+    ]);
+
+    const nextState = createTask(created.state, 'task-2', 'station-1', 'station-3');
+
+    const completed = advanceUntil(nextState, (currentState) =>
+      isTaskCompleted(currentState, 'task-2'),
+    );
+
+    expect(getTask(completed.state, 'task-1').status).toBe('failed');
+    expect(getTask(completed.state, 'task-2').status).toBe('completed');
+    expect(getRobot(completed.state).status).toBe('idle');
+
+    expectSafeState(completed.state);
+  });
+  it('should complete a task using a deliverable side of the pickup station', () => {
+    const config = createInitConfig({
+      grid: {
+        width: 7,
+        height: 5,
+        obstacles: [
+          ...Array.from({ length: 5 }, (_, y) => ({
+            x: 3,
+            y,
+          })),
+          { x: 6, y: 2 },
+        ],
+        stations: [
+          {
+            id: 'station-1',
+            serviceCells: [
+              { x: 2, y: 2 },
+              { x: 4, y: 2 },
+            ],
+          },
+          {
+            id: 'station-2',
+            serviceCells: [
+              { x: 5, y: 2 },
+              { x: 6, y: 1 },
+              { x: 6, y: 3 },
+            ],
+          },
+        ],
+      },
+      robotConfigs: [
+        createRobotConfig({
+          initialPosition: { x: 1, y: 2 },
+          homePosition: { x: 1, y: 2 },
+        }),
+        createRobotConfig({
+          id: 'robot-2',
+          name: 'Robot 2',
+          initialPosition: { x: 4, y: 0 },
+          initialDirection: 'DOWN',
+          homePosition: { x: 4, y: 0 },
+          homeDirection: 'DOWN',
+        }),
+      ],
+    });
+
+    const state = createTask(initialize(config));
+
+    expect(getTask(state)).toMatchObject({
+      status: 'in_progress',
+      robotId: 'robot-2',
+      phase: 'TO_PICKUP',
+    });
+
+    const loading = advanceUntil(state, (currentState) => isTaskInPhase(currentState, 'LOADING'));
+
+    expect(getRobot(loading.state, 'robot-2').position).toEqual({
+      x: 4,
+      y: 2,
+    });
+
+    const completed = advanceUntil(loading.state, (currentState) => isTaskCompleted(currentState));
+
+    expect(getTask(completed.state).status).toBe('completed');
+
+    expect(getRobot(completed.state, 'robot-1')).toMatchObject({
+      position: { x: 1, y: 2 },
+      status: 'idle',
+    });
+
+    expect(getRobot(completed.state, 'robot-2').status).toBe('idle');
+
+    expectSafeState(completed.state);
+  });
+  it('should preserve cargo when delivery is temporarily blocked and complete it after restoration', () => {
+    const config = createInitConfig({
+      config: {
+        cargoHandlingTicks: 2,
+        maxSearchTicks: 15,
+      },
+      grid: {
+        width: 7,
+        height: 2,
+        obstacles: Array.from({ length: 7 }, (_, x) => ({
+          x,
+          y: 1,
+        })),
+        stations: [
+          {
+            id: 'station-1',
+            serviceCells: [{ x: 2, y: 0 }],
+          },
+          {
+            id: 'station-2',
+            serviceCells: [{ x: 5, y: 0 }],
+          },
+        ],
+      },
+      robotConfigs: [
+        createRobotConfig({
+          initialPosition: { x: 0, y: 0 },
+          homePosition: { x: 0, y: 0 },
+        }),
+        createRobotConfig({
+          id: 'robot-2',
+          name: 'Blocking robot',
+          initialPosition: { x: 4, y: 0 },
+          homePosition: { x: 6, y: 0 },
+        }),
+      ],
+    });
+
+    let state = initialize(config);
+
+    state = dispatchCommand(state, {
+      type: 'FAULT_ROBOT',
+      robotId: 'robot-2',
+    });
+
+    state = createTask(state);
+
+    expect(getTask(state)).toMatchObject({
+      status: 'in_progress',
+      robotId: 'robot-1',
+    });
+
+    const blocked = advanceUntil(
+      state,
+      (currentState) =>
+        getRobot(currentState).status === 'waiting' && isTaskInPhase(currentState, 'TO_DELIVERY'),
+    );
+
+    expect(getTask(blocked.state)).toMatchObject({
+      status: 'in_progress',
+      phase: 'TO_DELIVERY',
+      robotId: 'robot-1',
+    });
+
+    expect(getRobot(blocked.state).waitingReason).toBe('BLOCKED');
+
+    expect(blocked.events.some((event) => event.type === 'TASK_FAILED')).toBe(false);
+
+    const restored = dispatchCommand(blocked.state, {
+      type: 'RESTORE_ROBOT',
+      robotId: 'robot-2',
+    });
+
+    const completed = advanceUntil(restored, (currentState) => isTaskCompleted(currentState));
+
+    expect(getTask(completed.state).status).toBe('completed');
+    expect(getRobot(completed.state).status).toBe('idle');
+
+    expectSafeState(completed.state);
   });
 });

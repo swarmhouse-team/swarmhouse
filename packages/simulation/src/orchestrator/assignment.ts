@@ -1,4 +1,5 @@
-import type { RobotState, RobotRoute, Station } from '../contracts';
+import type { RobotState, RobotRoute, Position } from '../contracts';
+import { getDeliverablePickupCells } from './task-reachability';
 import type { SimulationState } from '../core';
 import { findRoute } from '../routing';
 import type { OrchestratorConfig, OrchestratorResult } from './types';
@@ -30,7 +31,7 @@ function getAvailableRobots(state: SimulationState): readonly RobotState[] {
 
 function findBestCandidate(
   state: SimulationState,
-  station: Station,
+  pickupCells: readonly Position[],
   config: OrchestratorConfig,
 ): AssignmentSearchResult {
   const availableRobots = getAvailableRobots(state);
@@ -43,7 +44,7 @@ function findBestCandidate(
       grid: state.grid,
       robot,
       goal: {
-        positions: station.serviceCells,
+        positions: pickupCells,
       },
       currentTick: state.tick,
       robots: state.robots,
@@ -97,15 +98,29 @@ export function assignTasks(
   const queuedTasks = result.state.tasks.filter((task) => task.status === 'queued');
 
   for (const task of queuedTasks) {
-    const station = nextResult.state.grid.stations.find(
-      (station) => station.id === task.pickupStationId,
-    );
+    const { grid } = nextResult.state;
 
-    if (!station) {
+    const pickupStation = grid.stations.find((station) => station.id === task.pickupStationId);
+
+    const deliveryStation = grid.stations.find((station) => station.id === task.deliveryStationId);
+
+    if (!pickupStation || !deliveryStation) {
       continue;
     }
 
-    const searchResult = findBestCandidate(nextResult.state, station, config);
+    const pickupCells = getDeliverablePickupCells(grid, pickupStation, deliveryStation);
+
+    if (pickupCells.length === 0) {
+      nextResult = executeCommand(nextResult, {
+        type: 'FAIL_TASK',
+        taskId: task.id,
+        failureReason: 'NO_PATH',
+      });
+
+      continue;
+    }
+
+    const searchResult = findBestCandidate(nextResult.state, pickupCells, config);
 
     if (searchResult.status === 'NO_PATH') {
       nextResult = executeCommand(nextResult, {

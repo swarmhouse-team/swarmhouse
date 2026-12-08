@@ -534,6 +534,200 @@ describe('orchestrate', () => {
     });
   });
 
+  describe('Static delivery reachability', () => {
+    const grid: SimulationState['grid'] = {
+      width: 7,
+      height: 3,
+      obstacles: [
+        ...Array.from({ length: 3 }, (_, y) => ({
+          x: 3,
+          y,
+        })),
+        { x: 0, y: 0 },
+        { x: 6, y: 1 },
+      ],
+      stations: [
+        {
+          id: 'pickup-1',
+          serviceCells: [
+            { x: 2, y: 1 },
+            { x: 4, y: 1 },
+          ],
+        },
+        {
+          id: 'pickup-2',
+          serviceCells: [
+            { x: 0, y: 1 },
+            { x: 1, y: 0 },
+          ],
+        },
+        {
+          id: 'delivery-1',
+          serviceCells: [
+            { x: 5, y: 1 },
+            { x: 6, y: 0 },
+            { x: 6, y: 2 },
+          ],
+        },
+      ],
+    };
+
+    const shortConfig: OrchestratorConfig = {
+      maxSearchTicks: 12,
+    };
+
+    it.each(['idle', 'fault', 'none'] as const)(
+      'should fail a task with unreachable delivery when robot availability is %s',
+      (availability) => {
+        const task = createTask({
+          pickupStationId: 'pickup-2',
+        });
+
+        const robots =
+          availability === 'none'
+            ? []
+            : [
+                createRobot({
+                  position: { x: 1, y: 1 },
+                  status: availability,
+                }),
+              ];
+
+        const state = createState({
+          grid,
+          robots,
+          tasks: [task],
+        });
+
+        const original = structuredClone(state);
+
+        const result = orchestrate(state, shortConfig);
+
+        expect(result.state).toEqual({
+          ...state,
+          tasks: [
+            {
+              ...task,
+              status: 'failed',
+              failureReason: 'NO_PATH',
+            },
+          ],
+        });
+
+        expect(result.events).toEqual([
+          {
+            type: 'TASK_FAILED',
+            taskId: task.id,
+            failureReason: 'NO_PATH',
+          },
+        ]);
+
+        expect(result.errors).toEqual([]);
+        expect(state).toEqual(original);
+
+        expect(orchestrate(result.state, shortConfig)).toEqual({
+          state: result.state,
+          events: [],
+          errors: [],
+        });
+      },
+    );
+
+    it('should select a robot that can reach a deliverable pickup cell', () => {
+      const robotA = createRobot({
+        id: 'robot-a',
+        position: { x: 2, y: 1 },
+      });
+
+      const robotB = createRobot({
+        id: 'robot-b',
+        position: { x: 4, y: 2 },
+        direction: 'UP',
+      });
+
+      const task = createTask();
+
+      const state = createState({
+        grid,
+        robots: [robotA, robotB],
+        tasks: [task],
+      });
+
+      const result = orchestrate(state, shortConfig);
+
+      expect(result.state.tasks[0]).toEqual({
+        ...task,
+        status: 'in_progress',
+        robotId: robotB.id,
+        phase: 'TO_PICKUP',
+      });
+
+      expect(result.state.robots[0].status).toBe('idle');
+      expect(result.state.robots[1].status).toBe('busy');
+
+      expect(result.state.routes).toHaveLength(1);
+      expect(result.state.routes[0].robotId).toBe(robotB.id);
+
+      expect(result.state.routes[0].steps.at(-1)?.position).toEqual({
+        x: 4,
+        y: 1,
+      });
+
+      expect(result.events).toEqual([
+        {
+          type: 'TASK_ASSIGNED',
+          taskId: task.id,
+          robotId: robotB.id,
+        },
+      ]);
+
+      expect(result.errors).toEqual([]);
+    });
+
+    it.each(['pickup-1', 'pickup-2'])(
+      'should fail an active pickup task when delivery cannot be reached from the robot area: %s',
+      (pickupStationId) => {
+        const robot = createRobot({
+          position: { x: 2, y: 1 },
+          status: 'busy',
+        });
+
+        const task = createActiveTask(robot.id, 'TO_PICKUP', {
+          pickupStationId,
+        });
+
+        const state = createState({
+          grid,
+          robots: [robot],
+          tasks: [task],
+        });
+
+        const result = orchestrate(state, shortConfig);
+
+        expect(result.state.tasks[0]).toEqual({
+          ...task,
+          status: 'failed',
+          failureReason: 'NO_PATH',
+        });
+
+        expect(result.state.robots[0].status).toBe('idle');
+        expect(result.state.routes).toEqual([]);
+
+        expect(result.events).toEqual([
+          {
+            type: 'TASK_FAILED',
+            taskId: task.id,
+            robotId: robot.id,
+            phase: 'TO_PICKUP',
+            failureReason: 'NO_PATH',
+          },
+        ]);
+
+        expect(result.errors).toEqual([]);
+      },
+    );
+  });
+
   // Flexible FIFO
 
   it('should assign the next task when the first task is blocked', () => {
@@ -1146,7 +1340,10 @@ describe('orchestrate', () => {
           width: 2,
           height: 1,
           obstacles: [],
-          stations: [{ id: 'pickup-1', serviceCells: [{ x: 1, y: 0 }] }],
+          stations: [
+            { id: 'pickup-1', serviceCells: [{ x: 1, y: 0 }] },
+            { id: 'delivery-1', serviceCells: [{ x: 0, y: 0 }] },
+          ],
         },
         robots: [robot, other],
         tasks: [task],
@@ -1446,7 +1643,10 @@ describe('orchestrate home routes', () => {
         width: 5,
         height: 1,
         obstacles: [],
-        stations: [{ id: 'pickup-1', serviceCells: [{ x: 2, y: 0 }] }],
+        stations: [
+          { id: 'pickup-1', serviceCells: [{ x: 2, y: 0 }] },
+          { id: 'delivery-1', serviceCells: [{ x: 4, y: 0 }] },
+        ],
       },
       robots: [a, b],
       robotConfigs: [homeConfig(a, { x: 3, y: 0 }), homeConfig(b, { x: 4, y: 0 }, 'LEFT')],
@@ -1692,6 +1892,7 @@ describe('orchestrate safety', () => {
           stations: [
             { id: 'pickup-1', serviceCells: [{ x: 3, y: 0 }] },
             { id: 'pickup-2', serviceCells: [{ x: 2, y: 2 }] },
+            { id: 'delivery-1', serviceCells: [{ x: 4, y: 2 }] },
           ],
         },
         robots: [blocker, robotA, robotB],
@@ -1929,6 +2130,7 @@ describe('orchestrate safety', () => {
         stations: [
           { id: 'pickup-1', serviceCells: [{ x: 0, y: 0 }] },
           { id: 'pickup-2', serviceCells: [{ x: 0, y: 0 }] },
+          { id: 'delivery-1', serviceCells: [{ x: 2, y: 2 }] },
         ],
       },
       robots: [robotA, robotB],

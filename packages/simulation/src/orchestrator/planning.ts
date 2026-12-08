@@ -1,5 +1,5 @@
-import type { Task, Station, RobotState, RobotWaitingReason } from '../contracts';
-
+import type { Task, Position, RobotState, RobotWaitingReason } from '../contracts';
+import { getDeliverablePickupCells } from './task-reachability';
 import type { SimulationState } from '../core';
 import { findRoute } from '../routing';
 import type { OrchestratorConfig, OrchestratorResult } from './types';
@@ -27,17 +27,30 @@ function getTasksRequiringRoute(state: SimulationState): readonly Task[] {
   });
 }
 
-function getTargetStation(state: SimulationState, task: Task): Station | undefined {
+function getTargetPositions(state: SimulationState, task: Task): readonly Position[] | undefined {
   if (task.status !== 'in_progress') {
     return undefined;
   }
 
   if (task.phase === 'TO_PICKUP') {
-    return state.grid.stations.find((station) => station.id === task.pickupStationId);
+    const pickupStation = state.grid.stations.find(
+      (station) => station.id === task.pickupStationId,
+    );
+
+    const deliveryStation = state.grid.stations.find(
+      (station) => station.id === task.deliveryStationId,
+    );
+
+    if (!pickupStation || !deliveryStation) {
+      return undefined;
+    }
+
+    return getDeliverablePickupCells(state.grid, pickupStation, deliveryStation);
   }
 
   if (task.phase === 'TO_DELIVERY') {
-    return state.grid.stations.find((station) => station.id === task.deliveryStationId);
+    return state.grid.stations.find((station) => station.id === task.deliveryStationId)
+      ?.serviceCells;
   }
 
   return undefined;
@@ -83,9 +96,15 @@ export function planTaskRoutes(
       continue;
     }
 
-    const station = getTargetStation(nextResult.state, task);
+    const targetPositions = getTargetPositions(nextResult.state, task);
 
-    if (!station) {
+    if (!targetPositions) {
+      continue;
+    }
+
+    if (targetPositions.length === 0) {
+      nextResult = handleRoutingFailure(nextResult, task, robot, 'NO_PATH');
+
       continue;
     }
 
@@ -93,7 +112,7 @@ export function planTaskRoutes(
       grid: nextResult.state.grid,
       robot,
       goal: {
-        positions: station.serviceCells,
+        positions: targetPositions,
       },
       currentTick: nextResult.state.tick,
       robots: nextResult.state.robots,
