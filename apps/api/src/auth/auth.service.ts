@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { LoginRequest } from '@robots/shared';
+import type { LoginRequest, MeResponse } from '@robots/shared';
 import { verify } from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -79,13 +79,20 @@ export class AuthService {
   }
 
   /** Данные текущего пользователя по id из access-токена. */
-  async me(userId: string): Promise<Omit<User, 'passwordHash'>> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+  async me(userId: string): Promise<MeResponse> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true, createdAt: true },
+    });
     if (!user) {
       throw new UnauthorizedException('Пользователь не найден');
     }
-    const { passwordHash: _passwordHash, ...safeUser } = user;
-    return safeUser;
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      createdAt: user.createdAt?.toISOString() ?? null,
+    };
   }
 
   /**

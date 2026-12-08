@@ -20,6 +20,7 @@ beforeAll(async () => {
     id: 'user-1',
     email: 'dispatcher@swarmhouse.local',
     name: 'dispatcher',
+    createdAt: null,
     passwordHash,
   };
 });
@@ -191,10 +192,15 @@ describe('AuthService', () => {
   });
 
   describe('me', () => {
-    it('возвращает профиль без passwordHash', async () => {
+    it('возвращает профиль без passwordHash и с null для неизвестной даты', async () => {
       findUnique.mockResolvedValue(user);
       const profile = await service.me('user-1');
-      expect(profile).toEqual({ id: 'user-1', email: user.email, name: user.name });
+      expect(profile).toEqual({
+        id: 'user-1',
+        email: user.email,
+        name: user.name,
+        createdAt: null,
+      });
       expect(profile).not.toHaveProperty('passwordHash');
     });
 

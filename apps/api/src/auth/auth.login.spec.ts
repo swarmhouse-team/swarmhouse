@@ -21,6 +21,7 @@ const USER: User = {
   id: 'user-1',
   email: 'dispatcher@swarmhouse.local',
   name: 'dispatcher',
+  createdAt: new Date('2026-09-12T10:00:00.000Z'),
   passwordHash: '',
 };
 
@@ -148,6 +149,7 @@ describe('Аутентификация: HTTP', () => {
       id: USER.id,
       email: USER.email,
       name: USER.name,
+      createdAt: '2026-09-12T10:00:00.000Z',
     });
   });
 

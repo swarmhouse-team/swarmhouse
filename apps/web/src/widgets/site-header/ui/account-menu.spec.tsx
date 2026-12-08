@@ -19,7 +19,12 @@ afterEach(() => {
 it('shows the profile link and returns to the sign-in link after logout', async () => {
   const fetchMock = vi.fn(async (url: string) => {
     if (url === '/api/auth/me') {
-      return Response.json({ id: 'user-1', name: 'Анна Иванова', email: 'anna@example.com' });
+      return Response.json({
+        id: 'user-1',
+        name: 'Анна Иванова',
+        email: 'anna@example.com',
+        createdAt: null,
+      });
     }
     return new Response(null, { status: 204 });
   });
