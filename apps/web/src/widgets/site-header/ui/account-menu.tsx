@@ -8,10 +8,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@robots/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
-import { currentUserQueryKey, getCurrentUser, logout, useSessionStore } from '@/entities/session';
+import {
+  currentUserQueryKey,
+  getCurrentUser,
+  getUserInitials,
+  useSessionStore,
+} from '@/entities/session';
+import { useLogout } from '@/features/auth/logout';
 import { Link } from '@/shared/i18n';
 
 export function AccountMenu() {
@@ -35,23 +41,13 @@ export function AccountMenu() {
 
 function SignedInMenu() {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const profile = useQuery({
     queryKey: currentUserQueryKey,
     queryFn: ({ signal }) => getCurrentUser(signal),
   });
-  const signOut = useMutation({
-    mutationFn: logout,
-    onSuccess: () => queryClient.removeQueries(),
-  });
+  const signOut = useLogout();
   const user = profile.data;
-  const name = user?.name.trim() || user?.email || '';
-  const initials = name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0])
-    .join('')
-    .toLocaleUpperCase();
+  const initials = user ? getUserInitials(user.name, user.email) : '';
 
   return (
     <DropdownMenu>
@@ -79,7 +75,11 @@ function SignedInMenu() {
         <DropdownMenuItem asChild>
           <Link href="/profile">{t('session.profile')}</Link>
         </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={() => signOut.mutate()}>
+        <DropdownMenuItem
+          variant="destructive"
+          disabled={signOut.isPending}
+          onSelect={() => signOut.mutate()}
+        >
           {t('session.signOut')}
         </DropdownMenuItem>
       </DropdownMenuContent>
