@@ -64,3 +64,16 @@ export {
   SelectValue,
 } from './components/select';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs';
+export {
+  Flex,
+  HStack,
+  VStack,
+  type FlexProps,
+  type FlexAlign,
+  type FlexDirection,
+  type FlexGap,
+  type FlexJustify,
+  type FlexWrap,
+  type HStackProps,
+  type VStackProps,
+} from './components/flex';
