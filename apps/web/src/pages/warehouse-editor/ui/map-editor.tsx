@@ -143,5 +143,3 @@ export const MapEditor = (props: MapEditorProps) => {
     </VStack>
   );
 };
-
- 

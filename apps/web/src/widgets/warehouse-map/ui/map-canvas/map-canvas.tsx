@@ -116,12 +116,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
           strokeWidth={1}
           listening={false}
         />
-        <Shape
-          sceneFunc={gridSceneFunc}
-          stroke={COLOR.grid}
-          strokeWidth={1}
-          listening={false}
-        />
+        <Shape sceneFunc={gridSceneFunc} stroke={COLOR.grid} strokeWidth={1} listening={false} />
       </Layer>
 
       <Layer>
