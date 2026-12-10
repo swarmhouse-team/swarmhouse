@@ -11,6 +11,7 @@ vi.mock('react-konva', () => ({
   Line: () => null,
   Rect: () => <div data-testid="rect" />,
   Circle: ({ onClick }: { onClick?: () => void }) => <div data-testid="circle" onClick={onClick} />,
+  Image: () => null,
   Text: ({ text }: { text: string }) => <span>{text}</span>,
 }));
 

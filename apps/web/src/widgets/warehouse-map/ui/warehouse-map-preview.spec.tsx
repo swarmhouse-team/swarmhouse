@@ -22,6 +22,7 @@ vi.mock('react-konva', () => ({
   },
   Rect: () => null,
   Circle: () => null,
+  Image: () => null,
   Text: () => null,
 }));
 
