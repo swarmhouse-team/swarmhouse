@@ -1,5 +1,9 @@
+import { ActorUserId } from '../../../../common/auth/actor-user-id.decorator';
 import { Body, Controller, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import {
+  ApiBearerAuth,
+  ApiForbiddenResponse,
+  ApiUnauthorizedResponse,
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiInternalServerErrorResponse,
@@ -15,17 +19,17 @@ import { EditWarehouseMap } from '../../application/commands/edit-warehouse-map/
 import { EditWarehouseMapDto, WarehouseMapPathParamsDto } from './warehouse-http.dto';
 import { toWarehouseMapBody } from './warehouse-map.body';
 
-const NO_ACCESS_CHECK =
-  'At this stage the endpoint does not check access: any client that can reach the API may call it.';
-
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'A valid access JWT is required' })
 @ApiTags('warehouse-maps')
 @Controller('maps')
 export class WarehouseMapsController {
   constructor(private readonly editWarehouseMap: EditWarehouseMap) {}
 
+  @ApiForbiddenResponse({ description: 'Owner role required' })
   @Post(':mapId/operations')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Edit the map with one operation', description: NO_ACCESS_CHECK })
+  @ApiOperation({ summary: 'Edit the map with one operation' })
   @ApiOkResponse({ description: 'The operation was applied or was a no-op' })
   @ApiBadRequestResponse({ description: 'Invalid path or body' })
   @ApiNotFoundResponse({ description: 'Warehouse map was not found' })
@@ -35,10 +39,12 @@ export class WarehouseMapsController {
   @ApiUnprocessableEntityResponse({ description: 'The operation broke a map rule' })
   @ApiInternalServerErrorResponse({ description: 'Stored map data is corrupted' })
   async edit(
+    @ActorUserId() actorUserId: string,
     @Param() params: WarehouseMapPathParamsDto,
     @Body() body: EditWarehouseMapDto,
   ): Promise<EditWarehouseMapResponse> {
     const result = await this.editWarehouseMap.execute({
+      actorUserId,
       mapId: params.mapId,
       expectedVersion: body.expectedVersion,
       operation: body.operation,

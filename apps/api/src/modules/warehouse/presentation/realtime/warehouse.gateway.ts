@@ -1,3 +1,4 @@
+import { AuthService } from '../../../../auth/auth.service';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -35,6 +36,8 @@ import {
 import { WarehouseSubscriptionBook } from '../../../warehouse-realtime/warehouse-subscription.book';
 import { toEditWarehouseMapAckData } from './edit-warehouse-map-ack';
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 /**
  * Socket.IO namespace `/warehouse`.
  * Membership is not permission to edit. Publishing stays in the use cases.
@@ -43,6 +46,7 @@ import { toEditWarehouseMapAckData } from './edit-warehouse-map-ack';
 @WebSocketGateway({ namespace: WAREHOUSE_SOCKET_NAMESPACE })
 export class WarehouseGateway implements OnGatewayInit, OnGatewayDisconnect {
   constructor(
+    private readonly auth: AuthService,
     private readonly getWarehouse: GetWarehouse,
     private readonly editWarehouseMap: EditWarehouseMap,
     private readonly publisher: WarehouseRoomPublisher,
@@ -51,7 +55,34 @@ export class WarehouseGateway implements OnGatewayInit, OnGatewayDisconnect {
   ) {}
 
   afterInit(server: Server | Namespace): void {
+    server.use((socket, next) => {
+      const token: unknown = socket.handshake.auth.token;
+      if (typeof token !== 'string' || !token) return next(new Error('Unauthorized'));
+      void this.auth.verifyAccessToken(token).then(
+        ({ sub, exp }) => {
+          socket.data.actorUserId = sub;
+          socket.data.expiresAt = exp * 1000;
+          next();
+        },
+        () => next(new Error('Unauthorized')),
+      );
+    });
     this.publisher.attach(server);
+  }
+
+  handleConnection(socket: Socket): void {
+    const expiresAt: number = socket.data.expiresAt;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const checkExpiry = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 0) {
+        socket.disconnect(true);
+        return;
+      }
+      timer = setTimeout(checkExpiry, Math.min(remaining, MAX_TIMEOUT_MS));
+    };
+    socket.once('disconnect', () => clearTimeout(timer));
+    checkExpiry();
   }
 
   handleDisconnect(client: Socket): void {
@@ -79,7 +110,10 @@ export class WarehouseGateway implements OnGatewayInit, OnGatewayDisconnect {
   }
 
   @SubscribeMessage(WAREHOUSE_REALTIME_EVENTS.mapEdit)
-  async edit(@MessageBody() payload: unknown): Promise<WarehouseMapEditAck> {
+  async edit(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: unknown,
+  ): Promise<WarehouseMapEditAck> {
     const parsed = this.parse(payload, warehouseMapEditPayloadSchema);
     if (!parsed.ok) {
       return parsed.ack;
@@ -88,6 +122,7 @@ export class WarehouseGateway implements OnGatewayInit, OnGatewayDisconnect {
     try {
       const mapId = normalizeId(parsed.value.mapId);
       const result = await this.editWarehouseMap.execute({
+        actorUserId: client.data.actorUserId,
         mapId,
         expectedVersion: parsed.value.expectedVersion,
         operation: parsed.value.operation,
@@ -132,7 +167,7 @@ export class WarehouseGateway implements OnGatewayInit, OnGatewayDisconnect {
       warehouseId,
       async () => {
         try {
-          await this.getWarehouse.execute({ warehouseId });
+          await this.getWarehouse.execute({ warehouseId, actorUserId: client.data.actorUserId });
           return { ok: true };
         } catch (error) {
           const mapped = mapThrownError(error);

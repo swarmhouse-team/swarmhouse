@@ -194,7 +194,10 @@
     "page": {
       "title": "Склады",
       "subtitle": "Управляйте складами, участниками и настройками симуляции.",
-      "create": "Создать склад"
+      "create": "Создать склад",
+      "loading": "Загружаем склады…",
+      "loadError": "Не удалось загрузить склады.",
+      "retry": "Повторить"
     },
     "newCard": {
       "title": "Новый склад",
@@ -203,7 +206,10 @@
     "card": {
       "mapPlaceholderLabel": "Плейсхолдер карты склада «{name}»",
       "mapPlaceholder": "Превью карты",
-      "summary": "{width} × {height} клеток · {robots, plural, one {# робот} few {# робота} many {# роботов} other {# робота}} · {stations, plural, one {# ст.} other {# ст.}}"
+      "mapSize": "Размер: {size}",
+      "robots": "Роботы: {count}",
+      "stations": "Станции: {count}",
+      "notAvailable": "—"
     },
     "menu": {
       "openLabel": "Открыть меню склада «{name}»",
@@ -217,7 +223,8 @@
     "statuses": {
       "running": "Идёт",
       "paused": "Пауза",
-      "notStarted": "Не запущена"
+      "notStarted": "Не запущена",
+      "notAvailable": "—"
     },
     "list": {
       "filterLabel": "Фильтр складов",
@@ -297,7 +304,8 @@
         "roleLabel": "Роль пользователя {name}",
         "removeLabel": "Удалить пользователя {name}",
         "alreadyInvited": "Этот пользователь уже приглашён",
-        "done": "Готово"
+        "done": "Готово",
+        "unavailable": "Данные об участниках пока недоступны."
       }
     }
   },

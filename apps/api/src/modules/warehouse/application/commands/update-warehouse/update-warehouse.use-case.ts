@@ -1,3 +1,4 @@
+import { type WarehouseAccess } from '../../warehouse-access';
 import type { CachePort } from '../../../../../cache/application/ports/cache.port';
 import type { Clock } from '../../../../../common/application/clock';
 import type { LoggerPort } from '../../../../../common/application/logger.port';
@@ -15,6 +16,7 @@ import type { UpdateWarehouseInput, UpdateWarehouseResult } from './update-wareh
  */
 export class UpdateWarehouse {
   constructor(
+    private readonly access: WarehouseAccess,
     private readonly transaction: Transaction,
     private readonly warehouses: WarehouseRepository,
     private readonly clock: Clock,
@@ -25,6 +27,7 @@ export class UpdateWarehouse {
 
   async execute(input: UpdateWarehouseInput): Promise<UpdateWarehouseResult> {
     return this.transaction.run(async () => {
+      await this.access.requireOwner(input.warehouseId, input.actorUserId);
       const record = await this.warehouses.findById(input.warehouseId);
       if (!record) {
         throw new WarehouseNotFoundError({ warehouseId: input.warehouseId });

@@ -1,3 +1,4 @@
+import { type WarehouseAccess } from '../../warehouse-access';
 import { warehouseDetailsSchema, type WarehouseDetails } from '@robots/shared';
 
 import type { CachePort } from '../../../../../cache/application/ports/cache.port';
@@ -17,13 +18,15 @@ import { WAREHOUSE_DETAILS_TTL_MS, warehouseDetailsCacheKey } from '../warehouse
  */
 export class GetWarehouse {
   constructor(
+    private readonly access: WarehouseAccess,
     private readonly transaction: Pick<Transaction, 'isActive'>,
     private readonly warehouses: WarehouseRepository,
     private readonly cache: CachePort,
   ) {}
 
-  async execute(input: { warehouseId: string }): Promise<WarehouseDetails> {
+  async execute(input: { actorUserId: string; warehouseId: string }): Promise<WarehouseDetails> {
     const warehouseId = normalizeId(input.warehouseId);
+    await this.access.requireMember(warehouseId, input.actorUserId);
     if (this.transaction.isActive) return this.load(warehouseId);
 
     const key = warehouseDetailsCacheKey(warehouseId);

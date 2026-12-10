@@ -1,3 +1,4 @@
+import { ActorUserId } from '../../../../common/auth/actor-user-id.decorator';
 import {
   Body,
   Controller,
@@ -10,6 +11,9 @@ import {
   Post,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
+  ApiForbiddenResponse,
+  ApiUnauthorizedResponse,
   ApiBadRequestResponse,
   ApiCreatedResponse,
   ApiInternalServerErrorResponse,
@@ -41,12 +45,8 @@ import {
 } from './warehouse-http.dto';
 import { toWarehouseMapBody } from './warehouse-map.body';
 
-const NO_ACCESS_CHECK =
-  'At this stage the endpoint does not check access: any client that can reach the API may call it.';
-
-const TEMPORARY_LIST =
-  'Temporary stage contract: every stored warehouse is returned, not the warehouses available to one user. There is no pagination. A null date was not recorded; a future UI may render it as an em dash.';
-
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'A valid access JWT is required' })
 @ApiTags('warehouses')
 @Controller('warehouses')
 export class WarehousesController {
@@ -60,66 +60,85 @@ export class WarehousesController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'List warehouses', description: `${NO_ACCESS_CHECK} ${TEMPORARY_LIST}` })
-  @ApiOkResponse({ description: 'Every warehouse, without map content' })
-  list(): Promise<ListWarehousesResponse> {
-    return this.listWarehouses.execute();
+  @ApiOperation({ summary: 'List warehouses' })
+  @ApiOkResponse({ description: 'Warehouses with the current user’s role, without map content' })
+  list(@ActorUserId() actorUserId: string): Promise<ListWarehousesResponse> {
+    return this.listWarehouses.execute({ actorUserId });
   }
 
   @Get(':warehouseId')
-  @ApiOperation({ summary: 'Read warehouse metadata', description: NO_ACCESS_CHECK })
+  @ApiOperation({ summary: 'Read warehouse metadata' })
   @ApiOkResponse({ description: 'Warehouse metadata without the map' })
   @ApiBadRequestResponse({ description: 'Invalid path' })
   @ApiNotFoundResponse({ description: 'Warehouse was not found' })
-  get(@Param() params: WarehousePathParamsDto): Promise<GetWarehouseResponse> {
-    return this.getWarehouse.execute({ warehouseId: params.warehouseId });
+  get(
+    @ActorUserId() actorUserId: string,
+    @Param() params: WarehousePathParamsDto,
+  ): Promise<GetWarehouseResponse> {
+    return this.getWarehouse.execute({ actorUserId, warehouseId: params.warehouseId });
   }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a warehouse', description: NO_ACCESS_CHECK })
+  @ApiOperation({ summary: 'Create a warehouse' })
   @ApiCreatedResponse({ description: 'The warehouse and an empty map were created' })
   @ApiBadRequestResponse({ description: 'Invalid request body' })
   @ApiUnprocessableEntityResponse({ description: 'The name failed the domain check' })
-  create(@Body() body: CreateWarehouseDto): Promise<CreateWarehouseResponse> {
-    return this.createWarehouse.execute({ name: body.name });
+  create(
+    @ActorUserId() actorUserId: string,
+    @Body() body: CreateWarehouseDto,
+  ): Promise<CreateWarehouseResponse> {
+    return this.createWarehouse.execute({ actorUserId, name: body.name });
   }
 
+  @ApiForbiddenResponse({ description: 'Owner role required' })
   @Patch(':warehouseId')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Rename a warehouse', description: NO_ACCESS_CHECK })
+  @ApiOperation({ summary: 'Rename a warehouse' })
   @ApiOkResponse({ description: 'The warehouse was renamed' })
   @ApiBadRequestResponse({ description: 'Invalid path or body' })
   @ApiNotFoundResponse({ description: 'Warehouse was not found' })
   @ApiUnprocessableEntityResponse({ description: 'The name failed the domain check' })
   rename(
+    @ActorUserId() actorUserId: string,
     @Param() params: WarehousePathParamsDto,
     @Body() body: RenameWarehouseDto,
   ): Promise<RenameWarehouseResponse> {
     return this.updateWarehouse.execute({
+      actorUserId,
       warehouseId: params.warehouseId,
       name: body.name,
     });
   }
 
+  @ApiForbiddenResponse({ description: 'Owner role required' })
   @Delete(':warehouseId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a warehouse', description: NO_ACCESS_CHECK })
+  @ApiOperation({ summary: 'Delete a warehouse' })
   @ApiNoContentResponse({ description: 'The warehouse was deleted; there is no body' })
   @ApiBadRequestResponse({ description: 'Invalid path' })
   @ApiNotFoundResponse({ description: 'Warehouse was not found' })
-  async remove(@Param() params: WarehousePathParamsDto): Promise<void> {
-    await this.deleteWarehouse.execute({ warehouseId: params.warehouseId });
+  async remove(
+    @ActorUserId() actorUserId: string,
+    @Param() params: WarehousePathParamsDto,
+  ): Promise<void> {
+    await this.deleteWarehouse.execute({ actorUserId, warehouseId: params.warehouseId });
   }
 
   @Get(':warehouseId/map')
-  @ApiOperation({ summary: 'Read the warehouse map', description: NO_ACCESS_CHECK })
+  @ApiOperation({ summary: 'Read the warehouse map' })
   @ApiOkResponse({ description: 'Flat map body' })
   @ApiBadRequestResponse({ description: 'Invalid path' })
   @ApiNotFoundResponse({ description: 'Warehouse map was not found' })
   @ApiInternalServerErrorResponse({ description: 'Stored map data is corrupted' })
-  async getMap(@Param() params: WarehousePathParamsDto): Promise<GetWarehouseMapResponse> {
-    const result = await this.getWarehouseMap.execute({ warehouseId: params.warehouseId });
+  async getMap(
+    @ActorUserId() actorUserId: string,
+    @Param() params: WarehousePathParamsDto,
+  ): Promise<GetWarehouseMapResponse> {
+    const result = await this.getWarehouseMap.execute({
+      actorUserId,
+      warehouseId: params.warehouseId,
+    });
     return toWarehouseMapBody(result.snapshot, result.version);
   }
 }

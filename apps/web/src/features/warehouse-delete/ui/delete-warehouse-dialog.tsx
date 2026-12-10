@@ -1,6 +1,6 @@
 'use client';
 
-import type { MockWarehouse } from '@/entities/warehouse';
+import type { Warehouse } from '@/entities/warehouse';
 import {
   Button,
   Dialog,
@@ -18,15 +18,17 @@ import { useTranslations } from 'next-intl';
 import { type ChangeEvent, type FormEvent, useCallback, useState } from 'react';
 
 type DeleteWarehouseDialogProps = {
-  warehouse: MockWarehouse | null;
+  warehouse: Warehouse | null;
   open: boolean;
+  isDeleting: boolean;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (warehouseId: string) => void;
+  onConfirm: (warehouseId: string) => Promise<void>;
 };
 
 export function DeleteWarehouseDialog({
   warehouse,
   open,
+  isDeleting,
   onOpenChange,
   onConfirm,
 }: DeleteWarehouseDialogProps) {
@@ -37,13 +39,17 @@ export function DeleteWarehouseDialog({
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
+      if (isDeleting) {
+        return;
+      }
+
       if (!nextOpen) {
         setConfirmation('');
       }
 
       onOpenChange(nextOpen);
     },
-    [onOpenChange],
+    [isDeleting, onOpenChange],
   );
 
   const handleConfirmationChange = useCallback(
@@ -54,17 +60,24 @@ export function DeleteWarehouseDialog({
   const handleCancel = useCallback(() => handleOpenChange(false), [handleOpenChange]);
 
   const handleSubmit = useCallback(
-    (event: FormEvent<HTMLFormElement>) => {
+    async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
 
-      if (!warehouse || !isConfirmed) {
+      if (!warehouse || !isConfirmed || isDeleting) {
         return;
       }
 
-      onConfirm(warehouse.warehouseId);
-      handleOpenChange(false);
+      try {
+        await onConfirm(warehouse.warehouseId);
+      } catch {
+        // The shared mutation cache shows the error toast.
+        return;
+      }
+
+      setConfirmation('');
+      onOpenChange(false);
     },
-    [handleOpenChange, isConfirmed, onConfirm, warehouse],
+    [isConfirmed, isDeleting, onConfirm, onOpenChange, warehouse],
   );
 
   if (!warehouse) {
@@ -126,11 +139,11 @@ export function DeleteWarehouseDialog({
           </DialogBody>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={handleCancel}>
+            <Button type="button" variant="outline" onClick={handleCancel} disabled={isDeleting}>
               {t('cancel')}
             </Button>
 
-            <Button type="submit" variant="destructive" disabled={!isConfirmed}>
+            <Button type="submit" variant="destructive" disabled={!isConfirmed || isDeleting}>
               {t('submit')}
             </Button>
           </DialogFooter>

@@ -1,5 +1,7 @@
+import { type AuthService } from '../../../../auth/auth.service';
 import { WAREHOUSE_SOCKET_MAX_SUBSCRIPTIONS } from '@robots/shared';
-import { describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Socket } from 'socket.io';
 
 import { EditWarehouseMap } from '../../application/commands/edit-warehouse-map/edit-warehouse-map.use-case';
@@ -23,6 +25,7 @@ function socket(id = 'socket-1'): Socket & { rooms: Set<string> } {
   const rooms = new Set<string>();
   return {
     id,
+    data: { actorUserId: 'owner' },
     connected: true,
     rooms,
     async join(room: string) {
@@ -63,6 +66,7 @@ function setup(options?: { limit?: number }) {
   };
   const publisher = new WarehouseRoomPublisher(logger, book);
   const gateway = new WarehouseGateway(
+    {} as AuthService,
     getWarehouse,
     edit as unknown as EditWarehouseMap,
     publisher,
@@ -81,6 +85,47 @@ function setup(options?: { limit?: number }) {
     },
   };
 }
+
+describe('WarehouseGateway access token expiry', () => {
+  const firstInterval = 2_147_483_647;
+  const ttl = 30 * 24 * 60 * 60 * 1000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function connect() {
+    const client = Object.assign(new EventEmitter(), {
+      data: { expiresAt: Date.now() + ttl },
+      disconnect: vi.fn(),
+    });
+    setup().gateway.handleConnection(client as unknown as Socket);
+    return client;
+  }
+
+  it('keeps a 30-day socket open until the exact expiry', () => {
+    const client = connect();
+    vi.advanceTimersByTime(firstInterval);
+    expect(client.disconnect).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(ttl - firstInterval - 1);
+    expect(client.disconnect).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(client.disconnect).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('clears the rescheduled timer on early disconnect', () => {
+    const client = connect();
+    vi.advanceTimersByTime(firstInterval);
+    expect(vi.getTimerCount()).toBe(1);
+    client.emit('disconnect');
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(ttl - firstInterval);
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+});
 
 describe('WarehouseGateway subscriptions', () => {
   it('does not join when the payload or the warehouse is invalid', async () => {
@@ -221,7 +266,7 @@ describe('WarehouseGateway subscriptions', () => {
 describe('WarehouseGateway map edit', () => {
   it('calls EditWarehouseMap once and does not emit a second event', async () => {
     const harness = setup();
-    const ack = await harness.gateway.edit({
+    const ack = await harness.gateway.edit(socket(), {
       mapId: MAP_ID.toUpperCase(),
       expectedVersion: 4,
       operation: { type: 'addObstacle', position: { x: 1, y: 1 } },
@@ -229,6 +274,7 @@ describe('WarehouseGateway map edit', () => {
 
     expect(harness.executions).toEqual([
       {
+        actorUserId: 'owner',
         mapId: MAP_ID,
         expectedVersion: 4,
         operation: { type: 'addObstacle', position: { x: 1, y: 1 } },
@@ -246,7 +292,11 @@ describe('WarehouseGateway map edit', () => {
 
   it('does not call the use case for an invalid operation', async () => {
     const harness = setup();
-    const ack = await harness.gateway.edit({ mapId: MAP_ID, expectedVersion: 0, operation: {} });
+    const ack = await harness.gateway.edit(socket(), {
+      mapId: MAP_ID,
+      expectedVersion: 0,
+      operation: {},
+    });
 
     expect(ack).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     expect(harness.executions).toEqual([]);
@@ -256,6 +306,7 @@ describe('WarehouseGateway map edit', () => {
     const harness = setup();
     const edit = harness.executions;
     const gateway = new WarehouseGateway(
+      {} as AuthService,
       { execute: async () => undefined } as unknown as GetWarehouse,
       {
         async execute() {
@@ -272,7 +323,7 @@ describe('WarehouseGateway map edit', () => {
       createRecordingLogger().logger,
     );
 
-    const ack = await gateway.edit({
+    const ack = await gateway.edit(socket(), {
       mapId: MAP_ID,
       expectedVersion: 1,
       operation: { type: 'addObstacle', position: { x: 1, y: 1 } },

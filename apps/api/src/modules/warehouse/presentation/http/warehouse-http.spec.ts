@@ -1,3 +1,4 @@
+import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -51,6 +52,7 @@ import type { WarehouseMapSnapshot } from '../../domain/entities/warehouse-map';
 import { InvalidNameError } from '../../domain/errors/value.errors';
 import { WarehouseModule } from '../../warehouse.module';
 
+const jwt = new JwtService({ secret: 'test-secret' });
 const WAREHOUSE_ID = '11111111-1111-4111-8111-11111111111a';
 const MAP_ID = '22222222-2222-7111-8111-22222222222b';
 const ROBOT_ID = '33333333-3333-4111-8111-33333333333c';
@@ -97,12 +99,14 @@ const listExecute = vi.fn(async (): Promise<ListWarehousesResponse> => ({
       name: 'newer',
       createdAt: '2026-03-01T00:00:00.000Z',
       updatedAt: '2026-03-01T00:00:00.000Z',
+      myRole: 'owner',
     },
     {
       warehouseId: MAP_ID,
       name: 'older',
       createdAt: null,
       updatedAt: null,
+      myRole: 'observer',
     },
   ],
   total: 2,
@@ -205,10 +209,16 @@ describe('warehouse HTTP', () => {
     await app.close();
   });
 
-  it('creates a warehouse and passes only name', async () => {
-    const response = await request(app.getHttpServer())
-      .post('/api/warehouses')
-      .send({ name: 'dock' });
+  function asOwner() {
+    return request
+      .agent(app.getHttpServer())
+      .set(
+        'Authorization',
+        'Bearer ' + jwt.sign({ sub: 'owner', email: 'owner@example.org' }, { expiresIn: 60 }),
+      );
+  }
+  it('creates a warehouse for the authenticated user', async () => {
+    const response = await asOwner().post('/api/warehouses').send({ name: 'dock' });
 
     expect(response.status).toBe(201);
     expect(createWarehouseResponseSchema.parse(response.body)).toEqual({
@@ -217,12 +227,12 @@ describe('warehouse HTTP', () => {
       mapId: MAP_ID,
       version: 0,
     });
-    expect(createExecute).toHaveBeenCalledWith({ name: 'dock' });
+    expect(createExecute).toHaveBeenCalledWith({ actorUserId: 'owner', name: 'dock' });
     expect(databaseDenied).not.toHaveBeenCalled();
   });
 
   it('renames a warehouse from the path and the body', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await asOwner()
       .patch(`/api/warehouses/${WAREHOUSE_ID}`)
       .send({ name: 'north' });
 
@@ -231,30 +241,34 @@ describe('warehouse HTTP', () => {
       warehouseId: WAREHOUSE_ID,
       name: 'north',
     });
-    expect(updateExecute).toHaveBeenCalledWith({ warehouseId: WAREHOUSE_ID, name: 'north' });
+    expect(updateExecute).toHaveBeenCalledWith({
+      actorUserId: 'owner',
+      warehouseId: WAREHOUSE_ID,
+      name: 'north',
+    });
   });
 
   it('deletes a warehouse with an empty response body', async () => {
-    const response = await request(app.getHttpServer()).delete(`/api/warehouses/${WAREHOUSE_ID}`);
+    const response = await asOwner().delete(`/api/warehouses/${WAREHOUSE_ID}`);
 
     expect(response.status).toBe(204);
     expect(response.text).toBe('');
-    expect(deleteExecute).toHaveBeenCalledWith({ warehouseId: WAREHOUSE_ID });
+    expect(deleteExecute).toHaveBeenCalledWith({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID });
   });
 
   it('reads the warehouse map as MapBody', async () => {
-    const response = await request(app.getHttpServer()).get(`/api/warehouses/${WAREHOUSE_ID}/map`);
+    const response = await asOwner().get(`/api/warehouses/${WAREHOUSE_ID}/map`);
 
     expect(response.status).toBe(200);
     expect(warehouseMapBodySchema.parse(response.body)).toEqual(mapBody(2));
-    expect(getExecute).toHaveBeenCalledWith({ warehouseId: WAREHOUSE_ID });
+    expect(getExecute).toHaveBeenCalledWith({ actorUserId: 'owner', warehouseId: WAREHOUSE_ID });
     expect(response.body).not.toHaveProperty('id');
     expect(response.body.obstacles[0]).not.toHaveProperty('id');
   });
 
   it('passes the edit operation and does not add createdId', async () => {
     const operation = { type: 'addObstacle', position: { x: 4, y: 5 } };
-    const response = await request(app.getHttpServer())
+    const response = await asOwner()
       .post(`/api/maps/${MAP_ID}/operations`)
       .send({ expectedVersion: 1, operation });
 
@@ -264,12 +278,17 @@ describe('warehouse HTTP', () => {
       map: mapBody(2),
     });
     expect(response.body).not.toHaveProperty('createdId');
-    expect(editExecute).toHaveBeenCalledWith({ mapId: MAP_ID, expectedVersion: 1, operation });
+    expect(editExecute).toHaveBeenCalledWith({
+      actorUserId: 'owner',
+      mapId: MAP_ID,
+      expectedVersion: 1,
+      operation,
+    });
   });
 
   it('includes createdId when the use case returned it', async () => {
     const operation = { type: 'placeRobot', name: 'loader', position: { x: 1, y: 1 } };
-    const response = await request(app.getHttpServer())
+    const response = await asOwner()
       .post(`/api/maps/${MAP_ID}/operations`)
       .send({ expectedVersion: 3, operation });
 
@@ -288,7 +307,7 @@ describe('warehouse HTTP', () => {
       snapshot: mapSnapshot(WAREHOUSE_ID),
     });
 
-    const response = await request(app.getHttpServer())
+    const response = await asOwner()
       .post(`/api/maps/${MAP_ID}/operations`)
       .send({
         expectedVersion: 3,
@@ -305,26 +324,25 @@ describe('warehouse HTTP', () => {
   it.each([
     {
       title: 'invalid UUID path',
-      call: () => request(app.getHttpServer()).get('/api/warehouses/wh-1/map'),
+      call: () => asOwner().get('/api/warehouses/wh-1/map'),
       called: () => getExecute,
     },
     {
       title: 'wrong body type',
-      call: () => request(app.getHttpServer()).post('/api/warehouses').send({ name: 1 }),
+      call: () => asOwner().post('/api/warehouses').send({ name: 1 }),
       called: () => createExecute,
     },
     {
       title: 'unknown operation',
       call: () =>
-        request(app.getHttpServer())
+        asOwner()
           .post(`/api/maps/${MAP_ID}/operations`)
           .send({ expectedVersion: 0, operation: { type: 'replaceMap' } }),
       called: () => editExecute,
     },
     {
       title: 'extra field',
-      call: () =>
-        request(app.getHttpServer()).post('/api/warehouses').send({ name: 'dock', extra: true }),
+      call: () => asOwner().post('/api/warehouses').send({ name: 'dock', extra: true }),
       called: () => createExecute,
     },
   ])('$title → 400 and the use case is not called', async ({ call, called }) => {
@@ -336,7 +354,7 @@ describe('warehouse HTTP', () => {
   });
 
   it('returns warehouse metadata', async () => {
-    const response = await request(app.getHttpServer()).get(`/api/warehouses/${WAREHOUSE_ID}`);
+    const response = await asOwner().get(`/api/warehouses/${WAREHOUSE_ID}`);
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -348,7 +366,7 @@ describe('warehouse HTTP', () => {
   });
 
   it('returns the full list without pagination, including unknown dates', async () => {
-    const response = await request(app.getHttpServer()).get('/api/warehouses');
+    const response = await asOwner().get('/api/warehouses');
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -358,8 +376,15 @@ describe('warehouse HTTP', () => {
           name: 'newer',
           createdAt: '2026-03-01T00:00:00.000Z',
           updatedAt: '2026-03-01T00:00:00.000Z',
+          myRole: 'owner',
         },
-        { warehouseId: MAP_ID, name: 'older', createdAt: null, updatedAt: null },
+        {
+          warehouseId: MAP_ID,
+          name: 'older',
+          createdAt: null,
+          updatedAt: null,
+          myRole: 'observer',
+        },
       ],
       total: 2,
     });
@@ -369,7 +394,7 @@ describe('warehouse HTTP', () => {
   it('returns 200 for an empty list', async () => {
     listExecute.mockResolvedValueOnce({ items: [], total: 0 });
 
-    const response = await request(app.getHttpServer()).get('/api/warehouses');
+    const response = await asOwner().get('/api/warehouses');
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ items: [], total: 0 });
@@ -378,7 +403,7 @@ describe('warehouse HTTP', () => {
   it('returns 404 without details for an unknown warehouse', async () => {
     detailsExecute.mockRejectedValueOnce(new WarehouseNotFoundError({ warehouseId: WAREHOUSE_ID }));
 
-    const response = await request(app.getHttpServer()).get(`/api/warehouses/${WAREHOUSE_ID}`);
+    const response = await asOwner().get(`/api/warehouses/${WAREHOUSE_ID}`);
 
     expect(response.status).toBe(404);
     expect(apiErrorSchema.parse(response.body)).toEqual({
@@ -389,7 +414,7 @@ describe('warehouse HTTP', () => {
   });
 
   it('returns 400 for an invalid warehouse UUID', async () => {
-    const response = await request(app.getHttpServer()).get('/api/warehouses/not-a-uuid');
+    const response = await asOwner().get('/api/warehouses/not-a-uuid');
 
     expect(response.status).toBe(400);
     expect(apiErrorSchema.parse(response.body).code).toBe('VALIDATION_ERROR');
@@ -400,7 +425,7 @@ describe('warehouse HTTP', () => {
   it('WarehouseNotFoundError → 404', async () => {
     updateExecute.mockRejectedValueOnce(new WarehouseNotFoundError({ warehouseId: WAREHOUSE_ID }));
 
-    const response = await request(app.getHttpServer())
+    const response = await asOwner()
       .patch(`/api/warehouses/${WAREHOUSE_ID}`)
       .send({ name: 'north' });
 
@@ -415,7 +440,7 @@ describe('warehouse HTTP', () => {
   it('WarehouseMapNotFoundError → 404', async () => {
     getExecute.mockRejectedValueOnce(new WarehouseMapNotFoundError({ warehouseId: WAREHOUSE_ID }));
 
-    const response = await request(app.getHttpServer()).get(`/api/warehouses/${WAREHOUSE_ID}/map`);
+    const response = await asOwner().get(`/api/warehouses/${WAREHOUSE_ID}/map`);
 
     expect(response.status).toBe(404);
     expect(apiErrorSchema.parse(response.body)).toEqual({
@@ -429,7 +454,7 @@ describe('warehouse HTTP', () => {
       new MapVersionConflictError({ mapId: MAP_ID, expectedVersion: 1, actualVersion: 4 }),
     );
 
-    const response = await request(app.getHttpServer())
+    const response = await asOwner()
       .post(`/api/maps/${MAP_ID}/operations`)
       .send({
         expectedVersion: 1,
@@ -450,9 +475,7 @@ describe('warehouse HTTP', () => {
   it('DomainError → 422 without internal details', async () => {
     createExecute.mockRejectedValueOnce(new InvalidNameError('   '));
 
-    const response = await request(app.getHttpServer())
-      .post('/api/warehouses')
-      .send({ name: 'dock' });
+    const response = await asOwner().post('/api/warehouses').send({ name: 'dock' });
 
     expect(response.status).toBe(422);
     expect(apiErrorSchema.parse(response.body)).toEqual({
@@ -467,11 +490,11 @@ describe('warehouse HTTP', () => {
       new CorruptedMapStateError(
         MAP_ID,
         'INVALID_STORED_FORMAT',
-        new Error('select * from secret'),
+        new Error('secret storage diagnostic'),
       ),
     );
 
-    const response = await request(app.getHttpServer()).get(`/api/warehouses/${WAREHOUSE_ID}/map`);
+    const response = await asOwner().get(`/api/warehouses/${WAREHOUSE_ID}/map`);
 
     expect(response.status).toBe(500);
     expect(apiErrorSchema.parse(response.body)).toEqual({
@@ -490,7 +513,7 @@ describe('warehouse HTTP', () => {
       new Error('postgres://user:secret@db', { cause: new Error('SQLSTATE 42P01') }),
     );
 
-    const response = await request(app.getHttpServer()).delete(`/api/warehouses/${WAREHOUSE_ID}`);
+    const response = await asOwner().delete(`/api/warehouses/${WAREHOUSE_ID}`);
 
     expect(response.status).toBe(500);
     expect(apiErrorSchema.parse(response.body)).toEqual({

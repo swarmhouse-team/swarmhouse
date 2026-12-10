@@ -1,3 +1,5 @@
+import { PrismaWarehouseMemberRepository } from '../../../src/modules/warehouse/infrastructure/prisma/repositories/prisma-warehouse-member.repository';
+import { WarehouseAccess } from '../../../src/modules/warehouse/application/warehouse-access';
 import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
 import { createRecordingLogger } from '../../../src/common/testing/create-recording-logger';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -180,10 +182,17 @@ describe('Prisma warehouse repositories', () => {
     });
 
     await expect(maps.findById(MAP_ID)).resolves.toMatchObject({ version: 0 });
-    await expect(new GetWarehouseMap(maps).execute({ mapId: MAP_ID })).rejects.toBeInstanceOf(
+    await getTestPrisma().warehouseMember.create({
+      data: { warehouseId: WAREHOUSE_ID, userId: 'owner', role: 'OWNER' },
+    });
+    const query = new GetWarehouseMap(
+      new WarehouseAccess(new PrismaWarehouseMemberRepository(transaction)),
+      maps,
+    );
+    await expect(query.execute({ actorUserId: 'owner', mapId: MAP_ID })).rejects.toBeInstanceOf(
       CorruptedMapStateError,
     );
-    await expect(new GetWarehouseMap(maps).execute({ mapId: MAP_ID })).rejects.toMatchObject({
+    await expect(query.execute({ actorUserId: 'owner', mapId: MAP_ID })).rejects.toMatchObject({
       details: { mapId: MAP_ID, reason: 'DOMAIN_INVARIANT' },
     });
   });

@@ -1,10 +1,10 @@
 import { Text, cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 
-import type { SimulationStatus as SimulationStatusValue } from '../model/mocks';
+import type { SimulationStatus as SimulationStatusValue } from '../model/warehouse';
 
 type SimulationStatusProps = {
-  status: SimulationStatusValue;
+  status?: SimulationStatusValue;
   className?: string;
 };
 
@@ -39,7 +39,7 @@ const statusConfig = {
 
 export function SimulationStatus({ status, className }: SimulationStatusProps) {
   const t = useTranslations('warehouses.statuses');
-  const config = statusConfig[status];
+  const config = status && statusConfig[status];
 
   return (
     <Text
@@ -48,9 +48,9 @@ export function SimulationStatus({ status, className }: SimulationStatusProps) {
       size="sm"
       className={cn('inline-flex items-center gap-2', className)}
     >
-      <StatusDot className={config.dotClassName} />
+      {config && <StatusDot className={config.dotClassName} />}
 
-      {t(config.translationKey)}
+      {t(config ? config.translationKey : 'notAvailable')}
     </Text>
   );
 }

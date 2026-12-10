@@ -36,7 +36,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "jsdom": "catalog:",
-    "sass": "^1.108.2",
+    "msw": "catalog:",
     "steiger": "^0.10.0",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",

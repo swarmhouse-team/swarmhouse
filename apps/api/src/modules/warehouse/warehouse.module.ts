@@ -1,3 +1,6 @@
+import { AuthModule } from '../../auth/auth.module';
+import { PrismaWarehouseMemberRepository } from './infrastructure/prisma/repositories/prisma-warehouse-member.repository';
+import { WarehouseAccess } from './application/warehouse-access';
 import { Module } from '@nestjs/common';
 
 import { CacheModule } from '../../cache/cache.module';
@@ -25,9 +28,19 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
 
 /** Warehouse HTTP, the `/warehouse` socket, and the use cases behind them. */
 @Module({
-  imports: [TransactionModule, CacheModule, WarehouseRealtimeModule],
+  imports: [AuthModule, TransactionModule, CacheModule, WarehouseRealtimeModule],
   controllers: [WarehousesController, WarehouseMapsController],
   providers: [
+    {
+      provide: PrismaWarehouseMemberRepository,
+      inject: [PrismaTransaction],
+      useFactory: (tx: PrismaTransaction) => new PrismaWarehouseMemberRepository(tx),
+    },
+    {
+      provide: WarehouseAccess,
+      inject: [PrismaWarehouseMemberRepository],
+      useFactory: (members: PrismaWarehouseMemberRepository) => new WarehouseAccess(members),
+    },
     {
       provide: UuidV7IdGenerator,
       inject: [],
@@ -52,50 +65,49 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
     {
       provide: CreateWarehouse,
       inject: [
+        PrismaWarehouseMemberRepository,
         Transaction,
         PrismaWarehouseRepository,
         PrismaWarehouseMapRepository,
         UuidV7IdGenerator,
         SystemClock,
-        CachePort,
         NestjsLogger,
       ],
       useFactory: (
+        members: PrismaWarehouseMemberRepository,
         transaction: Transaction,
         warehouses: PrismaWarehouseRepository,
         maps: PrismaWarehouseMapRepository,
         ids: UuidV7IdGenerator,
         clock: SystemClock,
-        cache: CachePort,
         logger: NestjsLogger,
-      ) => new CreateWarehouse(transaction, warehouses, maps, ids, clock, cache, logger),
+      ) => new CreateWarehouse(members, transaction, warehouses, maps, ids, clock, logger),
     },
     {
       provide: GetWarehouse,
-      inject: [Transaction, PrismaWarehouseRepository, CachePort],
+      inject: [WarehouseAccess, Transaction, PrismaWarehouseRepository, CachePort],
       useFactory: (
+        access: WarehouseAccess,
         transaction: Transaction,
         warehouses: PrismaWarehouseRepository,
         cache: CachePort,
-      ) => new GetWarehouse(transaction, warehouses, cache),
+      ) => new GetWarehouse(access, transaction, warehouses, cache),
     },
     {
       provide: ListWarehouses,
-      inject: [Transaction, PrismaWarehouseRepository, CachePort],
-      useFactory: (
-        transaction: Transaction,
-        warehouses: PrismaWarehouseRepository,
-        cache: CachePort,
-      ) => new ListWarehouses(transaction, warehouses, cache),
+      inject: [PrismaWarehouseRepository],
+      useFactory: (warehouses: PrismaWarehouseRepository) => new ListWarehouses(warehouses),
     },
     {
       provide: GetWarehouseMap,
-      inject: [PrismaWarehouseMapRepository],
-      useFactory: (maps: PrismaWarehouseMapRepository) => new GetWarehouseMap(maps),
+      inject: [WarehouseAccess, PrismaWarehouseMapRepository],
+      useFactory: (access: WarehouseAccess, maps: PrismaWarehouseMapRepository) =>
+        new GetWarehouseMap(access, maps),
     },
     {
       provide: EditWarehouseMap,
       inject: [
+        WarehouseAccess,
         Transaction,
         PrismaWarehouseMapRepository,
         UuidV7IdGenerator,
@@ -103,16 +115,18 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         SocketIoWarehouseNotifier,
       ],
       useFactory: (
+        access: WarehouseAccess,
         transaction: Transaction,
         maps: PrismaWarehouseMapRepository,
         ids: UuidV7IdGenerator,
         logger: NestjsLogger,
         notifier: SocketIoWarehouseNotifier,
-      ) => new EditWarehouseMap(transaction, maps, ids, logger, notifier),
+      ) => new EditWarehouseMap(access, transaction, maps, ids, logger, notifier),
     },
     {
       provide: UpdateWarehouse,
       inject: [
+        WarehouseAccess,
         Transaction,
         PrismaWarehouseRepository,
         SystemClock,
@@ -121,17 +135,19 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         SocketIoWarehouseNotifier,
       ],
       useFactory: (
+        access: WarehouseAccess,
         transaction: Transaction,
         warehouses: PrismaWarehouseRepository,
         clock: SystemClock,
         cache: CachePort,
         logger: NestjsLogger,
         notifier: SocketIoWarehouseNotifier,
-      ) => new UpdateWarehouse(transaction, warehouses, clock, cache, logger, notifier),
+      ) => new UpdateWarehouse(access, transaction, warehouses, clock, cache, logger, notifier),
     },
     {
       provide: DeleteWarehouse,
       inject: [
+        WarehouseAccess,
         Transaction,
         PrismaWarehouseRepository,
         PrismaWarehouseMapRepository,
@@ -140,13 +156,14 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         SocketIoWarehouseNotifier,
       ],
       useFactory: (
+        access: WarehouseAccess,
         transaction: Transaction,
         warehouses: PrismaWarehouseRepository,
         maps: PrismaWarehouseMapRepository,
         cache: CachePort,
         logger: NestjsLogger,
         notifier: SocketIoWarehouseNotifier,
-      ) => new DeleteWarehouse(transaction, warehouses, maps, cache, logger, notifier),
+      ) => new DeleteWarehouse(access, transaction, warehouses, maps, cache, logger, notifier),
     },
     SocketIoWarehouseNotifier,
     WarehouseGateway,

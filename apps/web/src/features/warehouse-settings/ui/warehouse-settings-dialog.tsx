@@ -1,6 +1,6 @@
 'use client';
 
-import { SimulationStatus, type MockWarehouse, type WarehouseMember } from '@/entities/warehouse';
+import { SimulationStatus, type Warehouse, type WarehouseMember } from '@/entities/warehouse';
 import { useZodResolver } from '@/shared/i18n';
 import { WarehouseUsersTab } from './warehouse-users-tab';
 import {
@@ -41,11 +41,11 @@ type SettingsTab = 'general' | 'users';
 const SETTINGS_TABS_ORIENTATION = 'vertical' as const;
 
 type WarehouseSettingsDialogProps = {
-  warehouse: MockWarehouse | null;
+  warehouse: Warehouse | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (warehouseId: string, name: string) => void;
-  onMembersChange: (warehouseId: string, members: readonly WarehouseMember[]) => void;
+  onSave: (warehouseId: string, name: string) => Promise<void>;
+  onMembersChange?: (warehouseId: string, members: readonly WarehouseMember[]) => void;
 };
 
 export function WarehouseSettingsDialog({
@@ -68,7 +68,7 @@ export function WarehouseSettingsDialog({
   });
 
   const {
-    formState: { isDirty, isValid, isSubmitting },
+    formState: { isValid, isSubmitting },
     handleSubmit,
     reset,
   } = form;
@@ -79,14 +79,21 @@ export function WarehouseSettingsDialog({
   });
 
   const nameLength = nameValue.length;
+  const hasNameChanged = nameValue.trim() !== warehouse?.name;
 
   const handleSave = useCallback(
-    (values: RenameWarehouseRequest) => {
-      if (!warehouse) {
+    async (values: RenameWarehouseRequest) => {
+      if (!warehouse || values.name === warehouse.name) {
         return;
       }
 
-      onSave(warehouse.warehouseId, values.name);
+      try {
+        await onSave(warehouse.warehouseId, values.name);
+      } catch {
+        // The shared mutation cache shows the error toast.
+        return;
+      }
+
       onOpenChange(false);
     },
     [onOpenChange, onSave, warehouse],
@@ -105,11 +112,19 @@ export function WarehouseSettingsDialog({
   }, [onOpenChange, reset, warehouse]);
 
   const handleTabChange = useCallback((tab: string) => setActiveTab(tab as SettingsTab), []);
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (!isSubmitting) {
+        onOpenChange(nextOpen);
+      }
+    },
+    [isSubmitting, onOpenChange],
+  );
 
   const handleMembersChange = useCallback(
     (members: readonly WarehouseMember[]) => {
       if (warehouse) {
-        onMembersChange(warehouse.warehouseId, members);
+        onMembersChange?.(warehouse.warehouseId, members);
       }
     },
     [onMembersChange, warehouse],
@@ -131,7 +146,7 @@ export function WarehouseSettingsDialog({
   const submit = handleSubmit(handleSave);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="h-[min(32.5rem,calc(100dvh-2rem))] max-w-3xl">
         <Tabs
           value={activeTab}
@@ -170,6 +185,7 @@ export function WarehouseSettingsDialog({
 
               <TabsTrigger
                 value="users"
+                disabled={isSubmitting}
                 className="w-full justify-start text-left text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:text-foreground"
               >
                 {t('tabs.users')}
@@ -243,10 +259,12 @@ export function WarehouseSettingsDialog({
                           <dt className="text-sm text-muted-foreground">{t('general.mapSize')}</dt>
 
                           <dd className="mt-1 text-sm font-medium">
-                            {t('general.mapSizeValue', {
-                              width: warehouse.mapSize.width,
-                              height: warehouse.mapSize.height,
-                            })}
+                            {warehouse.mapSize
+                              ? t('general.mapSizeValue', {
+                                  width: warehouse.mapSize.width,
+                                  height: warehouse.mapSize.height,
+                                })
+                              : t('notAvailable')}
                           </dd>
                         </div>
 
@@ -264,11 +282,16 @@ export function WarehouseSettingsDialog({
                   </DialogBody>
 
                   <DialogFooter>
-                    <Button type="button" variant="outline" onClick={handleCancel}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleCancel}
+                      disabled={isSubmitting}
+                    >
                       {t('general.cancel')}
                     </Button>
 
-                    <Button type="submit" disabled={!isDirty || !isValid || isSubmitting}>
+                    <Button type="submit" disabled={!hasNameChanged || !isValid || isSubmitting}>
                       {t('general.save')}
                     </Button>
                   </DialogFooter>
@@ -277,11 +300,24 @@ export function WarehouseSettingsDialog({
             </TabsContent>
 
             <TabsContent value="users" className="flex min-h-0 flex-1 flex-col">
-              <WarehouseUsersTab
-                members={warehouse.members}
-                onMembersChange={handleMembersChange}
-                onDone={handleDone}
-              />
+              {warehouse.members && onMembersChange ? (
+                <WarehouseUsersTab
+                  members={warehouse.members}
+                  onMembersChange={handleMembersChange}
+                  onDone={handleDone}
+                />
+              ) : (
+                <>
+                  <DialogBody className="flex-1">
+                    <Text variant="muted">{t('users.unavailable')}</Text>
+                  </DialogBody>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={handleDone}>
+                      {t('users.done')}
+                    </Button>
+                  </DialogFooter>
+                </>
+              )}
             </TabsContent>
           </div>
         </Tabs>

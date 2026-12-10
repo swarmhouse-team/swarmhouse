@@ -1,9 +1,11 @@
 import type { PrismaTransaction } from '../../../../../common/infrastructure/prisma-transaction';
 import { Warehouse } from '../../../domain/entities/warehouse';
+import { WarehouseRole } from '../../../domain/enums/warehouse-role';
 import type {
   DeleteWarehouseResult,
   SaveWarehouseResult,
   StoredWarehouse,
+  StoredWarehouseForUser,
   WarehouseRepository,
 } from '../../../application/ports/repositories/warehouse.repository';
 
@@ -50,12 +52,16 @@ export class PrismaWarehouseRepository implements WarehouseRepository {
     return result.count === 1 ? { status: 'saved' } : { status: 'not_found' };
   }
 
-  async list(): Promise<StoredWarehouse[]> {
-    const rows = await this.transaction.db.warehouseRecord.findMany({
-      select: warehouseSelect,
-      orderBy: [...warehouseListOrder],
+  async listForUser(userId: string): Promise<StoredWarehouseForUser[]> {
+    const memberships = await this.transaction.db.warehouseMember.findMany({
+      where: { userId },
+      select: { role: true, warehouse: { select: warehouseSelect } },
+      orderBy: warehouseListOrder.map((order) => ({ warehouse: order })),
     });
-    return rows.map((row) => this.toStored(row));
+    return memberships.map(({ role, warehouse }) => ({
+      ...this.toStored(warehouse),
+      role: WarehouseRole[role],
+    }));
   }
 
   async delete(warehouseId: string): Promise<DeleteWarehouseResult> {

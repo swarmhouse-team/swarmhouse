@@ -1,3 +1,8 @@
+import { io, type Socket } from 'socket.io-client';
+import { SOCKET_ENGINE_PATH, WAREHOUSE_REALTIME_EVENTS as events } from '@robots/shared';
+import { AppSocketIoAdapter } from '../../../src/common/socket/app-socket-io.adapter';
+import { ConfigModule } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Prisma } from '../../../src/generated/prisma/client';
@@ -5,6 +10,7 @@ import {
   apiErrorSchema,
   createWarehouseResponseSchema,
   editWarehouseMapResponseSchema,
+  listWarehousesResponseSchema,
   mapVersionConflictErrorSchema,
   renameWarehouseResponseSchema,
   warehouseMapBodySchema,
@@ -24,12 +30,38 @@ import { cleanWarehouseTables } from './clean-warehouse-tables';
 
 const ABSENT_ID = '99999999-9999-4999-8999-999999999999';
 
+function warehouseSocket(url: string, token?: string): Socket {
+  return io(url, {
+    auth: { token },
+    autoConnect: false,
+    path: SOCKET_ENGINE_PATH,
+    transports: ['websocket'],
+    reconnection: false,
+    extraHeaders: { Origin: 'http://fixture.local' },
+  });
+}
+
+function connectSocket(socket: Socket): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', reject);
+    socket.connect();
+  });
+}
+
 describe('warehouse HTTP on the test database', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [WarehouseModule],
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ JWT_ACCESS_SECRET: 'fixture-secret', JWT_ACCESS_TTL: '5m' })],
+        }),
+        WarehouseModule,
+      ],
       providers: [...httpProviders],
     })
       .overrideProvider(CachePort)
@@ -41,7 +73,8 @@ describe('warehouse HTTP on the test database', () => {
     app = moduleRef.createNestApplication({ logger: false });
     currentApp = app;
     app.setGlobalPrefix('api');
-    await app.init();
+    app.useWebSocketAdapter(new AppSocketIoAdapter(app, ['http://fixture.local']));
+    await app.listen(0, '127.0.0.1');
   });
 
   beforeEach(async () => {
@@ -54,7 +87,7 @@ describe('warehouse HTTP on the test database', () => {
   });
 
   it('creates a warehouse and an empty map at version 0', async () => {
-    const response = await request(app.getHttpServer())
+    const response = await authenticated(app.getHttpServer())
       .post('/api/warehouses')
       .send({ name: 'dock' });
 
@@ -76,10 +109,155 @@ describe('warehouse HTTP on the test database', () => {
     });
   });
 
+  it('authenticates socket handshakes and enforces roles on subscribe and edit', async () => {
+    const jwt = new JwtService({ secret: 'fixture-secret' });
+    const created = await createWarehouse();
+    await getTestPrisma().warehouseMember.create({
+      data: { warehouseId: created.warehouseId, userId: 'observer', role: 'OBSERVER' },
+    });
+    const url = (await app.getUrl()) + '/warehouse';
+    const sockets: Socket[] = [];
+    function connect(token?: string): Promise<Socket> {
+      const socket = warehouseSocket(url, token);
+      sockets.push(socket);
+      return connectSocket(socket);
+    }
+    try {
+      for (const token of [undefined, 'invalid', jwt.sign({ sub: 'owner' }, { expiresIn: -5 })])
+        await expect(connect(token)).rejects.toThrow('Unauthorized');
+      const asUser = (sub: string) =>
+        connect(jwt.sign({ sub, email: sub + '@fixture.invalid' }, { expiresIn: 60 }));
+      const [owner, observer, visitor] = await Promise.all([
+        asUser('owner'),
+        asUser('observer'),
+        asUser('visitor'),
+      ]);
+      const subscribe = { warehouseId: created.warehouseId };
+      const edit = {
+        mapId: created.mapId,
+        expectedVersion: 0,
+        operation: { type: 'addObstacle', position: { x: 1, y: 1 } },
+      };
+      for (const client of [owner, observer])
+        expect(await client.timeout(2000).emitWithAck(events.subscribe, subscribe)).toEqual({
+          ok: true,
+        });
+      expect(await visitor.timeout(2000).emitWithAck(events.subscribe, subscribe)).toMatchObject({
+        ok: false,
+        error: { code: 'WAREHOUSE_NOT_FOUND' },
+      });
+      expect(await visitor.timeout(2000).emitWithAck(events.mapEdit, edit)).toMatchObject({
+        ok: false,
+        error: { code: 'MAP_NOT_FOUND' },
+      });
+      const changed = new Promise((resolve) => observer.once(events.mapChanged, resolve));
+      expect(await owner.timeout(2000).emitWithAck(events.mapEdit, edit)).toMatchObject({
+        ok: true,
+      });
+      await expect(changed).resolves.toMatchObject({ mapId: created.mapId, version: 1 });
+      for (const [client, code] of [
+        [observer, 'FORBIDDEN'],
+        [owner, 'MAP_VERSION_CONFLICT'],
+      ] as const) {
+        expect(await client.timeout(2000).emitWithAck(events.mapEdit, edit)).toMatchObject({
+          ok: false,
+          error: { code },
+        });
+      }
+    } finally {
+      for (const socket of sockets) socket.close();
+    }
+  });
+
+  it('disconnects a subscribed socket when its access JWT expires', async () => {
+    const { warehouseId } = await createWarehouse();
+    const url = (await app.getUrl()) + '/warehouse';
+    const exp = Math.ceil(Date.now() / 1000) + 3;
+    const jwt = new JwtService({ secret: 'fixture-secret' });
+    const socket = warehouseSocket(
+      url,
+      jwt.sign({ sub: 'owner', email: 'owner@fixture.invalid', exp }),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const disconnected = new Promise<{ reason: string; at: number }>((resolve, reject) => {
+        socket.once('disconnect', (reason) => resolve({ reason, at: Date.now() }));
+        timer = setTimeout(() => reject(new Error('Timed out waiting for disconnect')), 7000);
+      });
+      const subscribe = async () => {
+        await connectSocket(socket);
+        expect(await socket.timeout(2000).emitWithAck(events.subscribe, { warehouseId })).toEqual({
+          ok: true,
+        });
+      };
+      const [, event] = await Promise.all([subscribe(), disconnected]);
+      expect(event.reason).toBe('io server disconnect');
+      expect(event.at).toBeGreaterThanOrEqual(exp * 1000);
+    } finally {
+      clearTimeout(timer);
+      socket.close();
+    }
+  });
+
+  it('isolates lists, warm details and map writes by membership', async () => {
+    const created = await createWarehouse();
+    const server = app.getHttpServer();
+    const visitor = authenticated(server, 'visitor'),
+      observer = authenticated(server, 'observer'),
+      owner = authenticated(server);
+    const other = createWarehouseResponseSchema.parse(
+      (await visitor.post('/api/warehouses').send({ name: 'Other' }).expect(201)).body,
+    );
+    await getTestPrisma().warehouseMember.create({
+      data: { warehouseId: created.warehouseId, userId: 'observer', role: 'OBSERVER' },
+    });
+    for (const [client, id, role] of [
+      [owner, created.warehouseId, 'owner'],
+      [visitor, other.warehouseId, 'owner'],
+      [observer, created.warehouseId, 'observer'],
+      [visitor, other.warehouseId, 'owner'],
+    ] as const) {
+      const res = await client.get('/api/warehouses').expect(200);
+      const { items } = listWarehousesResponseSchema.parse(res.body);
+      expect(items.map(({ warehouseId, myRole }) => [warehouseId, myRole])).toEqual([[id, role]]);
+    }
+    const path = '/api/warehouses/' + created.warehouseId;
+    const edits = '/api/maps/' + created.mapId + '/operations';
+    const body = {
+      expectedVersion: 0,
+      operation: { type: 'addObstacle', position: { x: 1, y: 1 } },
+    };
+    await observer.get(path).expect(200);
+    await observer.get(path + '/map').expect(200);
+    for (const route of [path, path + '/map']) {
+      const absent = await visitor.get(route.replace(created.warehouseId, ABSENT_ID)).expect(404);
+      expect((await visitor.get(route).expect(404)).body).toEqual(absent.body);
+    }
+    await visitor.patch(path).send({ name: 'changed' }).expect(404);
+    await visitor.delete(path).expect(404);
+    await visitor.post(edits).send(body).expect(404);
+    await observer.patch(path).send({ name: 'changed' }).expect(403);
+    await observer.delete(path).expect(403);
+    await owner.post(edits).send(body).expect(200);
+    await observer.post(edits).send(body).expect(403);
+    await owner.post(edits).send(body).expect(409);
+    const guest = request(server);
+    for (const call of [
+      guest.get('/api/warehouses'),
+      guest.post('/api/warehouses'),
+      guest.get(path),
+      guest.get(path + '/map'),
+      guest.delete(path),
+      guest.patch(path),
+      guest.post(edits),
+    ])
+      await call.expect(401);
+  });
+
   it('reads the warehouse map', async () => {
     const created = await createWarehouse();
 
-    const response = await request(app.getHttpServer()).get(
+    const response = await authenticated(app.getHttpServer()).get(
       `/api/warehouses/${created.warehouseId}/map`,
     );
 
@@ -100,7 +278,7 @@ describe('warehouse HTTP on the test database', () => {
     const created = await createWarehouse();
     const before = await storedMap(created.mapId);
 
-    const response = await request(app.getHttpServer())
+    const response = await authenticated(app.getHttpServer())
       .patch(`/api/warehouses/${created.warehouseId}`)
       .send({ name: 'north' });
 
@@ -119,7 +297,7 @@ describe('warehouse HTTP on the test database', () => {
   it('places a robot, raises the version, and matches a later read', async () => {
     const created = await createWarehouse();
 
-    const response = await request(app.getHttpServer())
+    const response = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: 0,
@@ -144,7 +322,7 @@ describe('warehouse HTTP on the test database', () => {
       robots: [{ id: edited.createdId, name: 'loader', x: 3, y: 4 }],
     });
 
-    const read = await request(app.getHttpServer()).get(
+    const read = await authenticated(app.getHttpServer()).get(
       `/api/warehouses/${created.warehouseId}/map`,
     );
     expect(warehouseMapBodySchema.parse(read.body)).toEqual(edited.map);
@@ -153,7 +331,7 @@ describe('warehouse HTTP on the test database', () => {
   it('deletes the warehouse and the map', async () => {
     const created = await createWarehouse();
 
-    const response = await request(app.getHttpServer()).delete(
+    const response = await authenticated(app.getHttpServer()).delete(
       `/api/warehouses/${created.warehouseId}`,
     );
 
@@ -169,7 +347,7 @@ describe('warehouse HTTP on the test database', () => {
 
   it('a version conflict leaves the map unchanged and a read returns the current one', async () => {
     const created = await createWarehouse();
-    const placed = await request(app.getHttpServer())
+    const placed = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: 0,
@@ -179,7 +357,7 @@ describe('warehouse HTTP on the test database', () => {
     const current = editWarehouseMapResponseSchema.parse(placed.body);
     const before = await storedMap(created.mapId);
 
-    const conflict = await request(app.getHttpServer())
+    const conflict = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: 0,
@@ -197,7 +375,7 @@ describe('warehouse HTTP on the test database', () => {
     expect(serialized).not.toContain('actualVersion');
     expect(await storedMap(created.mapId)).toEqual(before);
 
-    const read = await request(app.getHttpServer()).get(
+    const read = await authenticated(app.getHttpServer()).get(
       `/api/warehouses/${created.warehouseId}/map`,
     );
     expect(warehouseMapBodySchema.parse(read.body)).toEqual(current.map);
@@ -205,7 +383,7 @@ describe('warehouse HTTP on the test database', () => {
 
   it('a move onto the same cell does not change the version or the content', async () => {
     const created = await createWarehouse();
-    const placed = await request(app.getHttpServer())
+    const placed = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: 0,
@@ -214,7 +392,7 @@ describe('warehouse HTTP on the test database', () => {
     const placedBody = editWarehouseMapResponseSchema.parse(placed.body);
     const before = await storedMap(created.mapId);
 
-    const response = await request(app.getHttpServer())
+    const response = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: placedBody.map.version,
@@ -234,14 +412,16 @@ describe('warehouse HTTP on the test database', () => {
   });
 
   it('invalid input returns 400 and does not write to the database', async () => {
-    const unknownOperation = await request(app.getHttpServer())
+    const unknownOperation = await authenticated(app.getHttpServer())
       .post(`/api/maps/${ABSENT_ID}/operations`)
       .send({ expectedVersion: 0, operation: { type: 'replaceMap' } });
-    const extraField = await request(app.getHttpServer())
+    const extraField = await authenticated(app.getHttpServer())
       .post('/api/warehouses')
       .send({ name: 'dock', extra: true });
-    const badType = await request(app.getHttpServer()).post('/api/warehouses').send({ name: 1 });
-    const badPath = await request(app.getHttpServer()).get('/api/warehouses/wh-1/map');
+    const badType = await authenticated(app.getHttpServer())
+      .post('/api/warehouses')
+      .send({ name: 1 });
+    const badPath = await authenticated(app.getHttpServer()).get('/api/warehouses/wh-1/map');
 
     for (const response of [unknownOperation, extraField, badType, badPath]) {
       expect(response.status).toBe(400);
@@ -252,8 +432,8 @@ describe('warehouse HTTP on the test database', () => {
   });
 
   it('a valid but missing warehouse and map return 404', async () => {
-    const map = await request(app.getHttpServer()).get(`/api/warehouses/${ABSENT_ID}/map`);
-    const warehouse = await request(app.getHttpServer())
+    const map = await authenticated(app.getHttpServer()).get(`/api/warehouses/${ABSENT_ID}/map`);
+    const warehouse = await authenticated(app.getHttpServer())
       .patch(`/api/warehouses/${ABSENT_ID}`)
       .send({ name: 'north' });
 
@@ -271,7 +451,7 @@ describe('warehouse HTTP on the test database', () => {
 
   it('an occupied cell returns 422 and does not change the map', async () => {
     const created = await createWarehouse();
-    const placed = await request(app.getHttpServer())
+    const placed = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: 0,
@@ -280,7 +460,7 @@ describe('warehouse HTTP on the test database', () => {
     expect(placed.status).toBe(200);
     const before = await storedMap(created.mapId);
 
-    const response = await request(app.getHttpServer())
+    const response = await authenticated(app.getHttpServer())
       .post(`/api/maps/${created.mapId}/operations`)
       .send({
         expectedVersion: 1,
@@ -302,7 +482,7 @@ describe('warehouse HTTP on the test database', () => {
       data: { content: { width: 20 } },
     });
 
-    const response = await request(app.getHttpServer()).get(
+    const response = await authenticated(app.getHttpServer()).get(
       `/api/warehouses/${created.warehouseId}/map`,
     );
 
@@ -320,7 +500,7 @@ describe('warehouse HTTP on the test database', () => {
 });
 
 async function createWarehouse(): Promise<CreateWarehouseResponse> {
-  const response = await request(appServer()).post('/api/warehouses').send({ name: 'dock' });
+  const response = await authenticated(appServer()).post('/api/warehouses').send({ name: 'dock' });
   expect(response.status).toBe(201);
   return createWarehouseResponseSchema.parse(response.body);
 }
@@ -336,4 +516,14 @@ async function storedMap(mapId: string): Promise<{ version: number; content: Pri
     where: { id: mapId },
     select: { version: true, content: true },
   });
+}
+
+function authenticated(server: Parameters<typeof request>[0], sub = 'owner') {
+  const jwt = new JwtService({ secret: 'fixture-secret' });
+  return request
+    .agent(server)
+    .set(
+      'Authorization',
+      'Bearer ' + jwt.sign({ sub, email: sub + '@fixture.invalid' }, { expiresIn: 300 }),
+    );
 }
