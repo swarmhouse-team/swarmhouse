@@ -16,7 +16,7 @@ describe('Flex', () => {
       'flex-col',
       'gap-8',
       'justify-start',
-      'content-center',
+      'items-center',
       'flex-nowrap',
     );
   });
@@ -45,12 +45,23 @@ describe('Flex', () => {
   it('HStack lays children out in a row', () => {
     render(<HStack data-testid="stack">Контент</HStack>);
 
-    expect(screen.getByTestId('stack')).toHaveClass('flex-row', 'content-center');
+    expect(screen.getByTestId('stack')).toHaveClass('flex-row', 'items-center');
   });
 
-  it('VStack lays children out in a column aligned to the start by default', () => {
+  it('VStack lays children out in a column stretched across the width by default', () => {
     render(<VStack data-testid="stack">Контент</VStack>);
 
-    expect(screen.getByTestId('stack')).toHaveClass('flex-col', 'content-start');
+    expect(screen.getByTestId('stack')).toHaveClass('flex-col', 'items-stretch');
+  });
+
+  it('VStack accepts an explicit align override', () => {
+    render(
+      <VStack data-testid="stack" align="start">
+        Контент
+      </VStack>,
+    );
+
+    expect(screen.getByTestId('stack')).toHaveClass('items-start');
+    expect(screen.getByTestId('stack')).not.toHaveClass('items-stretch');
   });
 });

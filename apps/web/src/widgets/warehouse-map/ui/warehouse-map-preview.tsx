@@ -149,7 +149,7 @@ export const WarehouseMapPreview = memo(function WarehouseMapPreview(
   const ready = inView && slotSize.width > 0 && slotSize.height > 0;
 
   return (
-    <div ref={viewRef} className={cn('relative overflow-hidden bg-[#F4F4F5]', className)}>
+    <div ref={viewRef} className={cn('relative overflow-hidden bg-muted', className)}>
       <div ref={slotRef} className="absolute inset-0">
         {ready && <PreviewStage map={map} width={slotSize.width} height={slotSize.height} />}
       </div>

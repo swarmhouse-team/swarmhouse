@@ -1,7 +1,7 @@
 'use client';
 import { Link } from '@/shared/i18n';
 import { Button, cn, HStack, Icon, Tabs, TabsList, TabsTrigger, Text, VStack } from '@robots/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { EditorTabType, isEditorTabType } from '../model/types';
 import {
@@ -11,13 +11,13 @@ import {
   WarehouseMapToolbar,
   WarehouseMapZoom,
 } from '@/widgets/warehouse-map';
-import { validWarehouseMap } from '@robots/shared';
+import { warehouseMapMock } from '@robots/shared';
 
 type SaveState = 'saved' | 'unsaved';
 
 const saveStateDot: Record<SaveState, string> = {
-  saved: 'bg-[#52525B]',
-  unsaved: 'bg-[#EA580C]',
+  saved: 'bg-subtle-foreground',
+  unsaved: 'bg-attention',
 };
 
 interface SaveStateDotProps {
@@ -60,12 +60,12 @@ export const MapEditor = (props: MapEditorProps) => {
   return (
     <VStack
       data-room-id={roomId}
-      className="app-editor h-screen min-h-[760px] bg-white font-sans text-[#09090B]"
+      className="app-editor h-screen min-h-[760px] bg-background font-sans text-foreground"
     >
-      <HStack align="center" gap="4" className="h-14 border-b border-[#E4E4E7] px-4">
-        <HStack gap="4" className="items-center ">
+      <HStack align="center" gap="4" className="h-14 border-b border-border px-4">
+        <HStack gap="4">
           <Button asChild variant="ghost" size="icon">
-            <Link href="/" aria-label={t('backToWarehouses')}>
+            <Link href="/warehouses" aria-label={t('backToWarehouses')}>
               <Icon name="arrowLeft" strokeWidth={2} className="size-[18px]" />
             </Link>
           </Button>
@@ -74,16 +74,16 @@ export const MapEditor = (props: MapEditorProps) => {
             <Text size="sm" weight="semibold" className="whitespace-nowrap">
               {t('warehouseName')}
             </Text>
-            <HStack className="items-center gap-1.5">
+            <HStack className="gap-1.5">
               <SaveStateDot state={saveState} />
-              <Text as="span" size="xs" className="whitespace-nowrap text-[#52525B]">
+              <Text as="span" size="xs" variant="subtle" className="whitespace-nowrap">
                 {t(`saveState.${saveState}`)}
               </Text>
             </HStack>
           </VStack>
         </HStack>
-        <HStack max justify="end" className="items-center gap-2">
-          <HStack className="items-center gap-1">
+        <HStack max justify="end" className="gap-2">
+          <HStack className="gap-1">
             <Button
               variant="ghost"
               size="icon"
@@ -112,34 +112,27 @@ export const MapEditor = (props: MapEditorProps) => {
           </Button>
         </HStack>
       </HStack>
-      <HStack className="min-h-0 flex-1">
-        <WarehouseMapProvider map={validWarehouseMap}>
+      <HStack align="stretch" className="min-h-0 flex-1">
+        <WarehouseMapProvider map={warehouseMapMock}>
           <div className="relative min-h-[520px] min-w-0 flex-1">
-            <WarehouseMap map={validWarehouseMap} />
+            <WarehouseMap map={warehouseMapMock} />
             <WarehouseMapToolbar />
-            <WarehouseMapSummary map={validWarehouseMap} />
+            <WarehouseMapSummary map={warehouseMapMock} />
             <WarehouseMapZoom />
           </div>
         </WarehouseMapProvider>
         <aside
           aria-label={t('panel.label')}
-          className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-[#E4E4E7] bg-white"
+          className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-border bg-background"
         >
           <Tabs
             value={activeTab}
             onValueChange={handleTabChange}
             className="flex-none flex-col gap-0"
           >
-            <TabsList
-              aria-label={t('panel.label')}
-              className="flex w-full flex-none gap-0 rounded-none border-b border-[#E4E4E7] bg-transparent p-0 px-3"
-            >
+            <TabsList aria-label={t('panel.label')} variant="line" className="flex-none px-3">
               {tabValues.map((value) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                  className="h-11 flex-1 cursor-pointer rounded-none bg-transparent px-0 text-[13px] font-normal text-[#09090B] shadow-none data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:shadow-[inset_0_-2px_0_#18181B]"
-                >
+                <TabsTrigger key={value} value={value}>
                   {t(tabLabelKeys[value])}
                 </TabsTrigger>
               ))}
@@ -150,3 +143,5 @@ export const MapEditor = (props: MapEditorProps) => {
     </VStack>
   );
 };
+
+ 

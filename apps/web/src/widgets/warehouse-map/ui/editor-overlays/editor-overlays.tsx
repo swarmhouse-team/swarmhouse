@@ -1,20 +1,35 @@
 'use client';
-import { Button, HStack, Icon, Text } from '@robots/ui';
+import { Button, cn, HStack, Icon, Separator, Text } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import type { MapSummary } from '../../model/map-summary';
 
 // Технические значения атрибутов: не текст для перевода.
 const SUMMARY_WRAP = 'wrap' as const;
 const ZOOM_LIVE_REGION = 'polite' as const;
+const SUMMARY_DOT_KIND = {
+  station: 'station',
+  robot: 'robot',
+  obstacle: 'obstacle',
+} as const;
+const VERTICAL = 'vertical' as const;
+
+type SummaryDotKind = (typeof SUMMARY_DOT_KIND)[keyof typeof SUMMARY_DOT_KIND];
+
+/** Готовые пресеты маркеров сводки: форма и цвет заданы внутри, снаружи не передаются. */
+const summaryDotClasses: Record<SummaryDotKind, string> = {
+  station: 'rounded-[2px] bg-info',
+  robot: 'rounded-full bg-attention',
+  obstacle: 'rounded-[2px] bg-subtle-foreground',
+};
 
 interface SummaryDotProps {
-  className: string;
+  kind: SummaryDotKind;
 }
 
 /** Цветной маркер типа объекта в сводке. */
 const SummaryDot = (props: SummaryDotProps) => {
-  const { className } = props;
-  return <span aria-hidden="true" className={className} />;
+  const { kind } = props;
+  return <span aria-hidden="true" className={cn('size-2.5', summaryDotClasses[kind])} />;
 };
 
 interface EditorSummaryProps {
@@ -28,26 +43,26 @@ export const EditorSummary = (props: EditorSummaryProps) => {
   return (
     <HStack
       wrap={SUMMARY_WRAP}
-      className="absolute bottom-4 left-4 gap-3.5 rounded-[10px] border border-[#E4E4E7] bg-white px-3 py-2 text-[#3F3F46]"
+      className="absolute bottom-4 left-4 gap-3.5 rounded-lg border border-border bg-background px-3 py-2"
     >
-      <Text as="span" size="xs" weight="semibold">
+      <Text as="span" size="xs" weight="semibold" variant="subtle">
         {summary.width} × {summary.height}
       </Text>
-      <HStack className="items-center gap-1.5">
-        <SummaryDot className="size-2.5 rounded-[2px] bg-[#2563EB]" />
-        <Text as="span" size="xs">
+      <HStack className="gap-1.5">
+        <SummaryDot kind={SUMMARY_DOT_KIND.station} />
+        <Text as="span" size="xs" variant="subtle">
           {t('stations', { count: summary.stations })}
         </Text>
       </HStack>
-      <HStack className="items-center gap-1.5">
-        <SummaryDot className="size-2.5 rounded-full bg-[#EA580C]" />
-        <Text as="span" size="xs">
+      <HStack className="gap-1.5">
+        <SummaryDot kind={SUMMARY_DOT_KIND.robot} />
+        <Text as="span" size="xs" variant="subtle">
           {t('robots', { count: summary.robots })}
         </Text>
       </HStack>
-      <HStack className="items-center gap-1.5">
-        <SummaryDot className="size-2.5 rounded-[2px] bg-[#3F3F46]" />
-        <Text as="span" size="xs">
+      <HStack className="gap-1.5">
+        <SummaryDot kind={SUMMARY_DOT_KIND.obstacle} />
+        <Text as="span" size="xs" variant="subtle">
           {t('obstacles', { count: summary.obstacles })}
         </Text>
       </HStack>
@@ -74,7 +89,7 @@ export const EditorZoom = (props: EditorZoomProps) => {
     <HStack
       role="group"
       aria-label={t('groupLabel')}
-      className="absolute right-4 bottom-4 items-center rounded-[10px] border border-[#E4E4E7] bg-white p-1"
+      className="absolute right-4 bottom-4 rounded-lg border border-border bg-background p-1"
     >
       <Button
         type="button"
@@ -107,7 +122,7 @@ export const EditorZoom = (props: EditorZoomProps) => {
       >
         <Icon name="plus" strokeWidth={2} />
       </Button>
-      <span aria-hidden="true" className="mx-1 h-5 w-px bg-[#E4E4E7]" />
+      <Separator orientation={VERTICAL} className="mx-1 h-5 self-center" />
       <Button
         type="button"
         variant="ghost"

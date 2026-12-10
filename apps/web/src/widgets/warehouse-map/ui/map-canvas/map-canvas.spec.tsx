@@ -8,7 +8,7 @@ import { MapCanvas } from './map-canvas';
 
 vi.mock('react-konva', () => ({
   Layer: ({ children }: { children?: ReactNode }) => <div data-testid="layer">{children}</div>,
-  Line: () => null,
+  Shape: () => null,
   Rect: () => <div data-testid="rect" />,
   Circle: ({ onClick }: { onClick?: () => void }) => <div data-testid="circle" onClick={onClick} />,
   Text: ({ text }: { text: string }) => <span>{text}</span>,
@@ -31,8 +31,9 @@ describe('MapCanvas', () => {
     // Фон сетки + 6 препятствий + 2 станции. Выделения нет.
     expect(screen.getAllByTestId('rect')).toHaveLength(1 + 6 + 2);
     expect(screen.getAllByTestId('circle')).toHaveLength(2);
-    expect(screen.getByText(station.name)).toBeInTheDocument();
-    expect(screen.getByText(robot.name)).toBeInTheDocument();
+    // Метки внутри маркеров: первые две буквы станции и первые три символа робота.
+    expect(screen.getByText('Re')).toBeInTheDocument();
+    expect(screen.getByText('R1')).toBeInTheDocument();
   });
 
   it('добавляет рамку выделения для выбранного объекта', () => {

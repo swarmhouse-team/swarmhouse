@@ -44,9 +44,9 @@ describe('MapEditor', () => {
     expect(screen.getByRole('tab', { name: m.panel.tabs.add })).toBeInTheDocument();
 
     expect(screen.getByText('20 × 20')).toBeInTheDocument();
-    expect(screen.getByText('2 станции')).toBeInTheDocument();
-    expect(screen.getByText('2 робота')).toBeInTheDocument();
-    expect(screen.getByText('6 препятствий')).toBeInTheDocument();
+    expect(screen.getByText('3 станции')).toBeInTheDocument();
+    expect(screen.getByText('3 робота')).toBeInTheDocument();
+    expect(screen.getByText('48 препятствий')).toBeInTheDocument();
     expect(screen.getByText(m.saveState.saved)).toBeInTheDocument();
   });
 

@@ -18,5 +18,6 @@ export const COLOR = {
   station: '#2563EB',
   robot: '#EA580C',
   label: '#3F3F46',
+  markerText: '#FFFFFF',
   selection: '#09090B',
 } as const;

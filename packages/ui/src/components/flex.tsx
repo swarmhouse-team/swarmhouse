@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
 export type FlexJustify = 'start' | 'center' | 'end' | 'between';
-export type FlexAlign = 'start' | 'center' | 'end';
+export type FlexAlign = 'start' | 'center' | 'end' | 'stretch';
 export type FlexDirection = 'row' | 'column';
 export type FlexGap = '4' | '8';
 export type FlexWrap = 'nowrap' | 'wrap';
@@ -16,9 +16,10 @@ const justifyClasses: Record<FlexJustify, string> = {
 };
 
 const alignClasses: Record<FlexAlign, string> = {
-  start: 'content-start',
-  center: 'content-center',
-  end: 'content-end',
+  start: 'items-start',
+  center: 'items-center',
+  end: 'items-end',
+  stretch: 'items-stretch',
 };
 
 const directionClasses: Record<FlexDirection, string> = {
@@ -88,6 +89,6 @@ export function HStack(props: HStackProps) {
 export type VStackProps = Omit<FlexProps, 'direction'>;
 
 export function VStack(props: VStackProps) {
-  const { align = 'start' } = props;
+  const { align = 'stretch' } = props;
   return <Flex {...props} direction="column" align={align} />;
 }
