@@ -25,6 +25,7 @@
   "author": "Ildar",
   "packageManager": "pnpm@10.34.9",
   "dependencies": {
-    "@robots/shared": "workspace:*"
+    "@robots/shared": "workspace:*",
+    "zod": "catalog:"
   }
 }

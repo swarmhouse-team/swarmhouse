@@ -1,57 +1,80 @@
-import type { TaskStatus } from '@robots/shared';
+import { z } from 'zod';
 
-export type { TaskStatus };
+import { taskStatusSchema } from '@robots/shared';
 
-export type TaskPhase = 'TO_PICKUP' | 'LOADING' | 'TO_DELIVERY' | 'UNLOADING';
+export { taskStatusSchema };
 
-export type TaskFailureReason = 'NO_PATH';
+export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
-export type Task = {
-  id: string;
+export const taskPhaseSchema = z.enum(['TO_PICKUP', 'LOADING', 'TO_DELIVERY', 'UNLOADING']);
 
-  pickupStationId: string;
-  deliveryStationId: string;
-} & (
-  | {
-      status: 'queued';
-      robotId?: never;
-      phase?: never;
-      remainingHandlingTicks?: never;
-      failureReason?: never;
-    }
-  | {
-      status: 'in_progress';
-      robotId: string;
-      phase: 'TO_PICKUP' | 'TO_DELIVERY';
-      remainingHandlingTicks?: never;
-      failureReason?: never;
-    }
-  | {
-      status: 'in_progress';
-      robotId: string;
-      phase: 'LOADING' | 'UNLOADING';
-      remainingHandlingTicks: number;
-      failureReason?: never;
-    }
-  | {
-      status: 'completed';
-      robotId: string;
-      phase?: never;
-      remainingHandlingTicks?: never;
-      failureReason?: never;
-    }
-  | {
-      status: 'failed';
-      robotId?: never;
-      phase?: never;
-      remainingHandlingTicks?: never;
-      failureReason: TaskFailureReason;
-    }
-  | {
-      status: 'failed';
-      robotId: string;
-      phase: 'TO_PICKUP' | 'TO_DELIVERY';
-      remainingHandlingTicks?: never;
-      failureReason: TaskFailureReason;
-    }
-);
+export type TaskPhase = z.infer<typeof taskPhaseSchema>;
+
+export const taskFailureReasonSchema = z.enum(['NO_PATH']);
+
+export type TaskFailureReason = z.infer<typeof taskFailureReasonSchema>;
+
+const taskBaseSchema = z.strictObject({
+  id: z.string(),
+  pickupStationId: z.string(),
+  deliveryStationId: z.string(),
+});
+
+const queuedTaskSchema = taskBaseSchema.extend({
+  status: z.literal('queued'),
+  robotId: z.never().optional(),
+  phase: z.never().optional(),
+  remainingHandlingTicks: z.never().optional(),
+  failureReason: z.never().optional(),
+});
+
+const movingTaskSchema = taskBaseSchema.extend({
+  status: z.literal('in_progress'),
+  robotId: z.string(),
+  phase: taskPhaseSchema.extract(['TO_PICKUP', 'TO_DELIVERY']),
+  remainingHandlingTicks: z.never().optional(),
+  failureReason: z.never().optional(),
+});
+
+const handlingTaskSchema = taskBaseSchema.extend({
+  status: z.literal('in_progress'),
+  robotId: z.string(),
+  phase: taskPhaseSchema.extract(['LOADING', 'UNLOADING']),
+  remainingHandlingTicks: z.int().nonnegative(),
+  failureReason: z.never().optional(),
+});
+
+const completedTaskSchema = taskBaseSchema.extend({
+  status: z.literal('completed'),
+  robotId: z.string(),
+  phase: z.never().optional(),
+  remainingHandlingTicks: z.never().optional(),
+  failureReason: z.never().optional(),
+});
+
+const unassignedFailedTaskSchema = taskBaseSchema.extend({
+  status: z.literal('failed'),
+  robotId: z.never().optional(),
+  phase: z.never().optional(),
+  remainingHandlingTicks: z.never().optional(),
+  failureReason: taskFailureReasonSchema,
+});
+
+const assignedFailedTaskSchema = taskBaseSchema.extend({
+  status: z.literal('failed'),
+  robotId: z.string(),
+  phase: taskPhaseSchema.extract(['TO_PICKUP', 'TO_DELIVERY']),
+  remainingHandlingTicks: z.never().optional(),
+  failureReason: taskFailureReasonSchema,
+});
+
+export const taskSchema = z.union([
+  queuedTaskSchema,
+  movingTaskSchema,
+  handlingTaskSchema,
+  completedTaskSchema,
+  unassignedFailedTaskSchema,
+  assignedFailedTaskSchema,
+]);
+
+export type Task = z.infer<typeof taskSchema>;

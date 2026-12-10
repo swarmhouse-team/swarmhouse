@@ -15,6 +15,10 @@ const envSchema = z.object({
   REDIS_URL: z.string().optional(),
   CACHE_KEY_PREFIX: z.string().optional(),
   CACHE_MEMORY_MAX_ENTRIES: z.string().optional(),
+  /** simulation runtime */
+  SIMULATION_REDIS_URL: z.string().optional(),
+  SIMULATION_KEY_PREFIX: z.string().default('simulation-runtime:'),
+  SIMULATION_LOCK_TTL_MS: z.string().default('10000'),
 });
 
 export interface Env {
@@ -27,6 +31,9 @@ export interface Env {
   REDIS_URL?: string;
   CACHE_KEY_PREFIX?: string;
   CACHE_MEMORY_MAX_ENTRIES?: number;
+  SIMULATION_REDIS_URL?: string;
+  SIMULATION_KEY_PREFIX: string;
+  SIMULATION_LOCK_TTL_MS: number;
 }
 
 /** Передаётся в `ConfigModule.forRoot({ validate })`: приложение не стартует с битым окружением. */
@@ -38,6 +45,17 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
 
   const parsed = result.data;
+
+  const simulationConfig = {
+    ...(parsed.SIMULATION_REDIS_URL !== undefined
+      ? {
+          SIMULATION_REDIS_URL: parseRedisUrl(parsed.SIMULATION_REDIS_URL, 'SIMULATION_REDIS_URL'),
+        }
+      : {}),
+    SIMULATION_KEY_PREFIX: parseKeyPrefix(parsed.SIMULATION_KEY_PREFIX, 'SIMULATION_KEY_PREFIX'),
+    SIMULATION_LOCK_TTL_MS: parseSimulationLockTtl(parsed.SIMULATION_LOCK_TTL_MS),
+  };
+
   if (parsed.CACHE_DRIVER === 'memory') {
     return {
       NODE_ENV: parsed.NODE_ENV,
@@ -47,6 +65,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       JWT_ACCESS_TTL: parsed.JWT_ACCESS_TTL,
       CACHE_DRIVER: 'memory',
       CACHE_MEMORY_MAX_ENTRIES: parseMaxEntries(parsed.CACHE_MEMORY_MAX_ENTRIES),
+      ...simulationConfig,
     };
   }
 
@@ -59,6 +78,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     CACHE_DRIVER: 'redis',
     REDIS_URL: parseRedisUrl(parsed.REDIS_URL),
     CACHE_KEY_PREFIX: parseKeyPrefix(parsed.CACHE_KEY_PREFIX),
+    ...simulationConfig,
   };
 }
 
@@ -76,32 +96,52 @@ function parseMaxEntries(value: string | undefined): number {
   return parsed;
 }
 
-function parseRedisUrl(value: string | undefined): string {
+function parseRedisUrl(value: string | undefined, variableName = 'REDIS_URL'): string {
   if (value === undefined || value.length === 0) {
-    throw cacheConfigError('REDIS_URL is required');
+    throw cacheConfigError(`${variableName} is required`);
   }
+
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
-    throw cacheConfigError('REDIS_URL is invalid');
+    throw cacheConfigError(`${variableName} is invalid`);
   }
+
   if ((url.protocol !== 'redis:' && url.protocol !== 'rediss:') || url.hostname.length === 0) {
-    throw cacheConfigError('REDIS_URL is invalid');
+    throw cacheConfigError(`${variableName} is invalid`);
   }
+
   return value;
 }
 
-function parseKeyPrefix(value: string | undefined): string {
+function parseKeyPrefix(value: string | undefined, variableName = 'CACHE_KEY_PREFIX'): string {
   if (value === undefined || value.length === 0) {
-    throw cacheConfigError('CACHE_KEY_PREFIX is required');
+    throw cacheConfigError(`${variableName} is required`);
   }
+
   if (!KEY_PREFIX.test(value)) {
-    throw cacheConfigError('CACHE_KEY_PREFIX is invalid');
+    throw cacheConfigError(`${variableName} is invalid`);
   }
+
   return value;
 }
 
 function cacheConfigError(message: string): Error {
   return new Error(`Некорректные переменные окружения:\n${message}`);
+}
+
+function parseSimulationLockTtl(value: string): number {
+  if (!POSITIVE_INTEGER.test(value)) {
+    throw cacheConfigError('SIMULATION_LOCK_TTL_MS is invalid');
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed)) {
+    throw cacheConfigError('SIMULATION_LOCK_TTL_MS is invalid');
+  }
+
+  return parsed;
 }

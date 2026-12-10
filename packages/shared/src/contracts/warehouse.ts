@@ -124,7 +124,7 @@ export const editWarehouseMapRequestSchema = z.strictObject({
 
 export type EditWarehouseMapRequest = z.infer<typeof editWarehouseMapRequestSchema>;
 
-const warehouseMapCellSchema = z.strictObject({
+export const warehouseMapCellSchema = z.strictObject({
   x: nonnegativeIntegerSchema,
   y: nonnegativeIntegerSchema,
 });

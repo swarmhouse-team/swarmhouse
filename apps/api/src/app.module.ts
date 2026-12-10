@@ -8,6 +8,7 @@ import { ExampleModule } from './example/example.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
+import { SimulationRuntimeModule } from './modules/simulation-runtime/simulation-runtime.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { WarehouseModule } from './modules/warehouse/warehouse.module';
     }),
     PrismaModule,
     WarehouseModule,
+    SimulationRuntimeModule,
     HealthModule,
     AuthModule,
     ExampleModule,

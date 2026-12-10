@@ -168,5 +168,6 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
     SocketIoWarehouseNotifier,
     WarehouseGateway,
   ],
+  exports: [WarehouseAccess, GetWarehouseMap],
 })
 export class WarehouseModule {}

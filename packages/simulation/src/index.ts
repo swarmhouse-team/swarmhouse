@@ -3,6 +3,8 @@ export const ROBOT_ENGINE_VERSION = '0.1.0';
 // Public API
 export { createSimulation, dispatch, step } from './api';
 
+export { simulationStateSchema } from './core/types';
+
 export type {
   SimulationInitConfig,
   SimulationInitErrorCode,

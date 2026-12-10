@@ -1,25 +1,31 @@
+import { z } from 'zod';
+
 import type {
-  Grid,
-  RobotConfig,
-  RobotState,
   RobotRoute,
   Position,
   Direction,
   Task,
   TaskFailureReason,
-  SimulationConfig,
   RobotWaitingReason,
 } from '../contracts';
 
-export type SimulationState = {
-  tick: number;
-  config: SimulationConfig;
-  grid: Grid;
-  robotConfigs: readonly RobotConfig[];
-  robots: readonly RobotState[];
-  routes: readonly RobotRoute[];
-  tasks: readonly Task[];
-};
+import { simulationConfigSchema } from '../contracts/config';
+import { gridSchema } from '../contracts/grid';
+import { robotConfigSchema, robotStateSchema } from '../contracts/robot';
+import { robotRouteSchema } from '../contracts/route';
+import { taskSchema } from '../contracts/task';
+
+export const simulationStateSchema = z.strictObject({
+  tick: z.int().nonnegative(),
+  config: simulationConfigSchema,
+  grid: gridSchema,
+  robotConfigs: z.array(robotConfigSchema).readonly(),
+  robots: z.array(robotStateSchema).readonly(),
+  routes: z.array(robotRouteSchema).readonly(),
+  tasks: z.array(taskSchema).readonly(),
+});
+
+export type SimulationState = z.infer<typeof simulationStateSchema>;
 
 export type SimulationEvent =
   | {

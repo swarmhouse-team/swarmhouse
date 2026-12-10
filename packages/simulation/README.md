@@ -6,13 +6,16 @@
 
 - [Подключение](#подключение)
 - [Публичный API](#публичный-api)
+- [Сериализация и восстановление состояния](#сериализация-и-восстановление-состояния)
 - [Пример запуска](#пример-запуска)
 
 Внутреннее устройство описано в [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Подключение
 
-Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не имеет runtime-зависимостей от NestJS, Next.js, базы данных, сети или системного времени. Типы `Position` (реэкспорт `WarehouseMapCell` под именем `Position`) и `TaskStatus` переиспользуются из `@robots/shared` через type-only импорты и реэкспорты.
+Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не зависит от NestJS, Next.js, базы данных, сети или системного времени. Runtime-зависимости — Zod и `@robots/shared`.
+
+Контракты сериализуемого состояния определяются Zod-схемами, TypeScript-типы выводятся через `z.infer`. Для `Position` переиспользуется `warehouseMapCellSchema`, для `TaskStatus` — `taskStatusSchema` из Shared. Специализированные контракты состояния остаются внутри Simulation.
 
 Из корня репозитория:
 
@@ -23,7 +26,7 @@ pnpm --filter @robots/simulation test
 pnpm --filter @robots/simulation test:typecheck
 ```
 
-`build:packages` сначала собирает `@robots/shared`, затем `@robots/simulation`. Это обеспечивает наличие деклараций общих типов при сборке Simulation.
+`build:packages` сначала собирает `@robots/shared`, затем `@robots/simulation`. Это обеспечивает наличие общих схем и деклараций типов при сборке и выполнении Simulation.
 
 Для подключения к `@robots/api` в его `package.json` необходимо добавить workspace-зависимость, если она ещё не добавлена:
 
@@ -40,7 +43,7 @@ pnpm --filter @robots/simulation test:typecheck
 Импортировать только из корневого публичного API:
 
 ```ts
-import { createSimulation, dispatch, step } from '@robots/simulation';
+import { createSimulation, dispatch, step, simulationStateSchema } from '@robots/simulation';
 import type { SimulationState, ApiCommand, DispatchResult, StepResult } from '@robots/simulation';
 ```
 
@@ -227,6 +230,34 @@ type StepResult =
 Движок не запускает собственный таймер. Вызывающая сторона хранит актуальный `state`, заменяет его только при успешном результате и не изменяет его вручную.
 
 События доступны в `events`; их тип определяется полем `event.type` (`SimulationEvent`).
+
+## Сериализация и восстановление состояния
+
+Публичная Zod-схема `simulationStateSchema` позволяет проверить данные, прочитанные из внешнего хранилища. Тип `SimulationState` выводится из этой же схемы.
+
+```ts
+import { simulationStateSchema, step } from '@robots/simulation';
+import type { SimulationState } from '@robots/simulation';
+
+function serializeState(state: SimulationState): string {
+  return JSON.stringify(state);
+}
+
+function restoreState(raw: string): SimulationState {
+  const data: unknown = JSON.parse(raw);
+  return simulationStateSchema.parse(data);
+}
+
+function continueSimulation(raw: string) {
+  return step(restoreState(raw));
+}
+```
+
+`parse()` возвращает типизированное состояние или выбрасывает ошибку валидации. Вместо него можно использовать `safeParse()` для получения результата проверки без исключения; некорректный JSON необходимо обрабатывать отдельно.
+
+Схема проверяет структуру, типы, локальные ограничения полей и допустимые варианты состояния роботов и заданий. Она не заменяет бизнес-валидацию и не гарантирует согласованность всех данных (например, отсутствие коллизий или соответствие маршрутов карте).
+
+Движок не выполняет дополнительную Zod-валидацию полного состояния внутри `createSimulation()`, `dispatch()` или `step()`. Существующие проверки и коды ошибок сохраняются. Ответственность за проверку внешних данных, хранение и последовательное исполнение операций остаётся у вызывающей стороны. Восстановление предполагает корректное сохранённое состояние совместимой версии движка.
 
 ## Пример запуска
 

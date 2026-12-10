@@ -1,0 +1,137 @@
+import type Redis from 'ioredis';
+
+import {
+  SimulationStateStore,
+  type SimulationRunIdentity,
+  type SimulationStateWriteResult,
+} from '../../application/ports/simulation-state.store';
+
+import { simulationRunSchema, type SimulationRun } from '../../domain/simulation-run';
+
+import { COMPARE_AND_SET_SCRIPT, RELEASE_LOCK_SCRIPT } from './simulation-state.scripts';
+
+export class RedisSimulationStateStore extends SimulationStateStore {
+  constructor(
+    private readonly getRedis: () => Promise<Redis>,
+    private readonly keyPrefix: string,
+    private readonly lockTtlMs: number,
+  ) {
+    super();
+  }
+
+  private warehouseKey(warehouseId: string): string {
+    const prefix = this.keyPrefix.endsWith(':') ? this.keyPrefix : `${this.keyPrefix}:`;
+
+    return `${prefix}warehouse:${warehouseId}`;
+  }
+
+  private runKey(warehouseId: string): string {
+    return `${this.warehouseKey(warehouseId)}:run`;
+  }
+
+  private lockKey(warehouseId: string): string {
+    return `${this.warehouseKey(warehouseId)}:lock`;
+  }
+
+  async get(warehouseId: string): Promise<SimulationRun | null> {
+    const redis = await this.getRedis();
+
+    const raw = await redis.get(this.runKey(warehouseId));
+
+    if (raw === null) {
+      return null;
+    }
+
+    const data: unknown = JSON.parse(raw);
+
+    const result = simulationRunSchema.safeParse(data);
+
+    if (!result.success) {
+      throw new Error(`Invalid simulation run for warehouse ${warehouseId}`);
+    }
+
+    if (result.data.warehouseId !== warehouseId) {
+      throw new Error(`Simulation warehouse ID mismatch: ${warehouseId}`);
+    }
+
+    return result.data;
+  }
+
+  async tryAcquire(warehouseId: string, token: string): Promise<boolean> {
+    const redis = await this.getRedis();
+
+    const result = await redis.set(this.lockKey(warehouseId), token, 'PX', this.lockTtlMs, 'NX');
+
+    return result === 'OK';
+  }
+
+  async release(warehouseId: string, token: string): Promise<boolean> {
+    const redis = await this.getRedis();
+
+    const result: unknown = await redis.eval(
+      RELEASE_LOCK_SCRIPT,
+      1,
+      this.lockKey(warehouseId),
+      token,
+    );
+
+    if (result !== 0 && result !== 1) {
+      throw new Error('Unexpected lock release result');
+    }
+
+    return result === 1;
+  }
+
+  async compareAndSet(
+    warehouseId: string,
+    lockToken: string,
+    expected: SimulationRunIdentity | null,
+    next: SimulationRun | null,
+  ): Promise<SimulationStateWriteResult> {
+    if (next !== null && next.warehouseId !== warehouseId) {
+      throw new Error(`Simulation warehouse ID mismatch: ${warehouseId}`);
+    }
+
+    const redis = await this.getRedis();
+
+    const expectedRaw = this.serializeIdentity(expected);
+
+    const nextRaw = next === null ? '' : JSON.stringify(next);
+
+    const result: unknown = await redis.eval(
+      COMPARE_AND_SET_SCRIPT,
+      2,
+      this.lockKey(warehouseId),
+      this.runKey(warehouseId),
+      lockToken,
+      expectedRaw,
+      nextRaw,
+    );
+
+    if (result === 'applied' || result === 'conflict' || result === 'lock-lost') {
+      return result;
+    }
+
+    throw new Error('Unexpected simulation state write result');
+  }
+
+  private serializeIdentity(identity: SimulationRunIdentity | null): string {
+    if (identity === null) {
+      return '';
+    }
+
+    if (identity.status === 'running') {
+      return JSON.stringify({
+        id: identity.id,
+        status: identity.status,
+        executionId: identity.executionId,
+        ownerInstanceId: identity.ownerInstanceId,
+      });
+    }
+
+    return JSON.stringify({
+      id: identity.id,
+      status: identity.status,
+    });
+  }
+}
