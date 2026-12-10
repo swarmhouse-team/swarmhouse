@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 export const MAP_ICON_PATHS = {
   rack: 'warehouse-obstacle-svg/rack.svg',
   station: 'warehouse-station-svg/station.svg',
-  robot: 'robot-svg/robot.svg',
+  robot: 'robot-svg/robot-idle-down.svg',
 } as const;
 
 export type MapIcon = keyof typeof MAP_ICON_PATHS;
