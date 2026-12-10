@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { describe, it, expect } from 'vitest';
 
 import { applyCommand } from './commands';
@@ -19,10 +21,12 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
       stations: [
         {
           id: 'station-1',
+          position: { x: 5, y: 4 },
           serviceCells: [{ x: 5, y: 5 }],
         },
         {
           id: 'station-2',
+          position: { x: 15, y: 14 },
           serviceCells: [{ x: 15, y: 15 }],
         },
       ],

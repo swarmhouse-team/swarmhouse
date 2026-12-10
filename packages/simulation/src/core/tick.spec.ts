@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { describe, it, expect } from 'vitest';
 import { tick } from './tick';
 import type { SimulationState } from './types';
@@ -936,6 +938,7 @@ describe('tick', () => {
         stations: [
           {
             id: 'pickup-1',
+            position: { x: 2, y: 1 },
             serviceCells: [{ x: 2, y: 2 }],
           },
         ],
@@ -1020,6 +1023,7 @@ describe('tick', () => {
         stations: [
           {
             id: 'pickup-1',
+            position: { x: 2, y: 1 },
             serviceCells: [{ x: 2, y: 2 }],
           },
         ],
@@ -1151,6 +1155,7 @@ describe('tick', () => {
         stations: [
           {
             id: 'delivery-1',
+            position: { x: 10, y: 9 },
             serviceCells: [{ x: 10, y: 10 }],
           },
         ],
@@ -1271,10 +1276,12 @@ describe('tick', () => {
         stations: [
           {
             id: 'pickup-1',
+            position: { x: 2, y: 1 },
             serviceCells: [{ x: 2, y: 2 }],
           },
           {
             id: 'delivery-1',
+            position: { x: 2, y: 1 },
             serviceCells: [{ x: 2, y: 0 }],
           },
         ],
@@ -1885,10 +1892,12 @@ describe('tick', () => {
         stations: [
           {
             id: 'pickup-1',
+            position: { x: 5, y: 4 },
             serviceCells: [{ x: 5, y: 5 }],
           },
           {
             id: 'delivery-1',
+            position: { x: 2, y: 0 },
             serviceCells: [{ x: 2, y: 1 }],
           },
         ],
@@ -2060,6 +2069,7 @@ describe('tick', () => {
         stations: [
           {
             id: 'pickup-1',
+            position: { x: 2, y: 0 },
             serviceCells: [{ x: 2, y: 1 }],
           },
         ],
@@ -2370,10 +2380,12 @@ describe('tick', () => {
           stations: [
             {
               id: 'pickup-1',
+              position: { x: 2, y: 2 },
               serviceCells: [{ x: 2, y: 3 }],
             },
             {
               id: 'delivery-1',
+              position: { x: 10, y: 9 },
               serviceCells: [{ x: 10, y: 10 }],
             },
           ],

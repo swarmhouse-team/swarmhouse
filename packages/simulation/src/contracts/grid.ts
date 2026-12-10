@@ -2,17 +2,32 @@ import { z } from 'zod';
 
 import { positionSchema } from './position';
 
-export const stationSchema = z.strictObject({
+export const stationConfigSchema = z.strictObject({
   id: z.string(),
+  position: positionSchema,
+});
+
+export type StationConfig = z.infer<typeof stationConfigSchema>;
+
+export const stationSchema = stationConfigSchema.extend({
   serviceCells: z.array(positionSchema).min(1).readonly(),
 });
 
 export type Station = z.infer<typeof stationSchema>;
 
-export const gridSchema = z.strictObject({
+const gridBaseSchema = z.strictObject({
   width: z.int().positive(),
   height: z.int().positive(),
   obstacles: z.array(positionSchema).readonly(),
+});
+
+export const gridConfigSchema = gridBaseSchema.extend({
+  stations: z.array(stationConfigSchema).readonly(),
+});
+
+export type GridConfig = z.infer<typeof gridConfigSchema>;
+
+export const gridSchema = gridBaseSchema.extend({
   stations: z.array(stationSchema).readonly(),
 });
 

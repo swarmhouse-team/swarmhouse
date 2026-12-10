@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as core from '../core';
@@ -19,8 +21,8 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
       height: 10,
       obstacles: [],
       stations: [
-        { id: 'station-1', serviceCells: [{ x: 5, y: 3 }] },
-        { id: 'station-2', serviceCells: [{ x: 7, y: 3 }] },
+        { id: 'station-1', position: { x: 5, y: 2 }, serviceCells: [{ x: 5, y: 3 }] },
+        { id: 'station-2', position: { x: 7, y: 2 }, serviceCells: [{ x: 7, y: 3 }] },
       ],
     },
     robotConfigs: [
@@ -180,8 +182,8 @@ describe('dispatch', () => {
           height: 1,
           obstacles: [],
           stations: [
-            { id: 'station-1', serviceCells: [{ x: 4, y: 0 }] },
-            { id: 'station-2', serviceCells: [{ x: 3, y: 0 }] },
+            { id: 'station-1', position: { x: 4, y: 1 }, serviceCells: [{ x: 4, y: 0 }] },
+            { id: 'station-2', position: { x: 3, y: 1 }, serviceCells: [{ x: 3, y: 0 }] },
           ],
         },
         robotConfigs: [],
@@ -240,8 +242,8 @@ describe('dispatch', () => {
           height: 1,
           obstacles: [],
           stations: [
-            { id: 'station-1', serviceCells: [{ x: 4, y: 0 }] },
-            { id: 'station-2', serviceCells: [{ x: 0, y: 0 }] },
+            { id: 'station-1', position: { x: 4, y: 1 }, serviceCells: [{ x: 4, y: 0 }] },
+            { id: 'station-2', position: { x: 0, y: 1 }, serviceCells: [{ x: 0, y: 0 }] },
           ],
         },
         robotConfigs: [],
@@ -361,8 +363,8 @@ describe('dispatch', () => {
           height: 1,
           obstacles: [{ x: 2, y: 0 }],
           stations: [
-            { id: 'station-1', serviceCells: [{ x: 4, y: 0 }] },
-            { id: 'station-2', serviceCells: [{ x: 3, y: 0 }] },
+            { id: 'station-1', position: { x: 4, y: 1 }, serviceCells: [{ x: 4, y: 0 }] },
+            { id: 'station-2', position: { x: 3, y: 1 }, serviceCells: [{ x: 3, y: 0 }] },
           ],
         },
         robotConfigs: [],

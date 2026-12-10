@@ -4,7 +4,12 @@ import type { SimulationState, Task } from '../index';
 
 import { createSimulation, simulationStateSchema, step } from '../index';
 import { simulationConfigSchema } from '../contracts/config';
-import { gridSchema, stationSchema } from '../contracts/grid';
+import {
+  gridConfigSchema,
+  gridSchema,
+  stationConfigSchema,
+  stationSchema,
+} from '../contracts/grid';
 import { positionSchema } from '../contracts/position';
 import { directionSchema, robotConfigSchema, robotStateSchema } from '../contracts/robot';
 import { robotActionSchema, robotRouteSchema, routeStepSchema } from '../contracts/route';
@@ -15,18 +20,18 @@ const config = {
   maxSearchTicks: 30,
 };
 
-const grid = {
+const gridConfig = {
   width: 5,
   height: 3,
   obstacles: [{ x: 2, y: 1 }],
   stations: [
     {
       id: 'station-1',
-      serviceCells: [{ x: 1, y: 0 }],
+      position: { x: 1, y: 1 },
     },
     {
       id: 'station-2',
-      serviceCells: [{ x: 4, y: 0 }],
+      position: { x: 4, y: 1 },
     },
   ],
 };
@@ -125,7 +130,7 @@ const validTasks = [
 function makeInitialState(): SimulationState {
   const result = createSimulation({
     config,
-    grid,
+    grid: gridConfig,
     robotConfigs: [robotConfig],
   });
 
@@ -135,6 +140,8 @@ function makeInitialState(): SimulationState {
 
   return result.state;
 }
+
+const grid = makeInitialState().grid;
 
 function makeActiveState(): SimulationState {
   return {
@@ -227,6 +234,21 @@ describe('positionSchema', () => {
   });
 });
 
+describe('gridConfigSchema and stationConfigSchema', () => {
+  it('accepts physical station positions as input', () => {
+    expect(gridConfigSchema.parse(gridConfig)).toEqual(gridConfig);
+  });
+
+  it('rejects prepared service cells in a station config', () => {
+    expect(stationConfigSchema.safeParse(grid.stations[0]).success).toBe(false);
+  });
+
+  it('rejects a prepared station without a position', () => {
+    const { id, serviceCells } = grid.stations[0];
+    expect(stationSchema.safeParse({ id, serviceCells }).success).toBe(false);
+  });
+});
+
 describe('gridSchema and stationSchema', () => {
   it('accepts a valid grid', () => {
     expect(gridSchema.parse(grid)).toEqual(grid);
@@ -276,6 +298,7 @@ describe('gridSchema and stationSchema', () => {
     expect(
       stationSchema.safeParse({
         id: 'station-1',
+        position: { x: 1, y: 1 },
         serviceCells: [],
       }).success,
     ).toBe(false);
@@ -285,6 +308,7 @@ describe('gridSchema and stationSchema', () => {
     expect(
       stationSchema.safeParse({
         id: 'station-1',
+        position: { x: 1, y: 1 },
         serviceCells: [{ x: 0, y: -1 }],
       }).success,
     ).toBe(false);

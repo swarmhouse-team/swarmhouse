@@ -19,7 +19,9 @@ export type {
 export type {
   Position,
   Grid,
+  GridConfig,
   Station,
+  StationConfig,
   Direction,
   RobotConfig,
   RobotState,

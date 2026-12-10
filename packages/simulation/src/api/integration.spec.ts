@@ -36,11 +36,11 @@ function createInitConfig(overrides: Partial<SimulationInitConfig> = {}): Simula
       stations: [
         {
           id: 'station-1',
-          serviceCells: [{ x: 4, y: 1 }],
+          position: { x: 4, y: 0 },
         },
         {
           id: 'station-2',
-          serviceCells: [{ x: 7, y: 1 }],
+          position: { x: 7, y: 0 },
         },
       ],
     },
@@ -480,19 +480,19 @@ describe('Simulation integration', () => {
         stations: [
           {
             id: 'station-1',
-            serviceCells: [{ x: 4, y: 1 }],
+            position: { x: 4, y: 0 },
           },
           {
             id: 'station-2',
-            serviceCells: [{ x: 7, y: 1 }],
+            position: { x: 7, y: 0 },
           },
           {
             id: 'station-3',
-            serviceCells: [{ x: 4, y: 6 }],
+            position: { x: 4, y: 5 },
           },
           {
             id: 'station-4',
-            serviceCells: [{ x: 7, y: 6 }],
+            position: { x: 7, y: 5 },
           },
         ],
       },
@@ -852,6 +852,8 @@ describe('Simulation integration', () => {
           { x: 3, y: 1 },
           { x: 5, y: 1 },
           { x: 6, y: 1 },
+          { x: 6, y: 0 },
+          { x: 8, y: 0 },
         ],
       },
     });
@@ -941,21 +943,22 @@ describe('Simulation integration', () => {
         obstacles: [
           { x: 3, y: 1 },
           { x: 5, y: 1 },
-          { x: 4, y: 0 },
+          { x: 3, y: 0 },
+          { x: 5, y: 0 },
           { x: 4, y: 2 },
         ],
         stations: [
           {
             id: 'station-1',
-            serviceCells: [{ x: 4, y: 1 }],
+            position: { x: 4, y: 0 },
           },
           {
             id: 'station-2',
-            serviceCells: [{ x: 7, y: 1 }],
+            position: { x: 7, y: 0 },
           },
           {
             id: 'station-3',
-            serviceCells: [{ x: 1, y: 4 }],
+            position: { x: 1, y: 3 },
           },
         ],
       },
@@ -1004,19 +1007,19 @@ describe('Simulation integration', () => {
         stations: [
           {
             id: 'station-1',
-            serviceCells: [{ x: 2, y: 1 }],
+            position: { x: 2, y: 0 },
           },
           {
             id: 'station-2',
-            serviceCells: [{ x: 7, y: 1 }],
+            position: { x: 7, y: 0 },
           },
           {
             id: 'station-3',
-            serviceCells: [{ x: 7, y: 8 }],
+            position: { x: 7, y: 9 },
           },
           {
             id: 'station-4',
-            serviceCells: [{ x: 2, y: 8 }],
+            position: { x: 2, y: 9 },
           },
         ],
       },
@@ -1094,15 +1097,18 @@ describe('Simulation integration', () => {
       grid: {
         width: 10,
         height: 3,
-        obstacles: [],
+        obstacles: [
+          { x: 7, y: 0 },
+          { x: 9, y: 0 },
+        ],
         stations: [
           {
             id: 'station-1',
-            serviceCells: [{ x: 0, y: 1 }],
+            position: { x: 0, y: 0 },
           },
           {
             id: 'station-2',
-            serviceCells: [{ x: 8, y: 1 }],
+            position: { x: 8, y: 0 },
           },
         ],
       },
@@ -1286,36 +1292,19 @@ describe('Simulation integration', () => {
             x: 3,
             y,
           })),
-          { x: 1, y: 2 },
-          { x: 5, y: 2 },
-          { x: 1, y: 4 },
         ],
         stations: [
           {
             id: 'station-1',
-            serviceCells: [
-              { x: 1, y: 1 },
-              { x: 2, y: 2 },
-              { x: 1, y: 3 },
-              { x: 0, y: 2 },
-            ],
+            position: { x: 1, y: 2 },
           },
           {
             id: 'station-2',
-            serviceCells: [
-              { x: 5, y: 1 },
-              { x: 6, y: 2 },
-              { x: 5, y: 3 },
-              { x: 4, y: 2 },
-            ],
+            position: { x: 5, y: 2 },
           },
           {
             id: 'station-3',
-            serviceCells: [
-              { x: 0, y: 4 },
-              { x: 1, y: 3 },
-              { x: 2, y: 4 },
-            ],
+            position: { x: 1, y: 4 },
           },
         ],
       },
@@ -1381,27 +1370,16 @@ describe('Simulation integration', () => {
         width: 7,
         height: 5,
         obstacles: [
-          ...Array.from({ length: 5 }, (_, y) => ({
-            x: 3,
-            y,
-          })),
-          { x: 6, y: 2 },
+          ...Array.from({ length: 5 }, (_, y) => ({ x: 3, y })).filter(({ y }) => y !== 2),
         ],
         stations: [
           {
             id: 'station-1',
-            serviceCells: [
-              { x: 2, y: 2 },
-              { x: 4, y: 2 },
-            ],
+            position: { x: 3, y: 2 },
           },
           {
             id: 'station-2',
-            serviceCells: [
-              { x: 5, y: 2 },
-              { x: 6, y: 1 },
-              { x: 6, y: 3 },
-            ],
+            position: { x: 6, y: 2 },
           },
         ],
       },
@@ -1458,18 +1436,17 @@ describe('Simulation integration', () => {
       grid: {
         width: 7,
         height: 2,
-        obstacles: Array.from({ length: 7 }, (_, x) => ({
-          x,
-          y: 1,
-        })),
+        obstacles: Array.from({ length: 7 }, (_, x) => ({ x, y: 1 })).filter(
+          ({ x }) => x !== 2 && x !== 5,
+        ),
         stations: [
           {
             id: 'station-1',
-            serviceCells: [{ x: 2, y: 0 }],
+            position: { x: 2, y: 1 },
           },
           {
             id: 'station-2',
-            serviceCells: [{ x: 5, y: 0 }],
+            position: { x: 5, y: 1 },
           },
         ],
       },
