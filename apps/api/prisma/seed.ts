@@ -31,7 +31,7 @@ async function main(): Promise<void> {
       await prisma.user.upsert({
         where: { email: user.email },
         update: { name: user.name, passwordHash },
-        create: { email: user.email, name: user.name, passwordHash },
+        create: { email: user.email, name: user.name, passwordHash, profile: { create: {} } },
       });
     }
     console.log(`Сид выполнен: ${DEV_USERS.length} пользователя`);

@@ -1,11 +1,17 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { LoginRequest } from '@robots/shared';
-import { verify } from 'argon2';
+import type { LoginRequest, RegisterRequest, RegisterResponse } from '@robots/shared';
+import { argon2id, hash, verify } from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
 
 import type { User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { isUserEmailConflict } from '../prisma/user-email-conflict';
 
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -30,6 +36,26 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
   ) {}
+
+  async register({ email, password }: RegisterRequest): Promise<RegisterResponse> {
+    try {
+      const passwordHash = await hash(password, { type: argon2id });
+      // Prisma commits both records as one nested write.
+      const { userId, ...profile } = await this.prisma.profile.create({
+        data: { user: { create: { email, passwordHash, name: '' } } },
+        select: { userId: true, firstName: true, lastName: true, photoId: true },
+      });
+      return { id: userId, profile };
+    } catch (error) {
+      if (isUserEmailConflict(error)) {
+        throw new ConflictException('Регистрация с этим адресом недоступна');
+      }
+      // The HTTP filter logs unknown exceptions verbatim. Prisma errors can include write values.
+      throw new InternalServerErrorException(
+        'Не удалось завершить регистрацию. Попробуйте ещё раз.',
+      );
+    }
+  }
 
   /** Возвращает пользователя без `passwordHash` или `null`, если email/пароль неверны. */
   async validateUser(email: string, password: string): Promise<Omit<User, 'passwordHash'> | null> {
