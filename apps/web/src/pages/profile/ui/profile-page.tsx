@@ -62,7 +62,9 @@ export function ProfilePage() {
         <Card className="flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <CardHeader>
             <CardTitle asChild>
-              <h2>{t('profile.account')}</h2>
+              <Heading level={2} size="base" className="leading-none">
+                {t('profile.account')}
+              </Heading>
             </CardTitle>
             <CardDescription>{t('profile.accountDescription')}</CardDescription>
           </CardHeader>
@@ -92,7 +94,9 @@ function PersonalDetails({ user }: { user: MeResponse }) {
     <Card className="gap-0 py-0">
       <CardHeader className="border-b py-4">
         <CardTitle asChild>
-          <h2>{t('personalDetails')}</h2>
+          <Heading level={2} size="base" className="leading-none">
+            {t('personalDetails')}
+          </Heading>
         </CardTitle>
         <CardDescription>{t('personalDetailsDescription')}</CardDescription>
       </CardHeader>
@@ -133,7 +137,9 @@ function ProfileSkeleton() {
 
   return (
     <div role="status">
-      <span className="sr-only">{t('loading')}</span>
+      <Text as="span" className="sr-only">
+        {t('loading')}
+      </Text>
       <Card aria-hidden="true" className="gap-0 py-0 motion-safe:animate-pulse">
         <CardHeader className="border-b py-4">
           <div className="h-4 w-32 rounded bg-muted" />

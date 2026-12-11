@@ -35,6 +35,7 @@ it('shows a skeleton and then displays the current user’s details', async () =
 
   expect(screen.getByRole('status')).toHaveTextContent('Загружаем профиль…');
   expect(await screen.findByText(user.name)).toBeVisible();
+  expect(screen.getByRole('heading', { level: 2, name: 'Личные данные' })).toBeVisible();
   expect(screen.getByText(user.email)).toBeVisible();
   expect(screen.getByText('ИС')).toBeVisible();
   expect(screen.getByText(/Аккаунт создан 12 сентября 2026/)).toBeVisible();
