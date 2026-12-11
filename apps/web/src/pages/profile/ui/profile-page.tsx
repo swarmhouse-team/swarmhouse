@@ -11,6 +11,8 @@ import {
   CardHeader,
   CardTitle,
   Heading,
+  Skeleton,
+  SkeletonText,
   Text,
 } from '@robots/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -140,22 +142,21 @@ function ProfileSkeleton() {
       <Text as="span" className="sr-only">
         {t('loading')}
       </Text>
-      <Card aria-hidden="true" className="gap-0 py-0 motion-safe:animate-pulse">
+      <Card aria-hidden="true" className="gap-0 py-0">
         <CardHeader className="border-b py-4">
-          <div className="h-4 w-32 rounded bg-muted" />
-          <div className="h-4 w-44 rounded bg-muted" />
+          <SkeletonText className="w-44" />
         </CardHeader>
         <CardContent className="flex flex-col items-start gap-4 py-5 sm:flex-row sm:gap-5">
-          <div className="size-14 shrink-0 rounded-full bg-muted" />
+          <Skeleton variant="circle" className="size-14 shrink-0" />
           <div className="w-full space-y-3">
-            <div className="h-5 w-12 rounded bg-muted" />
-            <div className="h-9 rounded bg-muted" />
-            <div className="h-5 w-12 rounded bg-muted" />
-            <div className="h-9 rounded bg-muted" />
+            <Skeleton className="h-5 w-12" />
+            <Skeleton className="h-9" />
+            <Skeleton className="h-5 w-12" />
+            <Skeleton className="h-9" />
           </div>
         </CardContent>
         <CardFooter className="border-t py-4">
-          <div className="h-5 w-44 rounded bg-muted" />
+          <Skeleton className="h-5 w-44" />
         </CardFooter>
       </Card>
     </div>
