@@ -1,4 +1,4 @@
-import { warehouseMocks } from '@/entities/warehouse';
+import type { Warehouse } from '@/entities/warehouse';
 import { renderWithProviders } from '@/shared/lib/test-utils';
 import { fireEvent, screen } from '@testing-library/react';
 import { useState } from 'react';
@@ -7,11 +7,28 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WarehouseFilter } from '../lib/filter-warehouses';
 import { WarehouseList } from './warehouse-list';
 
+const warehouseExamples = [
+  { name: 'Центральный склад', role: 'owner' },
+  { name: 'Склад готовой продукции', role: 'owner' },
+  { name: 'Южный распределительный центр', role: 'owner' },
+  { name: 'Северный терминал', role: 'observer' },
+  { name: 'Экспериментальный полигон', role: 'observer' },
+  { name: 'Учебный склад', role: 'observer' },
+] satisfies Pick<Warehouse, 'name' | 'role'>[];
+
+const warehouses: Warehouse[] = warehouseExamples.map(({ name, role }, index) => ({
+  warehouseId: String(index),
+  name,
+  role,
+  createdAt: null,
+  updatedAt: null,
+}));
+
 function WarehouseListFixture() {
   const [activeFilter, setActiveFilter] = useState<WarehouseFilter>('all');
   return (
     <WarehouseList
-      warehouses={warehouseMocks}
+      warehouses={warehouses}
       activeFilter={activeFilter}
       onFilterChange={setActiveFilter}
       onCreate={vi.fn()}

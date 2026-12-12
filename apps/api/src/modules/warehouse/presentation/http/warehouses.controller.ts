@@ -61,7 +61,7 @@ export class WarehousesController {
 
   @Get()
   @ApiOperation({ summary: 'List warehouses' })
-  @ApiOkResponse({ description: 'Warehouses the current user belongs to, without map content' })
+  @ApiOkResponse({ description: 'Warehouses with the current user’s role, without map content' })
   list(@ActorUserId() actorUserId: string): Promise<ListWarehousesResponse> {
     return this.listWarehouses.execute({ actorUserId });
   }

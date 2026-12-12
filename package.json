@@ -9,7 +9,7 @@
   "scripts": {
     "postinstall": "node scripts/ensure-env.mjs",
     "prepare": "husky",
-    "build:packages": "pnpm --filter @robots/shared build",
+    "build:packages": "pnpm --filter @robots/shared build && pnpm --filter @robots/simulation build",
     "docker:up": "docker compose up -d --wait",
     "docker:down": "docker compose down",
     "predev": "pnpm docker:up",

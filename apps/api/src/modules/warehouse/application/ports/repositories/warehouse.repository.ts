@@ -1,4 +1,5 @@
 import type { Warehouse } from '../../../domain/entities/warehouse';
+import type { WarehouseRole } from '../../../domain/enums/warehouse-role';
 
 /**
  * A stored warehouse. `name` is the value last saved by the domain.
@@ -10,6 +11,8 @@ export interface StoredWarehouse {
   createdAt: Date | null;
   updatedAt: Date | null;
 }
+
+export type StoredWarehouseForUser = StoredWarehouse & { role: WarehouseRole };
 
 /**
  * Result of updating an existing warehouse. `save` never inserts.
@@ -51,7 +54,7 @@ export interface WarehouseRepository {
    * Warehouses the user belongs to, without map content.
    * Order is `createdAt` descending, nulls last, then `id` descending.
    */
-  listForUser(userId: string): Promise<StoredWarehouse[]>;
+  listForUser(userId: string): Promise<StoredWarehouseForUser[]>;
 
   delete(warehouseId: string): Promise<DeleteWarehouseResult>;
 }

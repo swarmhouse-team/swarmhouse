@@ -1,0 +1,30 @@
+{
+  "name": "@robots/simulation",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
+    "dev": "tsc --watch --preserveWatchOutput",
+    "typecheck": "pnpm test:typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:typecheck": "tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "author": "Ildar",
+  "packageManager": "pnpm@10.34.9",
+  "dependencies": {
+    "@robots/shared": "workspace:*"
+  }
+}

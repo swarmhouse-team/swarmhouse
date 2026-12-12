@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { WarehouseRole } from '../../../domain/enums/warehouse-role';
 import { stubWarehouses } from '../../testing/stub-warehouse-repositories';
 import { ListWarehouses } from './list-warehouses.use-case';
 
@@ -13,6 +14,7 @@ it('queries membership for each caller, including after an empty result', async 
                 name: 'Dock',
                 createdAt: null,
                 updatedAt: null,
+                role: WarehouseRole.OWNER,
               },
             ]
           : [];
@@ -24,6 +26,8 @@ it('queries membership for each caller, including after an empty result', async 
     ['owner', 1],
     ['visitor', 0],
   ] as const) {
-    expect((await query.execute({ actorUserId })).total).toBe(total);
+    const result = await query.execute({ actorUserId });
+    expect(result.total).toBe(total);
+    expect(result.items.map(({ myRole }) => myRole)).toEqual(total ? ['owner'] : []);
   }
 });
