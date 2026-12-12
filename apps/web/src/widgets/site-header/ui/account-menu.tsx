@@ -7,6 +7,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Skeleton,
 } from '@robots/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
@@ -36,7 +37,11 @@ export function AccountMenu() {
     return <SignedInMenu />;
   }
 
-  return <span className="size-9" aria-label={t('session.checking')} role="status" />;
+  return (
+    <div className="flex" aria-label={t('session.checking')} role="status">
+      <Skeleton as="span" variant="circle" className="size-9" />
+    </div>
+  );
 }
 
 function SignedInMenu() {
@@ -60,12 +65,16 @@ function SignedInMenu() {
           aria-label={t('session.accountMenu')}
           disabled={signOut.isPending}
         >
-          <Avatar
-            aria-hidden="true"
-            className="group-hover:bg-primary/10 group-hover:text-primary motion-safe:transition-colors"
-          >
-            {initials || '…'}
-          </Avatar>
+          {profile.isPending ? (
+            <Skeleton as="span" variant="circle" className="size-9 shrink-0" />
+          ) : (
+            <Avatar
+              aria-hidden="true"
+              className="group-hover:bg-primary/10 group-hover:text-primary motion-safe:transition-colors"
+            >
+              {initials || '…'}
+            </Avatar>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

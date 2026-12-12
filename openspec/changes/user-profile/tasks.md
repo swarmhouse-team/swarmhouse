@@ -1,6 +1,6 @@
 # Tasks
 
-This checklist records the profile behavior implemented in SWARMHOUSE-36.
+This checklist records the implemented profile behavior and the remaining review follow-up for SWARMHOUSE-36.
 
 ## 1. Profile data
 
@@ -18,3 +18,9 @@ This checklist records the profile behavior implemented in SWARMHOUSE-36.
 
 - [x] 3.1 Cover profile rendering, loading recovery, and sign-out with frontend tests.
 - [x] 3.2 Cover the authentication guard and the profile API response with existing test suites.
+
+## 4. Shared skeleton follow-up
+
+- [x] 4.1 Add UI-kit tests for skeleton variants, animation, decorative accessibility, and text line counts.
+- [x] 4.2 Add typed HTML element selection to both skeleton components and test the rendered markup.
+- [x] 4.3 Migrate the warehouses list and account avatar placeholders to the shared skeletons and verify their loading states.
