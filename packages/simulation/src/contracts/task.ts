@@ -1,7 +1,3 @@
-import type { TaskStatus } from '@robots/shared';
-
-export type { TaskStatus };
-
 export type TaskPhase = 'TO_PICKUP' | 'LOADING' | 'TO_DELIVERY' | 'UNLOADING';
 
 export type TaskFailureReason = 'NO_PATH';
@@ -55,3 +51,5 @@ export type Task = {
       failureReason: TaskFailureReason;
     }
 );
+
+export type TaskStatus = Task['status'];

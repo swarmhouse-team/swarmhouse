@@ -34,7 +34,11 @@ export function mapThrownError(error: unknown): ThrownErrorMapping | undefined {
     if (error.clientStatus !== undefined) {
       return {
         status: error.clientStatus,
-        body: { code: error.code, message: error.clientMessage ?? error.message },
+        body: {
+          code: error.code,
+          message: error.clientMessage ?? error.message,
+          ...(error.clientDetails ? { details: error.clientDetails } : {}),
+        },
         log: error.logFields && { errorClass: error.name, ...error.logFields },
       };
     }
@@ -48,10 +52,14 @@ export function mapThrownError(error: unknown): ThrownErrorMapping | undefined {
 }
 
 function validation(issues: readonly ZodIssue[]): ThrownErrorMapping {
+  const sameStations = issues.some(
+    (issue) =>
+      issue.code === 'custom' && issue.params?.apiCode === API_ERROR_CODES.TASK_SAME_STATIONS,
+  );
   return {
     status: HttpStatus.BAD_REQUEST,
     body: {
-      code: API_ERROR_CODES.VALIDATION_ERROR,
+      code: sameStations ? API_ERROR_CODES.TASK_SAME_STATIONS : API_ERROR_CODES.VALIDATION_ERROR,
       message: 'Validation failed',
       details: issues.map((issue) => ({
         path: issue.path.join('.'),

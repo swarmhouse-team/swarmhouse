@@ -53,6 +53,12 @@ export interface WarehouseMapRepository {
 
   findByWarehouseId(warehouseId: string): Promise<StoredWarehouseMap | null>;
 
+  /** Keeps the map stable while tasks referencing its stations are created. Requires a transaction. */
+  findMapForTaskCreation(warehouseId: string): Promise<StoredWarehouseMap | null>;
+
+  /** Reserves the map for station removal until the transaction finishes. */
+  findMapForStationRemoval(mapId: string): Promise<StoredWarehouseMap | null>;
+
   save(map: WarehouseMap, expectedVersion: number): Promise<SaveMapResult>;
 
   /**

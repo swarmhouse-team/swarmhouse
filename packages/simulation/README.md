@@ -12,7 +12,7 @@
 
 ## Подключение
 
-Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не имеет runtime-зависимостей от NestJS, Next.js, базы данных, сети или системного времени. Типы `Position` (реэкспорт `WarehouseMapCell` под именем `Position`) и `TaskStatus` переиспользуются из `@robots/shared` через type-only импорты и реэкспорты.
+Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не имеет runtime-зависимостей от NestJS, Next.js, базы данных, сети или системного времени. `Position` реэкспортируется из `@robots/shared` как псевдоним типа `WarehouseMapCell`. `TaskStatus` выводится из контракта задания симуляции.
 
 Из корня репозитория:
 

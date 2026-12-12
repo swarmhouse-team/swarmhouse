@@ -1,3 +1,4 @@
+import type { ApiErrorDetail } from '@robots/shared';
 export type ErrorDetails = Readonly<Record<string, string | number | boolean | null>>;
 
 /**
@@ -6,6 +7,7 @@ export type ErrorDetails = Readonly<Record<string, string | number | boolean | n
  * `logFields` is the only part of an unexposed error that may be logged.
  */
 export type ApplicationErrorPresentation = {
+  readonly clientDetails?: ApiErrorDetail[];
   readonly clientStatus?: number;
   readonly clientMessage?: string;
   readonly logFields?: ErrorDetails;
@@ -14,6 +16,7 @@ export type ApplicationErrorPresentation = {
 export abstract class ApplicationError extends Error {
   readonly code: string;
   readonly details?: ErrorDetails;
+  readonly clientDetails?: ApiErrorDetail[];
   readonly clientStatus?: number;
   readonly clientMessage?: string;
   readonly logFields?: ErrorDetails;
@@ -31,6 +34,7 @@ export abstract class ApplicationError extends Error {
     if (details !== undefined) {
       this.details = Object.freeze({ ...details });
     }
+    if (presentation?.clientDetails) this.clientDetails = presentation.clientDetails;
     if (presentation?.clientStatus !== undefined) {
       this.clientStatus = presentation.clientStatus;
     }

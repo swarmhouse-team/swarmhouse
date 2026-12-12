@@ -1,3 +1,4 @@
+import { CqrsModule } from '@nestjs/cqrs';
 import { io, type Socket } from 'socket.io-client';
 import { SOCKET_ENGINE_PATH, WAREHOUSE_REALTIME_EVENTS as events } from '@robots/shared';
 import { AppSocketIoAdapter } from '../../../src/common/socket/app-socket-io.adapter';
@@ -60,6 +61,7 @@ describe('warehouse HTTP on the test database', () => {
           ignoreEnvFile: true,
           load: [() => ({ JWT_ACCESS_SECRET: 'fixture-secret', JWT_ACCESS_TTL: '5m' })],
         }),
+        CqrsModule.forRoot(),
         WarehouseModule,
       ],
       providers: [...httpProviders],

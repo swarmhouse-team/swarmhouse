@@ -1,3 +1,4 @@
+import { CqrsModule } from '@nestjs/cqrs';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
@@ -8,9 +9,11 @@ import { ExampleModule } from './example/example.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
+import { TasksModule } from './modules/tasks/tasks.module';
 
 @Module({
   imports: [
+    CqrsModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
@@ -20,6 +23,7 @@ import { WarehouseModule } from './modules/warehouse/warehouse.module';
     }),
     PrismaModule,
     WarehouseModule,
+    TasksModule,
     HealthModule,
     AuthModule,
     ExampleModule,
