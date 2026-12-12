@@ -6,15 +6,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { createSimulation, step, type SimulationState } from '@robots/simulation';
 
-import { SimulationStateCorruptError } from '../../application/errors/simulation-state-corrupt.error';
+import { SimulationStateCorruptError } from '../../../application/errors/simulation-state-corrupt.error';
 
 import type {
   ErrorSimulationRun,
   PausedSimulationRun,
   RunningSimulationRun,
-} from '../../domain/simulation-run';
+} from '../../../domain/simulation-run';
 
-import { simulationRedisClientOptions } from './redis-client.options';
+import { simulationRedisClientOptions } from '../connection/redis-client.options';
 import { RedisSimulationStateStore } from './redis-simulation-state.store';
 
 const REDIS_URL = process.env.SIMULATION_TEST_REDIS_URL;

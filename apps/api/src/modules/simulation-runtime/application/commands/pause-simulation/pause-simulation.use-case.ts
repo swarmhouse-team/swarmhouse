@@ -6,11 +6,21 @@ import type { PausedSimulationRun } from '../../../domain/simulation-run';
 
 import { SimulationInvalidTransitionError, SimulationStateConflictError } from '../../errors';
 
-import type { SimulationRunnerPort, SimulationStateStore } from '../../ports';
+import type {
+  SimulationExecution,
+  SimulationExecutionEventsPublisher,
+  SimulationRunnerPort,
+  SimulationStateStore,
+} from '../../ports';
 
 import { executeStoreOperation, type SimulationLockService } from '../../services';
 
 import type { PauseSimulationInput, PauseSimulationResult } from './pause-simulation.types';
+
+type PauseOutcome = Readonly<{
+  result: PauseSimulationResult;
+  stoppedExecution: SimulationExecution | null;
+}>;
 
 export class PauseSimulation {
   constructor(
@@ -19,6 +29,7 @@ export class PauseSimulation {
     private readonly lock: SimulationLockService,
     private readonly runner: SimulationRunnerPort,
     private readonly logger: LoggerPort,
+    private readonly publisher: SimulationExecutionEventsPublisher,
   ) {}
 
   async execute(input: PauseSimulationInput): Promise<PauseSimulationResult> {
@@ -26,7 +37,7 @@ export class PauseSimulation {
 
     await this.warehouseAccess.requireOwner(warehouseId, actorUserId);
 
-    return this.lock.withLock(warehouseId, async (token) => {
+    const outcome = await this.lock.withLock<PauseOutcome>(warehouseId, async (token) => {
       const current = await executeStoreOperation(this.logger, warehouseId, 'pause', 'read', () =>
         this.store.get(warehouseId),
       );
@@ -36,7 +47,10 @@ export class PauseSimulation {
       }
 
       if (current.status === 'paused') {
-        return this.toResult(current);
+        return {
+          result: this.toResult(current),
+          stoppedExecution: null,
+        };
       }
 
       if (current.status === 'error') {
@@ -58,24 +72,48 @@ export class PauseSimulation {
         throw new SimulationStateConflictError(warehouseId, result);
       }
 
+      const execution: SimulationExecution = {
+        warehouseId: current.warehouseId,
+        id: current.id,
+        executionId: current.executionId,
+        ownerInstanceId: current.ownerInstanceId,
+      };
+
       try {
-        this.runner.stop({
-          warehouseId: current.warehouseId,
-          id: current.id,
-          executionId: current.executionId,
-          ownerInstanceId: current.ownerInstanceId,
-        });
+        this.runner.stop(execution);
       } catch {
         this.logger.warn('simulation.pause.runner_stop_failed', {
           warehouseId,
-          runId: current.id,
-          executionId: current.executionId,
-          ownerInstanceId: current.ownerInstanceId,
+          runId: execution.id,
+          executionId: execution.executionId,
+          ownerInstanceId: execution.ownerInstanceId,
         });
       }
 
-      return this.toResult(next);
+      return {
+        result: this.toResult(next),
+        stoppedExecution: execution,
+      };
     });
+
+    if (outcome.stoppedExecution !== null) {
+      await this.publishStopped(outcome.stoppedExecution);
+    }
+
+    return outcome.result;
+  }
+
+  private async publishStopped(execution: SimulationExecution): Promise<void> {
+    try {
+      await this.publisher.publishStopped(execution);
+    } catch {
+      this.logger.warn('simulation.pause.publish_stopped_failed', {
+        warehouseId: execution.warehouseId,
+        runId: execution.id,
+        executionId: execution.executionId,
+        ownerInstanceId: execution.ownerInstanceId,
+      });
+    }
   }
 
   private toResult(run: PausedSimulationRun): PauseSimulationResult {

@@ -14,16 +14,35 @@ import { WarehouseModule } from '../warehouse/warehouse.module';
 import { WarehouseAccess } from '../warehouse/application/warehouse-access';
 import { GetWarehouseMap } from '../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
 
-import { SimulationStateStore, SimulationRunnerPort } from './application/ports';
+import {
+  SimulationStateStore,
+  SimulationRunnerPort,
+  SimulationExecutionEventsPublisher,
+} from './application/ports';
+
 import { SimulationLockService } from './application/services';
+
 import { StartSimulation, PauseSimulation, StopSimulation } from './application/commands';
 
-import { simulationRedisClientOptions } from './infrastructure/redis/redis-client.options';
-import { SimulationRedisConnection } from './infrastructure/redis/simulation-redis.connection';
-import { RedisSimulationStateStore } from './infrastructure/redis/redis-simulation-state.store';
+import {
+  RedisSimulationStateStore,
+  RedisSimulationExecutionEventsPublisher,
+  RedisSimulationExecutionEventsSubscriber,
+  simulationRedisClientOptions,
+  simulationRedisSubscriberClientOptions,
+  SimulationRedisConnection,
+} from './infrastructure/redis';
 
 import { SimulationRunner } from './infrastructure/runner/simulation-runner';
 import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation-owner-instance-id';
+
+function getExecutionEventsChannel(config: ConfigService<Env, true>): string {
+  const keyPrefix = config.get('SIMULATION_KEY_PREFIX', {
+    infer: true,
+  });
+
+  return `${keyPrefix.replace(/:+$/, '')}:execution-events`;
+}
 
 @Module({
   imports: [ConfigModule, WarehouseModule],
@@ -103,10 +122,55 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         return new SimulationRunner(store, ids, logger, ownerInstanceId, tickIntervalMs);
       },
     },
+
     {
       provide: SimulationRunnerPort,
       useExisting: SimulationRunner,
     },
+
+    {
+      provide: SimulationExecutionEventsPublisher,
+
+      inject: [ConfigService, SimulationRedisConnection],
+
+      useFactory: (
+        config: ConfigService<Env, true>,
+        connection: SimulationRedisConnection,
+      ): SimulationExecutionEventsPublisher => {
+        return new RedisSimulationExecutionEventsPublisher(
+          () => connection.getClient(),
+          getExecutionEventsChannel(config),
+        );
+      },
+    },
+
+    {
+      provide: RedisSimulationExecutionEventsSubscriber,
+
+      inject: [ConfigService, SimulationRunnerPort, NestjsLogger, SIMULATION_OWNER_INSTANCE_ID],
+
+      useFactory: (
+        config: ConfigService<Env, true>,
+        runner: SimulationRunnerPort,
+        logger: NestjsLogger,
+        ownerInstanceId: string,
+      ): RedisSimulationExecutionEventsSubscriber => {
+        const url = config.get('SIMULATION_REDIS_URL', {
+          infer: true,
+        });
+
+        const redis = url ? new Redis(url, simulationRedisSubscriberClientOptions()) : null;
+
+        return new RedisSimulationExecutionEventsSubscriber(
+          redis,
+          getExecutionEventsChannel(config),
+          runner,
+          logger,
+          ownerInstanceId,
+        );
+      },
+    },
+
     {
       provide: SimulationLockService,
 
@@ -163,6 +227,7 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         );
       },
     },
+
     {
       provide: PauseSimulation,
 
@@ -172,6 +237,7 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         SimulationLockService,
         SimulationRunnerPort,
         NestjsLogger,
+        SimulationExecutionEventsPublisher,
       ],
 
       useFactory: (
@@ -180,8 +246,9 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         lock: SimulationLockService,
         runner: SimulationRunnerPort,
         logger: NestjsLogger,
+        publisher: SimulationExecutionEventsPublisher,
       ): PauseSimulation => {
-        return new PauseSimulation(warehouseAccess, store, lock, runner, logger);
+        return new PauseSimulation(warehouseAccess, store, lock, runner, logger, publisher);
       },
     },
 
@@ -194,6 +261,7 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         SimulationLockService,
         SimulationRunnerPort,
         NestjsLogger,
+        SimulationExecutionEventsPublisher,
       ],
 
       useFactory: (
@@ -202,8 +270,9 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         lock: SimulationLockService,
         runner: SimulationRunnerPort,
         logger: NestjsLogger,
+        publisher: SimulationExecutionEventsPublisher,
       ): StopSimulation => {
-        return new StopSimulation(warehouseAccess, store, lock, runner, logger);
+        return new StopSimulation(warehouseAccess, store, lock, runner, logger, publisher);
       },
     },
   ],

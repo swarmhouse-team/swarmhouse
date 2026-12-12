@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IdGenerator } from '../../../../../common/application/id-generator';
 import type { LoggerPort } from '../../../../../common/application/logger.port';
-
 import type { WarehouseAccess } from '../../../../warehouse/application/warehouse-access';
 import { WarehouseForbiddenError } from '../../../../warehouse/application/errors/application.errors';
 
@@ -23,6 +22,7 @@ import { SimulationStoreUnavailableError } from '../../errors/simulation-store-u
 
 import { toSimulationInitConfig } from '../../mapping/warehouse-map.mapper';
 
+import type { SimulationExecutionEventsPublisher } from '../../ports/simulation-execution-events.publisher';
 import type { SimulationRunnerPort } from '../../ports/simulation-runner.port';
 import type { SimulationStateStore } from '../../ports/simulation-state.store';
 
@@ -209,15 +209,22 @@ function setup(initial: SimulationRun | null = makeRunningRun()) {
     stop: vi.fn<SimulationRunnerPort['stop']>(),
   } satisfies SimulationRunnerPort;
 
+  const publisher = {
+    publishStopped: vi
+      .fn<SimulationExecutionEventsPublisher['publishStopped']>()
+      .mockResolvedValue(undefined),
+  } satisfies SimulationExecutionEventsPublisher;
+
   const lock = new SimulationLockService(store, ids, logger);
 
-  const useCase = new PauseSimulation(warehouseAccess, store, lock, runner, logger);
+  const useCase = new PauseSimulation(warehouseAccess, store, lock, runner, logger, publisher);
 
   return {
     useCase,
     warehouseAccess,
     store,
     runner,
+    publisher,
     ids,
     logger,
     getCurrent: () => current,
@@ -294,6 +301,13 @@ describe('PauseSimulation', () => {
         ownerInstanceId: running.ownerInstanceId,
       });
 
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: running.id,
+        executionId: running.executionId,
+        ownerInstanceId: running.ownerInstanceId,
+      });
+
       expect(ctx.runner.start).not.toHaveBeenCalled();
       expect(ctx.ids.next).toHaveBeenCalledTimes(1);
 
@@ -338,6 +352,13 @@ describe('PauseSimulation', () => {
         ownerInstanceId: 'api-instance-2',
       });
 
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: running.id,
+        executionId: running.executionId,
+        ownerInstanceId: 'api-instance-2',
+      });
+
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.store.release).toHaveBeenCalledTimes(1);
     });
@@ -360,6 +381,8 @@ describe('PauseSimulation', () => {
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
 
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
       expect(ctx.runner.start).not.toHaveBeenCalled();
 
       expect(ctx.ids.next).toHaveBeenCalledTimes(1);
@@ -383,6 +406,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       expect(ctx.store.release).toHaveBeenCalledTimes(1);
     });
@@ -403,6 +427,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       expect(ctx.store.release).toHaveBeenCalledTimes(1);
     });
@@ -430,6 +455,8 @@ describe('PauseSimulation', () => {
       expect(ctx.store.release).not.toHaveBeenCalled();
 
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
     });
   });
 
@@ -458,6 +485,8 @@ describe('PauseSimulation', () => {
       expect(ctx.store.release).not.toHaveBeenCalled();
 
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
     });
 
     it('returns a store unavailable error when acquisition fails', async () => {
@@ -479,6 +508,8 @@ describe('PauseSimulation', () => {
       expect(ctx.store.release).not.toHaveBeenCalled();
 
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
     });
 
     it('wraps a store read failure and releases the lock', async () => {
@@ -495,6 +526,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.pause.store_failure', {
         warehouseId: WAREHOUSE_ID,
@@ -515,6 +547,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       expect(ctx.logger.error).toHaveBeenCalledWith('simulation.pause.state_corrupt', {
         warehouseId: WAREHOUSE_ID,
@@ -552,6 +585,8 @@ describe('PauseSimulation', () => {
 
         expect(ctx.runner.stop).not.toHaveBeenCalled();
 
+        expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+
         expect(ctx.store.release).toHaveBeenCalledTimes(1);
       },
     );
@@ -571,6 +606,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.pause.store_failure', {
         warehouseId: WAREHOUSE_ID,
@@ -604,6 +640,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       expect(ctx.store.release).toHaveBeenCalledTimes(1);
     });
@@ -632,6 +669,7 @@ describe('PauseSimulation', () => {
 
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledTimes(1);
 
       expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.pause.runner_stop_failed', {
         warehouseId: WAREHOUSE_ID,
@@ -657,6 +695,7 @@ describe('PauseSimulation', () => {
       });
 
       expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledTimes(1);
 
       expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.lock.release_failed', {
         warehouseId: WAREHOUSE_ID,
@@ -681,6 +720,7 @@ describe('PauseSimulation', () => {
       expect(ctx.store.get).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
 
       const stepped = step(running.state);
 
@@ -718,6 +758,7 @@ describe('PauseSimulation', () => {
       expect(ctx.store.get).toHaveBeenCalledTimes(1);
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
       expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledTimes(1);
       expect(ctx.store.release).toHaveBeenCalledTimes(2);
     });
 
@@ -740,10 +781,89 @@ describe('PauseSimulation', () => {
       expect(ctx.store.get).toHaveBeenCalledTimes(2);
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledTimes(1);
       expect(ctx.store.release).toHaveBeenCalledTimes(2);
 
       expect(ctx.getCurrent()).toMatchObject({
         status: 'paused',
+      });
+    });
+  });
+
+  describe('execution stopped notification', () => {
+    it('publishes only after the lock release attempt completes', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+
+      const originalRelease = ctx.store.release.getMockImplementation();
+
+      if (!originalRelease) {
+        throw new Error('Expected lock release implementation');
+      }
+
+      let finishRelease!: () => void;
+
+      const releaseGate = new Promise<void>((resolve) => {
+        finishRelease = resolve;
+      });
+
+      ctx.store.release.mockImplementationOnce(async (warehouseId, token) => {
+        await releaseGate;
+
+        return originalRelease(warehouseId, token);
+      });
+
+      const pendingPause = ctx.useCase.execute(INPUT);
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      const releaseCallsBeforeCompletion = ctx.store.release.mock.calls.length;
+      const publicationCallsBeforeRelease = ctx.publisher.publishStopped.mock.calls.length;
+
+      finishRelease();
+
+      await expect(pendingPause).resolves.toMatchObject({
+        status: 'paused',
+      });
+
+      expect(releaseCallsBeforeCompletion).toBe(1);
+      expect(publicationCallsBeforeRelease).toBe(0);
+
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: running.id,
+        executionId: running.executionId,
+        ownerInstanceId: running.ownerInstanceId,
+      });
+    });
+
+    it('preserves a successful pause when event publication fails', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+
+      ctx.publisher.publishStopped.mockRejectedValueOnce(new Error('Redis publication failed'));
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: running.id,
+        status: 'paused',
+      });
+
+      expect(ctx.getCurrent()).toMatchObject({
+        status: 'paused',
+        state: running.state,
+      });
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      expect(ctx.publisher.publishStopped).toHaveBeenCalledTimes(1);
+
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.pause.publish_stopped_failed', {
+        warehouseId: WAREHOUSE_ID,
+        runId: running.id,
+        executionId: running.executionId,
+        ownerInstanceId: running.ownerInstanceId,
       });
     });
   });

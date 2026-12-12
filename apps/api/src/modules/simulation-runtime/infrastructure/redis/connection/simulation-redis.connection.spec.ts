@@ -2,7 +2,7 @@ import Redis from 'ioredis';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { SimulationStoreUnavailableError } from '../../application/errors/simulation-store-unavailable.error';
+import { SimulationStoreUnavailableError } from '../../../application/errors/simulation-store-unavailable.error';
 
 import { simulationRedisClientOptions } from './redis-client.options';
 import { SimulationRedisConnection } from './simulation-redis.connection';

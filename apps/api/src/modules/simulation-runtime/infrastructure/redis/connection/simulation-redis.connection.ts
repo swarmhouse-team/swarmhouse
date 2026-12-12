@@ -1,7 +1,7 @@
 import type { OnModuleDestroy } from '@nestjs/common';
 import type Redis from 'ioredis';
 
-import { SimulationStoreUnavailableError } from '../../application/errors/simulation-store-unavailable.error';
+import { SimulationStoreUnavailableError } from '../../../application/errors/simulation-store-unavailable.error';
 
 export class SimulationRedisConnection implements OnModuleDestroy {
   private connecting: Promise<Redis> | null = null;
