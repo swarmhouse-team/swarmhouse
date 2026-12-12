@@ -34,11 +34,6 @@ export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 
 export const registerResponseSchema = z.object({
   id: z.uuid(),
-  profile: z.object({
-    firstName: z.string(),
-    lastName: z.string(),
-    photoId: z.string().nullable(),
-  }),
 });
 
 export type RegisterResponse = z.infer<typeof registerResponseSchema>;

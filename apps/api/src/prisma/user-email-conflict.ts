@@ -6,7 +6,7 @@ function isEmailFieldList(fields: unknown): boolean {
   return Array.isArray(fields) && fields.length === 1 && fields[0] === 'email';
 }
 
-/** Identifies the email constraint even when User is written through a nested Prisma operation. */
+/** Identifies the User.email constraint across Prisma error formats. */
 export function isUserEmailConflict(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
     return false;

@@ -15,7 +15,6 @@ import { disconnectTestPrisma, getTestPrisma } from '../support/test-database';
 
 const emailPrefix = `registration-${randomUUID()}`;
 const password = '  registration password  ';
-const emptyProfile = { firstName: '', lastName: '', photoId: null };
 
 describe('registration HTTP on PostgreSQL', () => {
   let app: INestApplication;
@@ -54,21 +53,21 @@ describe('registration HTTP on PostgreSQL', () => {
     return request(app.getHttpServer()).post('/api/auth/register').send(body);
   }
 
-  it('creates an empty profile and a hash, then starts the session only at login', async () => {
+  it('creates an account with a hash, then starts the session only at login', async () => {
     const email = `${emailPrefix}+success@example.com`;
     const suppliedEmail = ` ${email.toUpperCase()} `;
     const response = await register({ email: suppliedEmail, password }).expect(201);
     const { id } = registerResponseSchema.parse(response.body);
-    expect(response.body).toEqual({ id, profile: emptyProfile });
+    expect(response.body).toEqual({ id });
     expect(response.headers).not.toHaveProperty('set-cookie');
 
     const prisma = getTestPrisma();
     const user = await prisma.user.findUniqueOrThrow({
       where: { id },
-      include: { profile: true, sessions: true },
+      include: { sessions: true },
     });
     expect(user.email).toBe(email);
-    expect(user.profile).toEqual({ userId: id, ...emptyProfile });
+    expect(user.name).toBe('');
     expect(user.sessions).toEqual([]);
     expect(user.passwordHash).toMatch(/^\$argon2id\$/);
     expect(await verify(user.passwordHash, password)).toBe(true);
@@ -103,14 +102,11 @@ describe('registration HTTP on PostgreSQL', () => {
     ).toBe(0);
   });
 
-  it('rejects a normalized duplicate without changing the existing user or profile', async () => {
+  it('rejects a normalized duplicate without changing the existing user', async () => {
     const email = `${emailPrefix}+duplicate@example.com`;
     const prisma = getTestPrisma();
     await register({ email, password }).expect(201);
-    const before = await prisma.user.findUniqueOrThrow({
-      where: { email },
-      include: { profile: true },
-    });
+    const before = await prisma.user.findUniqueOrThrow({ where: { email } });
     const response = await register({
       email: ` ${email.toUpperCase()} `,
       password: 'a different password',
@@ -120,12 +116,10 @@ describe('registration HTTP on PostgreSQL', () => {
       code: 'CONFLICT',
       message: 'Регистрация с этим адресом недоступна',
     });
-    expect(await prisma.user.findUnique({ where: { email }, include: { profile: true } })).toEqual(
-      before,
-    );
+    expect(await prisma.user.findUnique({ where: { email } })).toEqual(before);
   });
 
-  it('keeps only one account and profile when two requests race', async () => {
+  it('keeps only one account when two requests race', async () => {
     const email = `${emailPrefix}+concurrent@example.com`;
     const responses = await Promise.all([
       register({ email, password }),
@@ -133,19 +127,17 @@ describe('registration HTTP on PostgreSQL', () => {
     ]);
 
     expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
-    expect(
-      await getTestPrisma().user.findMany({ where: { email }, include: { profile: true } }),
-    ).toEqual([expect.objectContaining({ profile: expect.objectContaining(emptyProfile) })]);
+    expect(await getTestPrisma().user.count({ where: { email } })).toBe(1);
   });
 
-  it('rolls back the account on a database profile error and allows a retry', async () => {
+  it('logs safe diagnostics when the database rejects the insert and allows a retry', async () => {
     const email = `${emailPrefix}+retry@example.com`;
     const prisma = getTestPrisma();
-    const errorLog = vi.spyOn(Logger.prototype, 'error');
-    // NOT VALID skips existing rows but PostgreSQL enforces the constraint on the new profile.
+    // NOT VALID skips existing rows but PostgreSQL enforces the constraint on new users.
     await prisma.$executeRaw`
-      ALTER TABLE "Profile" ADD CONSTRAINT "registration_test_reject_profile" CHECK (false) NOT VALID
+      ALTER TABLE "User" ADD CONSTRAINT "registration_test_reject_user" CHECK (false) NOT VALID
     `;
+    const errorLog = vi.spyOn(Logger.prototype, 'error');
     try {
       const response = await register({ email, password }).expect(500);
       expect(response.body).toEqual({
@@ -153,15 +145,20 @@ describe('registration HTTP on PostgreSQL', () => {
         message: 'Не удалось завершить регистрацию. Попробуйте ещё раз.',
       });
       expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
-      expect(errorLog).toHaveBeenCalled();
-      const logs = JSON.stringify(errorLog.mock.calls);
-      expect(logs).not.toContain(password);
-      expect(logs).not.toContain('$argon2id$');
-      expect(logs).not.toContain('registration_test_reject_profile');
+      expect(errorLog.mock.calls).toEqual([
+        [
+          {
+            errorClass: 'RegistrationFailedError',
+            stage: 'create_user',
+            errorName: 'PrismaClientKnownRequestError',
+            errorCode: expect.stringMatching(/^P\d{4}$/),
+          },
+        ],
+      ]);
     } finally {
       errorLog.mockRestore();
       await prisma.$executeRaw`
-        ALTER TABLE "Profile" DROP CONSTRAINT "registration_test_reject_profile"
+        ALTER TABLE "User" DROP CONSTRAINT "registration_test_reject_user"
       `;
     }
     await register({ email, password }).expect(201);

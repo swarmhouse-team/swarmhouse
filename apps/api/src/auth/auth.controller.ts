@@ -46,7 +46,7 @@ export class AuthController {
   @Post('register')
   @ApiCreatedResponse({
     type: RegisterResponseDto,
-    description: 'Учётная запись и пустой профиль созданы. Для начала сессии войдите отдельно.',
+    description: 'Учётная запись создана. Для начала сессии войдите отдельно.',
   })
   @ApiBadRequestResponse({ type: AuthErrorDto, description: 'Некорректный email или пароль' })
   @ApiConflictResponse({ type: AuthErrorDto, description: 'Регистрация с этим адресом недоступна' })

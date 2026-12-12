@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
@@ -8,7 +8,7 @@ import { hash } from 'argon2';
 import cookieParser from 'cookie-parser';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { httpProviders } from '../common/http/http.providers';
 import type { User } from '../generated/prisma/client';
@@ -17,6 +17,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from '../common/auth/auth.guard';
 import { AuthService } from './auth.service';
+
+vi.mock('argon2', async (importOriginal) => {
+  const argon2 = await importOriginal<typeof import('argon2')>();
+  return { ...argon2, hash: vi.fn(argon2.hash) };
+});
 
 const PASSWORD = '123456';
 const USER: User = {
@@ -116,7 +121,7 @@ describe('Аутентификация: HTTP', () => {
       },
     });
     expect(document.components?.schemas?.RegisterResponseDto).toMatchObject({
-      required: ['id', 'profile'],
+      required: ['id'],
     });
   });
 
@@ -128,6 +133,36 @@ describe('Аутентификация: HTTP', () => {
       .expect(400);
 
     expect(response.body).toEqual({ code: 'BAD_REQUEST', message: 'Некорректный запрос' });
+  });
+
+  it('logs only safe diagnostics when hashing fails', async () => {
+    const password = 'registration-password';
+    const email = 'registration@example.com';
+    vi.mocked(hash).mockRejectedValueOnce(new TypeError(`Failed to hash ${password} for ${email}`));
+    const errorLog = vi.spyOn(Logger.prototype, 'error');
+    try {
+      const response = await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .send({ email, password })
+        .expect(500);
+
+      expect(response.body).toEqual({
+        code: 'INTERNAL_ERROR',
+        message: 'Не удалось завершить регистрацию. Попробуйте ещё раз.',
+      });
+      expect(errorLog.mock.calls).toEqual([
+        [
+          {
+            errorClass: 'RegistrationFailedError',
+            stage: 'hash_password',
+            errorName: 'TypeError',
+            errorCode: null,
+          },
+        ],
+      ]);
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   it.each([

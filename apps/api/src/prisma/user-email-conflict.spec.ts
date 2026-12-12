@@ -18,7 +18,7 @@ describe('isUserEmailConflict', () => {
     [
       'PostgreSQL adapter constraint index',
       {
-        modelName: 'Profile',
+        modelName: 'User',
         driverAdapterError: { cause: { constraint: { index: 'User_email_key' } } },
       },
     ],
@@ -33,7 +33,10 @@ describe('isUserEmailConflict', () => {
   it.each([
     ['primary key', { target: ['id'] }],
     ['composite unique key', { target: ['email', 'name'] }],
-    ['profile index', { driverAdapterError: { cause: { constraint: { index: 'Profile_pkey' } } } }],
+    [
+      'user primary key index',
+      { driverAdapterError: { cause: { constraint: { index: 'User_pkey' } } } },
+    ],
     ['missing metadata', undefined],
     ['unexpected metadata', { driverAdapterError: { cause: { constraint: 'unknown' } } }],
   ])('does not classify %s as an email conflict', (_description, meta) => {

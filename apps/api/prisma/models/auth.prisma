@@ -3,17 +3,8 @@ model User {
   email        String           @unique
   passwordHash String
   name         String
-  profile      Profile?
   memberships  WarehouseMember[]
   sessions     RefreshSession[]
-}
-
-model Profile {
-  userId    String  @id
-  firstName String  @default("")
-  lastName  String  @default("")
-  photoId   String?
-  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model RefreshSession {
