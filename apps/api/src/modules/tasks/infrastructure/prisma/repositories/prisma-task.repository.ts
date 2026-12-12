@@ -1,11 +1,11 @@
-import type { ListTasksQuery, Task } from '@robots/shared';
-import type { PrismaTransaction } from '../../../common/infrastructure/prisma-transaction';
-import type { TaskRecord } from '../../../generated/prisma/client';
-import type { NewTask, TaskRepository } from '../application/ports/repositories/task.repository';
+import type { ListTasksQuery } from '@robots/shared';
+import type { PrismaTransaction } from '../../../../../common/infrastructure/prisma-transaction';
+import type { TaskRecord } from '../../../../../generated/prisma/client';
+import type { TaskRepository } from '../../../application/ports/repositories/task.repository';
+import type { Task as PlannedTask } from '../../../domain/entities/task';
+import { toTaskResponse, toTaskRow } from '../mapping/task.mapper';
 
-function present({ idempotencyKey: _key, createdAt, ...fields }: TaskRecord): Task {
-  return { ...fields, createdAt: createdAt.toISOString() };
-}
+type TaskPageRow = { total: bigint } & (Omit<TaskRecord, 'idempotencyKey'> | { id: null });
 
 export class PrismaTaskRepository implements TaskRepository {
   constructor(private readonly tx: PrismaTransaction) {}
@@ -13,14 +13,14 @@ export class PrismaTaskRepository implements TaskRepository {
     const row = await this.tx.db.taskRecord.findUnique({
       where: { warehouseId_createdBy_idempotencyKey: { warehouseId, createdBy, idempotencyKey } },
     });
-    return row ? present(row) : null;
+    return row ? toTaskResponse(row) : null;
   }
-  async insertIfAbsent(input: NewTask) {
+  async insertIfAbsent(task: PlannedTask) {
     const [row] = await this.tx.db.taskRecord.createManyAndReturn({
-      data: [input],
+      data: [toTaskRow(task)],
       skipDuplicates: true,
     });
-    return row ? present(row) : null;
+    return row ? toTaskResponse(row) : null;
   }
   async delete(warehouseId: string, id: string) {
     const result = await this.tx.db.taskRecord.deleteMany({ where: { warehouseId, id } });
@@ -28,9 +28,7 @@ export class PrismaTaskRepository implements TaskRepository {
   }
   async list(warehouseId: string, { limit, offset }: ListTasksQuery) {
     // One statement gives the count and page the same READ COMMITTED snapshot, even past the last page.
-    const rows = await this.tx.db.$queryRaw<
-      Array<Omit<TaskRecord, 'idempotencyKey'> & { total: bigint }>
-    >`
+    const rows = await this.tx.db.$queryRaw<TaskPageRow[]>`
  SELECT counts.total, p.id, p.warehouse_id AS "warehouseId",
  p.from_station_id AS "fromStationId", p.to_station_id AS "toStationId",
  p.from_station_name AS "fromStationName", p.to_station_name AS "toStationName",
@@ -41,9 +39,7 @@ export class PrismaTaskRepository implements TaskRepository {
  ORDER BY p.created_at DESC, p.id DESC`;
     return {
       total: Number(rows[0]?.total ?? 0),
-      items: rows.flatMap(({ total: _total, createdAt, ...task }) =>
-        task.id === null ? [] : [{ ...task, createdAt: createdAt.toISOString() }],
-      ),
+      items: rows.flatMap((row) => (row.id === null ? [] : [toTaskResponse(row)])),
     };
   }
 }

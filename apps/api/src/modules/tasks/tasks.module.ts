@@ -1,11 +1,11 @@
 import { TaskNotifier } from './application/ports/system/task-notifier';
-import { SocketIoTaskNotifier } from './infrastructure/socket-io-task-notifier';
+import { SocketIoTaskNotifier } from './infrastructure/realtime/socket-io-task-notifier';
 import { TasksController } from './presentation/http/tasks.controller';
 import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtime.module';
 import {
   CountStationReferencesHandler,
   ReleaseStationReferencesHandler,
-} from './infrastructure/station-reference.handlers';
+} from './infrastructure/prisma/handlers/station-reference.handlers';
 import { Module } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 import { TransactionModule } from '../../common/transaction.module';
@@ -17,7 +17,7 @@ import { CreateTask } from './application/commands/create-task/create-task.use-c
 import { DeleteTask } from './application/commands/delete-task/delete-task.use-case';
 import { ListTasks } from './application/queries/list-tasks/list-tasks.use-case';
 import { TaskRepository } from './application/ports/repositories/task.repository';
-import { PrismaTaskRepository } from './infrastructure/prisma-task.repository';
+import { PrismaTaskRepository } from './infrastructure/prisma/repositories/prisma-task.repository';
 
 @Module({
   imports: [WarehouseRealtimeModule, WarehouseModule, TransactionModule],

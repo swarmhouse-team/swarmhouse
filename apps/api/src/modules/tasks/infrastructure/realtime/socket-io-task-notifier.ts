@@ -4,9 +4,9 @@ import {
   type TaskCreatedEvent,
   type TaskDeletedEvent,
 } from '@robots/shared';
-import { Transaction } from '../../../common/application/transaction';
-import { WarehouseRoomPublisher } from '../../warehouse-realtime/warehouse-room.publisher';
-import type { TaskNotifier } from '../application/ports/system/task-notifier';
+import { Transaction } from '../../../../common/application/transaction';
+import { WarehouseRoomPublisher } from '../../../warehouse-realtime/warehouse-room.publisher';
+import type { TaskNotifier } from '../../application/ports/system/task-notifier';
 
 @Injectable()
 export class SocketIoTaskNotifier implements TaskNotifier {
