@@ -1,0 +1,39 @@
+import { screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+
+import ru from '@locales/ru.json';
+import { renderWithProviders } from '@/shared/lib/test-utils';
+
+import { MapEditor } from './map-editor';
+
+const m = ru.mapEditor;
+
+vi.mock('@/shared/i18n/routing/navigation', () => ({
+  Link: (props: ComponentProps<'a'>) => <a {...props} />,
+  usePathname: () => '/',
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+
+describe('MapEditor', () => {
+  it('принимает roomId из пропсов', () => {
+    const { container } = renderWithProviders(<MapEditor roomId="room-42" />);
+
+    expect(container.querySelector('[data-room-id="room-42"]')).toBeInTheDocument();
+  });
+
+  it('рендерит шапку с названием, статусом сохранения и кнопкой «Сохранить»', () => {
+    renderWithProviders(<MapEditor roomId="room-1" />);
+
+    expect(screen.getByText(m.warehouseName)).toBeInTheDocument();
+    expect(screen.getByText(m.saveState.saved)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: m.save })).toBeDisabled();
+  });
+
+  it('рендерит панель с вкладками редактора', () => {
+    renderWithProviders(<MapEditor roomId="room-1" />);
+
+    expect(screen.getByRole('complementary', { name: m.panel.label })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: m.panel.tabs.add })).toBeInTheDocument();
+  });
+});
