@@ -38,6 +38,7 @@ export {
   type HeadingSize,
 } from './components/heading';
 export { Text, textVariants, type TextElement, type TextProps } from './components/text';
+export { TextLink, textLinkVariants, type TextLinkProps } from './components/text-link';
 export {
   DropdownMenu,
   DropdownMenuContent,
