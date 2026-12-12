@@ -1,5 +1,5 @@
 {
-  "watch": ["dist", "../../packages/shared/dist"],
+  "watch": ["dist", "../../packages/shared/dist", "../../packages/simulation/dist"],
   "ext": "js,cjs",
   "delay": 500,
   "exec": "node --enable-source-maps dist/main.js"

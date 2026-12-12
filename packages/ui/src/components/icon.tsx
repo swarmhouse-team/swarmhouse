@@ -46,6 +46,31 @@ const iconPaths = {
       <path d="M12 5v14" />
     </>
   ),
+  eraser: (
+    <>
+      <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+      <path d="M22 21H7" />
+      <path d="m5 11 9 9" />
+    </>
+  ),
+  obstacle: <rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" stroke="none" />,
+  robot: (
+    <>
+      <path d="M12 8V4H8" />
+      <rect width="16" height="12" x="4" y="8" rx="2" />
+      <path d="M2 14h2" />
+      <path d="M20 14h2" />
+      <path d="M15 13v2" />
+      <path d="M9 13v2" />
+    </>
+  ),
+  select: <path d="m4 4 7.07 17 2.51-7.39L21 11.07z" />,
+  station: (
+    <>
+      <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+      <line x1="4" x2="4" y1="22" y2="15" />
+    </>
+  ),
   x: <path d="M18 6 6 18M6 6l12 12" />,
 } as const;
 
