@@ -19,6 +19,9 @@ const envSchema = z.object({
   SIMULATION_REDIS_URL: z.string().optional(),
   SIMULATION_KEY_PREFIX: z.string().default('simulation-runtime:'),
   SIMULATION_LOCK_TTL_MS: z.string().default('10000'),
+  SIMULATION_TICK_INTERVAL_MS: z.string().default('1000'),
+  SIMULATION_CARGO_HANDLING_TICKS: z.string().default('2'),
+  SIMULATION_MAX_SEARCH_TICKS: z.string().default('100'),
 });
 
 export interface Env {
@@ -34,6 +37,9 @@ export interface Env {
   SIMULATION_REDIS_URL?: string;
   SIMULATION_KEY_PREFIX: string;
   SIMULATION_LOCK_TTL_MS: number;
+  SIMULATION_TICK_INTERVAL_MS: number;
+  SIMULATION_CARGO_HANDLING_TICKS: number;
+  SIMULATION_MAX_SEARCH_TICKS: number;
 }
 
 /** Передаётся в `ConfigModule.forRoot({ validate })`: приложение не стартует с битым окружением. */
@@ -54,6 +60,15 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       : {}),
     SIMULATION_KEY_PREFIX: parseKeyPrefix(parsed.SIMULATION_KEY_PREFIX, 'SIMULATION_KEY_PREFIX'),
     SIMULATION_LOCK_TTL_MS: parseSimulationLockTtl(parsed.SIMULATION_LOCK_TTL_MS),
+    SIMULATION_TICK_INTERVAL_MS: parseSimulationTickInterval(parsed.SIMULATION_TICK_INTERVAL_MS),
+    SIMULATION_CARGO_HANDLING_TICKS: parsePositiveInteger(
+      parsed.SIMULATION_CARGO_HANDLING_TICKS,
+      'SIMULATION_CARGO_HANDLING_TICKS',
+    ),
+    SIMULATION_MAX_SEARCH_TICKS: parsePositiveInteger(
+      parsed.SIMULATION_MAX_SEARCH_TICKS,
+      'SIMULATION_MAX_SEARCH_TICKS',
+    ),
   };
 
   if (parsed.CACHE_DRIVER === 'memory') {
@@ -133,14 +148,32 @@ function cacheConfigError(message: string): Error {
 }
 
 function parseSimulationLockTtl(value: string): number {
+  return parsePositiveInteger(value, 'SIMULATION_LOCK_TTL_MS');
+}
+
+function parseSimulationTickInterval(value: string): number {
   if (!POSITIVE_INTEGER.test(value)) {
-    throw cacheConfigError('SIMULATION_LOCK_TTL_MS is invalid');
+    throw cacheConfigError('SIMULATION_TICK_INTERVAL_MS is invalid');
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isSafeInteger(parsed) || parsed > 2_147_483_647) {
+    throw cacheConfigError('SIMULATION_TICK_INTERVAL_MS is invalid');
+  }
+
+  return parsed;
+}
+
+function parsePositiveInteger(value: string, variableName: string): number {
+  if (!POSITIVE_INTEGER.test(value)) {
+    throw cacheConfigError(`${variableName} is invalid`);
   }
 
   const parsed = Number(value);
 
   if (!Number.isSafeInteger(parsed)) {
-    throw cacheConfigError('SIMULATION_LOCK_TTL_MS is invalid');
+    throw cacheConfigError(`${variableName} is invalid`);
   }
 
   return parsed;

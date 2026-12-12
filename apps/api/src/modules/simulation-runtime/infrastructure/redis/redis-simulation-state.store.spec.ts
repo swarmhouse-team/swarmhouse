@@ -6,7 +6,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { createSimulation, step, type SimulationState } from '@robots/simulation';
 
-import type { PausedSimulationRun, RunningSimulationRun } from '../../domain/simulation-run';
+import { SimulationStateCorruptError } from '../../application/errors/simulation-state-corrupt.error';
+
+import type {
+  ErrorSimulationRun,
+  PausedSimulationRun,
+  RunningSimulationRun,
+} from '../../domain/simulation-run';
 
 import { simulationRedisClientOptions } from './redis-client.options';
 import { RedisSimulationStateStore } from './redis-simulation-state.store';
@@ -69,6 +75,20 @@ function makePausedRun(run: RunningSimulationRun): PausedSimulationRun {
     warehouseId: run.warehouseId,
     status: 'paused',
     state: run.state,
+  };
+}
+
+function makeErrorRun(run: RunningSimulationRun): ErrorSimulationRun {
+  return {
+    id: run.id,
+    warehouseId: run.warehouseId,
+    status: 'error',
+    state: run.state,
+    error: {
+      code: 'ROBOT_COLLISION',
+      message: 'Robot collision detected',
+      tick: run.state.tick + 1,
+    },
   };
 }
 
@@ -164,7 +184,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
     it('rejects corrupted JSON', async () => {
       await redisA.set(runKey(), '{invalid-json');
 
-      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow();
+      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow(SimulationStateCorruptError);
     });
 
     it('rejects invalid simulation run structure', async () => {
@@ -176,7 +196,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
         }),
       );
 
-      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow('Invalid simulation run');
+      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow(SimulationStateCorruptError);
     });
 
     it('rejects invalid nested simulation state', async () => {
@@ -193,7 +213,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
         }),
       );
 
-      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow('Invalid simulation run');
+      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow(SimulationStateCorruptError);
     });
 
     it('rejects warehouse ID mismatch', async () => {
@@ -203,7 +223,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
 
       await redisA.set(runKey(), JSON.stringify(run));
 
-      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow('Simulation warehouse ID mismatch');
+      await expect(storeA.get(WAREHOUSE_ID)).rejects.toThrow(SimulationStateCorruptError);
     });
   });
 
@@ -677,7 +697,164 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
       expect(await storeA.get(WAREHOUSE_ID)).toEqual(replacement);
     });
   });
+  describe('error lifecycle persistence', () => {
+    async function seedErrorRun(running = makeRunningRun()): Promise<ErrorSimulationRun> {
+      await seedRunningRun(running);
 
+      const failed = makeErrorRun(running);
+      const token = 'error-token';
+
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, token)).toBe(true);
+
+      try {
+        expect(await storeA.compareAndSet(WAREHOUSE_ID, token, running, failed)).toBe('applied');
+      } finally {
+        await storeA.release(WAREHOUSE_ID, token);
+      }
+
+      return failed;
+    }
+
+    it('persists error details and preserves the last valid state', async () => {
+      const initialState = makeState();
+      const result = step(initialState);
+
+      if (!result.success) {
+        throw new Error('Failed to advance test simulation');
+      }
+
+      const running = makeRunningRun({
+        state: result.state,
+      });
+
+      const failed = await seedErrorRun(running);
+
+      const restored = await storeB.get(WAREHOUSE_ID);
+
+      expect(restored).toEqual(failed);
+      expect(restored?.status).toBe('error');
+      expect(restored?.state).toEqual(running.state);
+      expect(restored?.state.tick).toBe(1);
+      expect(failed.error.tick).toBe(2);
+
+      expect(restored).not.toHaveProperty('executionId');
+      expect(restored).not.toHaveProperty('ownerInstanceId');
+
+      expect(await redisB.pttl(runKey())).toBe(-1);
+      expect(await redisB.get(lockKey())).toBeNull();
+    });
+
+    it('rejects an old runner after transition to error', async () => {
+      const running = makeRunningRun();
+      const failed = await seedErrorRun(running);
+
+      const token = 'old-runner-token';
+
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, token)).toBe(true);
+
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, token, running, running)).toBe('conflict');
+
+      expect(await storeA.get(WAREHOUSE_ID)).toEqual(failed);
+    });
+
+    it('deletes a simulation in error state', async () => {
+      const failed = await seedErrorRun();
+
+      const token = 'stop-token';
+
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, token)).toBe(true);
+
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, token, failed, null)).toBe('applied');
+
+      expect(await storeA.get(WAREHOUSE_ID)).toBeNull();
+      expect(await redisA.exists(runKey())).toBe(0);
+    });
+
+    it('allows a new simulation after stopping a failed run', async () => {
+      const failed = await seedErrorRun();
+
+      const stopToken = 'stop-token';
+
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, stopToken)).toBe(true);
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, stopToken, failed, null)).toBe('applied');
+
+      await storeA.release(WAREHOUSE_ID, stopToken);
+
+      const replacement = makeRunningRun({
+        id: 'run-2',
+        executionId: 'execution-2',
+        ownerInstanceId: 'instance-b',
+      });
+
+      const startToken = 'start-token';
+
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, startToken)).toBe(true);
+
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, startToken, null, replacement)).toBe(
+        'applied',
+      );
+
+      const restored = await storeA.get(WAREHOUSE_ID);
+
+      expect(restored).toEqual(replacement);
+      expect(restored?.state.tick).toBe(0);
+      expect(restored).not.toHaveProperty('error');
+    });
+
+    it('does not overwrite a new run with an error from an expired execution', async () => {
+      const original = await seedRunningRun();
+      const failed = makeErrorRun(original);
+
+      const oldToken = 'old-runner-token';
+
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, oldToken)).toBe(true);
+
+      await expireLock();
+
+      const stopToken = 'stop-token';
+
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, stopToken)).toBe(true);
+
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, stopToken, original, null)).toBe('applied');
+
+      await storeB.release(WAREHOUSE_ID, stopToken);
+
+      const replacement = makeRunningRun({
+        id: 'run-2',
+        executionId: 'execution-2',
+        ownerInstanceId: 'instance-b',
+      });
+
+      const startToken = 'start-token';
+
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, startToken)).toBe(true);
+
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, startToken, null, replacement)).toBe(
+        'applied',
+      );
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, oldToken, original, failed)).toBe(
+        'lock-lost',
+      );
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(replacement);
+    });
+
+    it('rejects persisted error state without diagnostic details', async () => {
+      const failed = makeErrorRun(makeRunningRun());
+
+      await redisA.set(
+        runKey(),
+        JSON.stringify({
+          ...failed,
+          error: undefined,
+        }),
+      );
+
+      await expect(storeB.get(WAREHOUSE_ID)).rejects.toThrow(SimulationStateCorruptError);
+    });
+  });
   describe('warehouse isolation', () => {
     it('stores independent simulations for different warehouses', async () => {
       const first = await seedRunningRun();
@@ -726,7 +903,10 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
         LOCK_TTL_MS,
       );
 
-      await expect(store.get(WAREHOUSE_ID)).rejects.toThrow();
+      const result = store.get(WAREHOUSE_ID);
+
+      await expect(result).rejects.toThrow();
+      await expect(result).rejects.not.toThrow(SimulationStateCorruptError);
     });
   });
 });

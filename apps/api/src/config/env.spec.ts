@@ -98,6 +98,9 @@ describe('validateEnv simulation runtime', () => {
     expect(parsed.SIMULATION_REDIS_URL).toBeUndefined();
     expect(parsed.SIMULATION_KEY_PREFIX).toBe('simulation-runtime:');
     expect(parsed.SIMULATION_LOCK_TTL_MS).toBe(10_000);
+    expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(1_000);
+    expect(parsed.SIMULATION_CARGO_HANDLING_TICKS).toBe(2);
+    expect(parsed.SIMULATION_MAX_SEARCH_TICKS).toBe(100);
   });
 
   it('accepts custom simulation settings', () => {
@@ -106,11 +109,17 @@ describe('validateEnv simulation runtime', () => {
       SIMULATION_REDIS_URL: 'redis://localhost:6379/0',
       SIMULATION_KEY_PREFIX: 'robots:simulation:',
       SIMULATION_LOCK_TTL_MS: '30000',
+      SIMULATION_TICK_INTERVAL_MS: '500',
+      SIMULATION_CARGO_HANDLING_TICKS: '5',
+      SIMULATION_MAX_SEARCH_TICKS: '200',
     });
 
     expect(parsed.SIMULATION_REDIS_URL).toBe('redis://localhost:6379/0');
     expect(parsed.SIMULATION_KEY_PREFIX).toBe('robots:simulation:');
     expect(parsed.SIMULATION_LOCK_TTL_MS).toBe(30_000);
+    expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(500);
+    expect(parsed.SIMULATION_CARGO_HANDLING_TICKS).toBe(5);
+    expect(parsed.SIMULATION_MAX_SEARCH_TICKS).toBe(200);
   });
 
   it('accepts a secure redis url', () => {
@@ -141,12 +150,18 @@ describe('validateEnv simulation runtime', () => {
       REDIS_URL: 'redis://cache:6379/0',
       CACHE_KEY_PREFIX: 'cache:',
       SIMULATION_REDIS_URL: 'redis://simulation:6379/0',
+      SIMULATION_TICK_INTERVAL_MS: '2000',
+      SIMULATION_CARGO_HANDLING_TICKS: '3',
+      SIMULATION_MAX_SEARCH_TICKS: '150',
     });
 
     expect(parsed.REDIS_URL).toBe('redis://cache:6379/0');
     expect(parsed.CACHE_KEY_PREFIX).toBe('cache:');
     expect(parsed.SIMULATION_REDIS_URL).toBe('redis://simulation:6379/0');
     expect(parsed.SIMULATION_KEY_PREFIX).toBe('simulation-runtime:');
+    expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(2_000);
+    expect(parsed.SIMULATION_CARGO_HANDLING_TICKS).toBe(3);
+    expect(parsed.SIMULATION_MAX_SEARCH_TICKS).toBe(150);
   });
 
   it('does not require a simulation url for the redis cache driver', () => {
@@ -159,6 +174,9 @@ describe('validateEnv simulation runtime', () => {
 
     expect(parsed.SIMULATION_REDIS_URL).toBeUndefined();
     expect(parsed.SIMULATION_LOCK_TTL_MS).toBe(10_000);
+    expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(1_000);
+    expect(parsed.SIMULATION_CARGO_HANDLING_TICKS).toBe(2);
+    expect(parsed.SIMULATION_MAX_SEARCH_TICKS).toBe(100);
   });
 
   it('rejects an empty simulation redis url', () => {
@@ -226,6 +244,53 @@ describe('validateEnv simulation runtime', () => {
           SIMULATION_LOCK_TTL_MS: ttl,
         }),
       ).toThrow('SIMULATION_LOCK_TTL_MS is invalid');
+    },
+  );
+
+  it.each(['1', '2147483647'])('accepts simulation tick interval boundary: %s', (interval) => {
+    const parsed = validateEnv({
+      ...MEMORY_ENV,
+      SIMULATION_TICK_INTERVAL_MS: interval,
+    });
+
+    expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(Number(interval));
+  });
+
+  it.each(['', '0', '-100', '1.5', 'abc', '1e5', ' 1000', '2147483648', '9007199254740992'])(
+    'rejects invalid simulation tick interval: %s',
+    (interval) => {
+      expect(() =>
+        validateEnv({
+          ...MEMORY_ENV,
+          SIMULATION_TICK_INTERVAL_MS: interval,
+        }),
+      ).toThrow('SIMULATION_TICK_INTERVAL_MS is invalid');
+    },
+  );
+
+  describe.each(['SIMULATION_CARGO_HANDLING_TICKS', 'SIMULATION_MAX_SEARCH_TICKS'] as const)(
+    '%s',
+    (variableName) => {
+      it.each(['1', '9007199254740991'])('accepts positive safe integer boundary: %s', (value) => {
+        const parsed = validateEnv({
+          ...MEMORY_ENV,
+          [variableName]: value,
+        });
+
+        expect(parsed[variableName]).toBe(Number(value));
+      });
+
+      it.each(['', '0', '-1', '1.5', 'abc', '1e5', ' 100', '01', '9007199254740992'])(
+        'rejects invalid value: %s',
+        (value) => {
+          expect(() =>
+            validateEnv({
+              ...MEMORY_ENV,
+              [variableName]: value,
+            }),
+          ).toThrow(`${variableName} is invalid`);
+        },
+      );
     },
   );
 });

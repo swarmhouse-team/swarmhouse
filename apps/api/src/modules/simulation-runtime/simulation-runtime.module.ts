@@ -5,27 +5,56 @@ import Redis from 'ioredis';
 
 import type { Env } from '../../config/env';
 
-import { SimulationStateStore } from './application/ports/simulation-state.store';
+import { NestjsLogger, provideLogger } from '../../common/infrastructure/nestjs-logger';
 
-import { simulationRedisClientOptions } from './infrastructure/redis/redis-client.options';
-
-import { SimulationRedisConnection } from './infrastructure/redis/simulation-redis.connection';
-
-import { RedisSimulationStateStore } from './infrastructure/redis/redis-simulation-state.store';
+import { UuidV7IdGenerator } from '../../common/infrastructure/uuid-v7-id-generator';
 
 import { WarehouseModule } from '../warehouse/warehouse.module';
+
+import { WarehouseAccess } from '../warehouse/application/warehouse-access';
+import { GetWarehouseMap } from '../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
+
+import { SimulationStateStore } from './application/ports/simulation-state.store';
+import { SimulationRunnerPort } from './application/ports/simulation-runner.port';
+
+import { SimulationLockService } from './application/services/simulation-lock.service';
+import { StartSimulation } from './application/commands/start-simulation/start-simulation.use-case';
+import { PauseSimulation } from './application/commands/pause-simulation/pause-simulation.use-case';
+
+import { simulationRedisClientOptions } from './infrastructure/redis/redis-client.options';
+import { SimulationRedisConnection } from './infrastructure/redis/simulation-redis.connection';
+import { RedisSimulationStateStore } from './infrastructure/redis/redis-simulation-state.store';
+
+import { SimulationRunner } from './infrastructure/runner/simulation-runner';
+import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation-owner-instance-id';
 
 @Module({
   imports: [ConfigModule, WarehouseModule],
 
   providers: [
     {
+      provide: UuidV7IdGenerator,
+      inject: [],
+      useFactory: () => new UuidV7IdGenerator(),
+    },
+
+    provideLogger('SimulationRuntime'),
+
+    {
+      provide: SIMULATION_OWNER_INSTANCE_ID,
+      inject: [UuidV7IdGenerator],
+      useFactory: (ids: UuidV7IdGenerator): string => ids.next(),
+    },
+
+    {
       provide: SimulationRedisConnection,
 
       inject: [ConfigService],
 
       useFactory: (config: ConfigService<Env, true>): SimulationRedisConnection => {
-        const url = config.get('SIMULATION_REDIS_URL', { infer: true });
+        const url = config.get('SIMULATION_REDIS_URL', {
+          infer: true,
+        });
 
         const redis = url ? new Redis(url, simulationRedisClientOptions()) : null;
 
@@ -42,11 +71,120 @@ import { WarehouseModule } from '../warehouse/warehouse.module';
         config: ConfigService<Env, true>,
         connection: SimulationRedisConnection,
       ): SimulationStateStore => {
-        const keyPrefix = config.get('SIMULATION_KEY_PREFIX', { infer: true });
+        const keyPrefix = config.get('SIMULATION_KEY_PREFIX', {
+          infer: true,
+        });
 
-        const lockTtlMs = config.get('SIMULATION_LOCK_TTL_MS', { infer: true });
+        const lockTtlMs = config.get('SIMULATION_LOCK_TTL_MS', {
+          infer: true,
+        });
 
         return new RedisSimulationStateStore(() => connection.getClient(), keyPrefix, lockTtlMs);
+      },
+    },
+
+    {
+      provide: SimulationRunner,
+
+      inject: [
+        SimulationStateStore,
+        UuidV7IdGenerator,
+        NestjsLogger,
+        SIMULATION_OWNER_INSTANCE_ID,
+        ConfigService,
+      ],
+
+      useFactory: (
+        store: SimulationStateStore,
+        ids: UuidV7IdGenerator,
+        logger: NestjsLogger,
+        ownerInstanceId: string,
+        config: ConfigService<Env, true>,
+      ): SimulationRunner => {
+        const tickIntervalMs = config.get('SIMULATION_TICK_INTERVAL_MS', { infer: true });
+
+        return new SimulationRunner(store, ids, logger, ownerInstanceId, tickIntervalMs);
+      },
+    },
+    {
+      provide: SimulationRunnerPort,
+      useExisting: SimulationRunner,
+    },
+    {
+      provide: SimulationLockService,
+
+      inject: [SimulationStateStore, UuidV7IdGenerator, NestjsLogger],
+
+      useFactory: (
+        store: SimulationStateStore,
+        ids: UuidV7IdGenerator,
+        logger: NestjsLogger,
+      ): SimulationLockService => {
+        return new SimulationLockService(store, ids, logger);
+      },
+    },
+
+    {
+      provide: StartSimulation,
+
+      inject: [
+        WarehouseAccess,
+        GetWarehouseMap,
+        SimulationStateStore,
+        SimulationLockService,
+        SimulationRunnerPort,
+        UuidV7IdGenerator,
+        NestjsLogger,
+        SIMULATION_OWNER_INSTANCE_ID,
+        ConfigService,
+      ],
+
+      useFactory: (
+        warehouseAccess: WarehouseAccess,
+        getWarehouseMap: GetWarehouseMap,
+        store: SimulationStateStore,
+        lock: SimulationLockService,
+        runner: SimulationRunnerPort,
+        ids: UuidV7IdGenerator,
+        logger: NestjsLogger,
+        ownerInstanceId: string,
+        config: ConfigService<Env, true>,
+      ): StartSimulation => {
+        return new StartSimulation(
+          warehouseAccess,
+          getWarehouseMap,
+          store,
+          lock,
+          runner,
+          ids,
+          logger,
+          ownerInstanceId,
+          {
+            cargoHandlingTicks: config.get('SIMULATION_CARGO_HANDLING_TICKS', { infer: true }),
+            maxSearchTicks: config.get('SIMULATION_MAX_SEARCH_TICKS', { infer: true }),
+          },
+        );
+      },
+    },
+    {
+      provide: PauseSimulation,
+
+      inject: [
+        WarehouseAccess,
+        SimulationStateStore,
+        SimulationLockService,
+        SimulationRunnerPort,
+        NestjsLogger,
+      ],
+
+      useFactory: (
+        warehouseAccess: WarehouseAccess,
+        store: SimulationStateStore,
+        lock: SimulationLockService,
+        runner: SimulationRunnerPort,
+        logger: NestjsLogger,
+      ): PauseSimulation => {
+        return new PauseSimulation(warehouseAccess, store, lock, runner, logger);
       },
     },
   ],

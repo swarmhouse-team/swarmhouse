@@ -2,11 +2,11 @@ import { z } from 'zod';
 
 import { simulationStateSchema } from '@robots/simulation';
 
-export const simulationRunStatusSchema = z.enum(['running', 'paused']);
+export const simulationRunStatusSchema = z.enum(['running', 'paused', 'error']);
 
 export type SimulationRunStatus = z.infer<typeof simulationRunStatusSchema>;
 
-export const simulationStatusSchema = z.enum(['stopped', ...simulationRunStatusSchema.options]);
+export const simulationStatusSchema = z.enum(['idle', ...simulationRunStatusSchema.options]);
 
 export type SimulationStatus = z.infer<typeof simulationStatusSchema>;
 
@@ -30,9 +30,25 @@ export const pausedSimulationRunSchema = simulationRunBaseSchema.extend({
 
 export type PausedSimulationRun = Readonly<z.infer<typeof pausedSimulationRunSchema>>;
 
+export const simulationRunErrorSchema = z.strictObject({
+  code: z.string().min(1),
+  message: z.string().min(1),
+  tick: z.number().int().positive(),
+});
+
+export type SimulationRunError = Readonly<z.infer<typeof simulationRunErrorSchema>>;
+
+export const errorSimulationRunSchema = simulationRunBaseSchema.extend({
+  status: z.literal('error'),
+  error: simulationRunErrorSchema,
+});
+
+export type ErrorSimulationRun = Readonly<z.infer<typeof errorSimulationRunSchema>>;
+
 export const simulationRunSchema = z.discriminatedUnion('status', [
   runningSimulationRunSchema,
   pausedSimulationRunSchema,
+  errorSimulationRunSchema,
 ]);
 
 export type SimulationRun = Readonly<z.infer<typeof simulationRunSchema>>;

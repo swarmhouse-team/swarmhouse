@@ -1,0 +1,962 @@
+import { createSimulation, dispatch, step, type SimulationConfig } from '@robots/simulation';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { IdGenerator } from '../../../../../common/application/id-generator';
+import type { LoggerPort } from '../../../../../common/application/logger.port';
+
+import type { WarehouseAccess } from '../../../../warehouse/application/warehouse-access';
+import type { GetWarehouseMap } from '../../../../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
+import type { GetWarehouseMapResult } from '../../../../warehouse/application/queries/get-warehouse-map/get-warehouse-map.types';
+
+import {
+  WarehouseForbiddenError,
+  WarehouseNotFoundError,
+  WarehouseMapNotFoundError,
+} from '../../../../warehouse/application/errors/application.errors';
+
+import type {
+  ErrorSimulationRun,
+  PausedSimulationRun,
+  RunningSimulationRun,
+  SimulationRun,
+} from '../../../domain/simulation-run';
+
+import { SimulationBusyError } from '../../errors/simulation-busy.error';
+import { SimulationInitializationError } from '../../errors/simulation-initialization.error';
+import { SimulationRunnerStartError } from '../../errors/simulation-runner-start.error';
+import { SimulationStateCorruptError } from '../../errors/simulation-state-corrupt.error';
+import { SimulationStoreUnavailableError } from '../../errors/simulation-store-unavailable.error';
+
+import { toSimulationInitConfig } from '../../mapping/warehouse-map.mapper';
+
+import type { SimulationRunnerPort } from '../../ports/simulation-runner.port';
+import type { SimulationStateStore } from '../../ports/simulation-state.store';
+
+import { SimulationLockService } from '../../services/simulation-lock.service';
+
+import { StartSimulation } from './start-simulation.use-case';
+
+vi.mock('@robots/simulation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@robots/simulation')>();
+
+  return {
+    ...actual,
+    createSimulation: vi.fn(actual.createSimulation),
+  };
+});
+
+const WAREHOUSE_ID = 'warehouse-1';
+const ACTOR_USER_ID = 'user-1';
+const OWNER_INSTANCE_ID = 'api-instance-1';
+
+const INPUT = {
+  warehouseId: WAREHOUSE_ID,
+  actorUserId: ACTOR_USER_ID,
+};
+
+const CONFIG: SimulationConfig = {
+  cargoHandlingTicks: 5,
+  maxSearchTicks: 150,
+};
+
+type WarehouseMapSnapshot = GetWarehouseMapResult['snapshot'];
+
+function makeSnapshot(): WarehouseMapSnapshot {
+  return {
+    id: 'map-1',
+    warehouseId: WAREHOUSE_ID,
+
+    width: 7,
+    height: 6,
+
+    obstacles: [{ x: 3, y: 2 }],
+
+    stations: [
+      {
+        id: 'station-1',
+        name: 'Pickup',
+        x: 2,
+        y: 2,
+      },
+      {
+        id: 'station-2',
+        name: 'Delivery',
+        x: 5,
+        y: 4,
+      },
+    ],
+
+    robots: [
+      {
+        id: 'robot-1',
+        name: 'Robot 1',
+        x: 2,
+        y: 1,
+      },
+    ],
+  };
+}
+
+function makeMapResult(): GetWarehouseMapResult {
+  return {
+    snapshot: makeSnapshot(),
+    version: 1,
+  };
+}
+
+function makePausedRun(): PausedSimulationRun {
+  const snapshot: WarehouseMapSnapshot = {
+    ...makeSnapshot(),
+    robots: [
+      {
+        id: 'robot-1',
+        name: 'Robot 1',
+        x: 0,
+        y: 0,
+      },
+    ],
+  };
+
+  const initialized = createSimulation(
+    toSimulationInitConfig(snapshot, {
+      cargoHandlingTicks: 2,
+      maxSearchTicks: 100,
+    }),
+  );
+
+  if (!initialized.success) {
+    throw new Error('Failed to initialize test simulation');
+  }
+
+  const dispatched = dispatch(initialized.state, {
+    type: 'CREATE_TASK',
+    task: {
+      id: 'task-1',
+      pickupStationId: 'station-1',
+      deliveryStationId: 'station-2',
+    },
+  });
+
+  if (!dispatched.success) {
+    throw new Error('Failed to create test task');
+  }
+
+  const stepped = step(dispatched.state);
+
+  if (!stepped.success) {
+    throw new Error('Failed to execute test tick');
+  }
+
+  return {
+    id: 'existing-run',
+    warehouseId: WAREHOUSE_ID,
+    status: 'paused',
+    state: stepped.state,
+  };
+}
+
+function makeRunningRun(ownerInstanceId = OWNER_INSTANCE_ID): RunningSimulationRun {
+  return {
+    ...makePausedRun(),
+    status: 'running',
+    executionId: 'existing-execution',
+    ownerInstanceId,
+  };
+}
+
+function makeErrorRun(): ErrorSimulationRun {
+  const paused = makePausedRun();
+
+  return {
+    ...paused,
+    status: 'error',
+    error: {
+      code: 'ENGINE_EXCEPTION',
+      message: 'Unexpected simulation engine error',
+      tick: paused.state.tick + 1,
+    },
+  };
+}
+
+function makeRunner() {
+  return {
+    start: vi.fn<SimulationRunnerPort['start']>(),
+    stop: vi.fn<SimulationRunnerPort['stop']>(),
+  } satisfies SimulationRunnerPort;
+}
+
+function setup(initial: SimulationRun | null = null) {
+  let current = initial;
+  let heldToken: string | null = null;
+  let nextId = 0;
+
+  const ids = {
+    next: vi.fn(() => `id-${++nextId}`),
+  } satisfies IdGenerator;
+
+  const logger = {
+    debug: vi.fn<LoggerPort['debug']>(),
+    info: vi.fn<LoggerPort['info']>(),
+    warn: vi.fn<LoggerPort['warn']>(),
+    error: vi.fn<LoggerPort['error']>(),
+  } satisfies LoggerPort;
+
+  const warehouseAccess = {
+    requireOwner: vi.fn<WarehouseAccess['requireOwner']>().mockResolvedValue(undefined),
+  };
+
+  const getWarehouseMap = {
+    execute: vi.fn<GetWarehouseMap['execute']>().mockResolvedValue(makeMapResult()),
+  };
+
+  const store = {
+    get: vi.fn<SimulationStateStore['get']>().mockImplementation(async () => current),
+
+    tryAcquire: vi
+      .fn<SimulationStateStore['tryAcquire']>()
+      .mockImplementation(async (_warehouseId, token) => {
+        if (heldToken !== null) {
+          return false;
+        }
+
+        heldToken = token;
+
+        return true;
+      }),
+
+    release: vi
+      .fn<SimulationStateStore['release']>()
+      .mockImplementation(async (_warehouseId, token) => {
+        if (heldToken !== token) {
+          return false;
+        }
+
+        heldToken = null;
+
+        return true;
+      }),
+
+    compareAndSet: vi
+      .fn<SimulationStateStore['compareAndSet']>()
+      .mockImplementation(async (_warehouseId, token, expected, next) => {
+        if (heldToken !== token) {
+          return 'lock-lost';
+        }
+
+        if (current !== expected) {
+          return 'conflict';
+        }
+
+        current = next;
+
+        return 'applied';
+      }),
+  } satisfies SimulationStateStore;
+
+  const lock = new SimulationLockService(store, ids, logger);
+
+  const runner = makeRunner();
+
+  function createUseCase(
+    ownerInstanceId: string,
+    runnerPort: SimulationRunnerPort,
+  ): StartSimulation {
+    return new StartSimulation(
+      warehouseAccess,
+      getWarehouseMap,
+      store,
+      lock,
+      runnerPort,
+      ids,
+      logger,
+      ownerInstanceId,
+      CONFIG,
+    );
+  }
+
+  const useCase = createUseCase(OWNER_INSTANCE_ID, runner);
+
+  return {
+    useCase,
+    createUseCase,
+    warehouseAccess,
+    getWarehouseMap,
+    store,
+    runner,
+    ids,
+    logger,
+    getCurrent: () => current,
+    setCurrent: (next: SimulationRun | null) => {
+      current = next;
+    },
+  };
+}
+
+describe('StartSimulation', () => {
+  beforeEach(() => {
+    vi.mocked(createSimulation).mockClear();
+
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'performance'],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe('start from idle', () => {
+    it('creates a new simulation using the current map and configuration', async () => {
+      const ctx = setup();
+
+      const result = await ctx.useCase.execute(INPUT);
+
+      expect(result).toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: 'id-2',
+        status: 'running',
+      });
+
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        ACTOR_USER_ID,
+      );
+
+      expect(ctx.getWarehouseMap.execute).toHaveBeenCalledExactlyOnceWith(INPUT);
+
+      expect(createSimulation).toHaveBeenCalledTimes(1);
+
+      const run = ctx.getCurrent();
+
+      if (!run || run.status !== 'running') {
+        throw new Error('Expected running simulation');
+      }
+
+      expect(run.id).toBe('id-2');
+      expect(run.executionId).toBe('id-3');
+      expect(run.ownerInstanceId).toBe(OWNER_INSTANCE_ID);
+
+      expect(run.state.tick).toBe(0);
+      expect(run.state.config).toEqual(CONFIG);
+
+      expect(run.state.grid.width).toBe(7);
+      expect(run.state.grid.height).toBe(6);
+
+      expect(run.state.robots).toEqual([
+        {
+          id: 'robot-1',
+          position: { x: 2, y: 1 },
+          direction: 'UP',
+          status: 'idle',
+        },
+      ]);
+
+      expect(run.state.tasks).toEqual([]);
+      expect(run.state.routes).toEqual([]);
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        'id-1',
+        null,
+        run,
+      );
+
+      expect(ctx.runner.start).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: 'id-2',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+    });
+
+    it('checks access, acquires the lock and starts the runner in the correct order', async () => {
+      const ctx = setup();
+
+      await ctx.useCase.execute(INPUT);
+
+      const calls = [
+        ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[0],
+        ctx.store.tryAcquire.mock.invocationCallOrder[0],
+        ctx.store.get.mock.invocationCallOrder[0],
+        ctx.getWarehouseMap.execute.mock.invocationCallOrder[0],
+        vi.mocked(createSimulation).mock.invocationCallOrder[0],
+        ctx.store.compareAndSet.mock.invocationCallOrder[0],
+        ctx.runner.start.mock.invocationCallOrder[0],
+        ctx.store.release.mock.invocationCallOrder[0],
+      ];
+
+      expect(calls.every((call) => call !== undefined)).toBe(true);
+
+      expect(calls).toEqual([...calls].sort((a, b) => (a ?? 0) - (b ?? 0)));
+
+      expect(new Set(calls).size).toBe(calls.length);
+    });
+  });
+
+  describe('existing simulation', () => {
+    it('resumes a paused simulation without changing its state', async () => {
+      const paused = makePausedRun();
+      const originalState = structuredClone(paused.state);
+
+      vi.mocked(createSimulation).mockClear();
+
+      const ctx = setup(paused);
+
+      const result = await ctx.useCase.execute(INPUT);
+
+      expect(result).toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: paused.id,
+        status: 'running',
+      });
+
+      expect(paused.state.tick).toBeGreaterThan(0);
+      expect(paused.state.tasks).toHaveLength(1);
+      expect(paused.state.routes.length).toBeGreaterThan(0);
+
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(createSimulation).not.toHaveBeenCalled();
+
+      const run = ctx.getCurrent();
+
+      if (!run || run.status !== 'running') {
+        throw new Error('Expected resumed simulation');
+      }
+
+      expect(run.id).toBe(paused.id);
+      expect(run.executionId).toBe('id-2');
+      expect(run.ownerInstanceId).toBe(OWNER_INSTANCE_ID);
+
+      expect(run.state).toBe(paused.state);
+      expect(run.state).toEqual(originalState);
+
+      expect(run.state.config).toEqual({
+        cargoHandlingTicks: 2,
+        maxSearchTicks: 100,
+      });
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        'id-1',
+        paused,
+        run,
+      );
+
+      expect(ctx.runner.start).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: paused.id,
+        executionId: 'id-2',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.ids.next).toHaveBeenCalledTimes(2);
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('is idempotent when start is called repeatedly', async () => {
+      const ctx = setup();
+
+      const first = await ctx.useCase.execute(INPUT);
+      const second = await ctx.useCase.execute(INPUT);
+
+      expect(second).toEqual(first);
+
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(2);
+      expect(ctx.getWarehouseMap.execute).toHaveBeenCalledTimes(1);
+
+      expect(createSimulation).toHaveBeenCalledTimes(1);
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.start).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+
+      expect(ctx.ids.next).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not take over a simulation owned by another instance', async () => {
+      const running = makeRunningRun('api-instance-2');
+
+      vi.mocked(createSimulation).mockClear();
+
+      const ctx = setup(running);
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: running.id,
+        status: 'running',
+      });
+
+      expect(ctx.getCurrent()).toBe(running);
+
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(createSimulation).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+      expect(ctx.ids.next).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects start when the simulation is in error status', async () => {
+      const failed = makeErrorRun();
+      const ctx = setup(failed);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationInvalidTransitionError',
+        warehouseId: WAREHOUSE_ID,
+        command: 'start',
+        status: 'error',
+      });
+
+      expect(ctx.getCurrent()).toBe(failed);
+
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('authorization', () => {
+    it('rejects start when the warehouse is not found', async () => {
+      const ctx = setup();
+
+      const error = new WarehouseNotFoundError({
+        warehouseId: WAREHOUSE_ID,
+      });
+
+      ctx.warehouseAccess.requireOwner.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.store.tryAcquire).not.toHaveBeenCalled();
+      expect(ctx.store.get).not.toHaveBeenCalled();
+
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.store.release).not.toHaveBeenCalled();
+      expect(ctx.ids.next).not.toHaveBeenCalled();
+    });
+
+    it('checks owner permissions even for an already running simulation', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+
+      const error = new WarehouseForbiddenError();
+
+      ctx.warehouseAccess.requireOwner.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.getCurrent()).toBe(running);
+
+      expect(ctx.store.tryAcquire).not.toHaveBeenCalled();
+      expect(ctx.store.get).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.store.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('initialization failures', () => {
+    it('preserves a warehouse map error and releases the lock', async () => {
+      const ctx = setup();
+
+      const error = new WarehouseMapNotFoundError({
+        warehouseId: WAREHOUSE_ID,
+      });
+
+      ctx.getWarehouseMap.execute.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.getCurrent()).toBeNull();
+
+      expect(createSimulation).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+    });
+
+    it('rejects a map containing a fully blocked station', async () => {
+      const ctx = setup();
+
+      const snapshot: WarehouseMapSnapshot = {
+        ...makeSnapshot(),
+
+        robots: [],
+
+        obstacles: [
+          { x: 2, y: 1 },
+          { x: 3, y: 2 },
+          { x: 2, y: 3 },
+          { x: 1, y: 2 },
+        ],
+
+        stations: [
+          {
+            id: 'station-1',
+            name: 'Blocked station',
+            x: 2,
+            y: 2,
+          },
+        ],
+      };
+
+      ctx.getWarehouseMap.execute.mockResolvedValue({
+        snapshot,
+        version: 1,
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(
+        SimulationInitializationError,
+      );
+
+      expect(ctx.getCurrent()).toBeNull();
+
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.start.initialization_failed', {
+        warehouseId: WAREHOUSE_ID,
+        codes: expect.stringContaining('INVALID_SERVICE_CELL'),
+      });
+
+      expect(ctx.ids.next).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not classify an unexpected engine exception as an invalid map or store failure', async () => {
+      const ctx = setup();
+
+      const error = new Error('Unexpected engine failure');
+
+      vi.mocked(createSimulation).mockImplementationOnce(() => {
+        throw error;
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.getCurrent()).toBeNull();
+
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('lock and store failures', () => {
+    it('rejects start after the lock waiting timeout', async () => {
+      const ctx = setup();
+
+      ctx.store.tryAcquire.mockResolvedValue(false);
+
+      const promise = ctx.useCase.execute(INPUT);
+
+      const rejection = expect(promise).rejects.toBeInstanceOf(SimulationBusyError);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      await rejection;
+
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(100);
+
+      expect(ctx.getCurrent()).toBeNull();
+
+      expect(ctx.store.get).not.toHaveBeenCalled();
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.store.release).not.toHaveBeenCalled();
+    });
+
+    it('returns a store unavailable error when acquisition fails', async () => {
+      const ctx = setup();
+
+      const error = new Error('Redis unavailable');
+
+      ctx.store.tryAcquire.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+      expect(ctx.store.get).not.toHaveBeenCalled();
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.store.release).not.toHaveBeenCalled();
+    });
+
+    it('wraps a store read failure and releases the lock', async () => {
+      const ctx = setup();
+
+      const error = new Error('Redis read failed');
+
+      ctx.store.get.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.start.store_failure', {
+        warehouseId: WAREHOUSE_ID,
+        operation: 'read',
+      });
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves an existing store unavailable error', async () => {
+      const ctx = setup();
+
+      const error = new SimulationStoreUnavailableError();
+
+      ctx.store.get.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not treat a corrupt stored state as idle', async () => {
+      const ctx = setup();
+
+      const error = new SimulationStateCorruptError();
+
+      ctx.store.get.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(createSimulation).not.toHaveBeenCalled();
+
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.logger.error).toHaveBeenCalledWith('simulation.start.state_corrupt', {
+        warehouseId: WAREHOUSE_ID,
+        operation: 'read',
+      });
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('CAS failures', () => {
+    it.each(['conflict', 'lock-lost'] as const)(
+      'rejects start without retrying CAS when result is %s',
+      async (reason) => {
+        const ctx = setup();
+
+        ctx.store.compareAndSet.mockResolvedValue(reason);
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+          name: 'SimulationStateConflictError',
+          warehouseId: WAREHOUSE_ID,
+          reason,
+        });
+
+        expect(ctx.getCurrent()).toBeNull();
+
+        expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+        expect(ctx.store.get).toHaveBeenCalledTimes(1);
+        expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+
+        expect(ctx.runner.start).not.toHaveBeenCalled();
+
+        expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+      },
+    );
+
+    it('wraps a store write failure without retrying or starting the runner', async () => {
+      const ctx = setup();
+
+      const error = new Error('Redis write failed');
+
+      ctx.store.compareAndSet.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.start.store_failure', {
+        warehouseId: WAREHOUSE_ID,
+        operation: 'write',
+      });
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start the runner when CAS was applied but its response was lost', async () => {
+      const ctx = setup();
+
+      const error = new Error('Redis response timeout');
+
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+
+          throw error;
+        },
+      );
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toMatchObject({
+        id: 'id-2',
+        status: 'running',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('runner and release failures', () => {
+    it('preserves the committed state when runner start fails', async () => {
+      const ctx = setup();
+
+      ctx.runner.start.mockImplementationOnce(() => {
+        throw new Error('Runner start failed');
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
+
+      expect(ctx.getCurrent()).toMatchObject({
+        id: 'id-2',
+        status: 'running',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.start).toHaveBeenCalledTimes(1);
+
+      expect(ctx.logger.error).toHaveBeenCalledWith('simulation.start.runner_failed', {
+        warehouseId: WAREHOUSE_ID,
+        runId: 'id-2',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves a successful start when lock release fails', async () => {
+      const ctx = setup();
+
+      ctx.store.release.mockRejectedValue(new Error('Redis release failed'));
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: 'id-2',
+        status: 'running',
+      });
+
+      expect(ctx.getCurrent()).toMatchObject({
+        status: 'running',
+        id: 'id-2',
+      });
+
+      expect(ctx.runner.start).toHaveBeenCalledTimes(1);
+
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.lock.release_failed', {
+        warehouseId: WAREHOUSE_ID,
+      });
+    });
+  });
+
+  describe('concurrent commands', () => {
+    it('creates only one run when two instances start the same warehouse concurrently', async () => {
+      const ctx = setup();
+
+      const secondRunner = makeRunner();
+
+      const secondUseCase = ctx.createUseCase('api-instance-2', secondRunner);
+
+      let resolveMap!: (result: GetWarehouseMapResult) => void;
+
+      const pendingMap = new Promise<GetWarehouseMapResult>((resolve) => {
+        resolveMap = resolve;
+      });
+
+      ctx.getWarehouseMap.execute.mockReturnValueOnce(pendingMap);
+
+      const first = ctx.useCase.execute(INPUT);
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ctx.getWarehouseMap.execute).toHaveBeenCalledTimes(1);
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+
+      const second = secondUseCase.execute(INPUT);
+
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(2);
+      expect(ctx.store.get).toHaveBeenCalledTimes(1);
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(secondRunner.start).not.toHaveBeenCalled();
+
+      resolveMap(makeMapResult());
+
+      const firstResult = await first;
+
+      await vi.advanceTimersByTimeAsync(100);
+
+      const secondResult = await second;
+
+      expect(secondResult).toEqual(firstResult);
+
+      expect(ctx.getWarehouseMap.execute).toHaveBeenCalledTimes(1);
+      expect(createSimulation).toHaveBeenCalledTimes(1);
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+
+      expect(ctx.runner.start).toHaveBeenCalledTimes(1);
+      expect(secondRunner.start).not.toHaveBeenCalled();
+
+      expect(ctx.store.get).toHaveBeenCalledTimes(2);
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(3);
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+
+      expect(ctx.getCurrent()).toMatchObject({
+        status: 'running',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+    });
+  });
+});

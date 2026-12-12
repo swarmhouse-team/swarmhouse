@@ -6,6 +6,8 @@ import {
   type SimulationStateWriteResult,
 } from '../../application/ports/simulation-state.store';
 
+import { SimulationStateCorruptError } from '../../application/errors/simulation-state-corrupt.error';
+
 import { simulationRunSchema, type SimulationRun } from '../../domain/simulation-run';
 
 import { COMPARE_AND_SET_SCRIPT, RELEASE_LOCK_SCRIPT } from './simulation-state.scripts';
@@ -42,16 +44,24 @@ export class RedisSimulationStateStore extends SimulationStateStore {
       return null;
     }
 
-    const data: unknown = JSON.parse(raw);
+    let data: unknown;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new SimulationStateCorruptError(
+        `Invalid simulation run JSON for warehouse ${warehouseId}`,
+      );
+    }
 
     const result = simulationRunSchema.safeParse(data);
 
     if (!result.success) {
-      throw new Error(`Invalid simulation run for warehouse ${warehouseId}`);
+      throw new SimulationStateCorruptError(`Invalid simulation run for warehouse ${warehouseId}`);
     }
 
     if (result.data.warehouseId !== warehouseId) {
-      throw new Error(`Simulation warehouse ID mismatch: ${warehouseId}`);
+      throw new SimulationStateCorruptError(`Simulation warehouse ID mismatch: ${warehouseId}`);
     }
 
     return result.data;

@@ -44,8 +44,18 @@ const pausedRun = {
   status: 'paused',
 };
 
+const errorRun = {
+  ...baseRun,
+  status: 'error',
+  error: {
+    code: 'ROBOT_COLLISION',
+    message: 'Robot collision detected',
+    tick: 1,
+  },
+};
+
 describe('simulationRunStatusSchema', () => {
-  it.each(['running', 'paused'])('accepts persisted status %s', (status) => {
+  it.each(['running', 'paused', 'error'])('accepts persisted status %s', (status) => {
     expect(simulationRunStatusSchema.parse(status)).toBe(status);
   });
 
@@ -58,11 +68,11 @@ describe('simulationRunStatusSchema', () => {
 });
 
 describe('simulationStatusSchema', () => {
-  it.each(['stopped', 'running', 'paused'])('accepts simulation status %s', (status) => {
+  it.each(['idle', 'running', 'paused', 'error'])('accepts simulation status %s', (status) => {
     expect(simulationStatusSchema.parse(status)).toBe(status);
   });
 
-  it.each(['idle', 'busy', 'fault', 'waiting', null])(
+  it.each(['stopped', 'busy', 'fault', 'waiting', null])(
     'rejects invalid simulation status %s',
     (status) => {
       expect(simulationStatusSchema.safeParse(status).success).toBe(false);
@@ -79,11 +89,15 @@ describe('simulationRunSchema', () => {
     expect(simulationRunSchema.parse(pausedRun)).toEqual(pausedRun);
   });
 
-  it('rejects stopped simulation as a persisted run', () => {
+  it('accepts a simulation in error state', () => {
+    expect(simulationRunSchema.parse(errorRun)).toEqual(errorRun);
+  });
+
+  it.each(['idle', 'stopped'])('rejects %s simulation as a persisted run', (status) => {
     expect(
       simulationRunSchema.safeParse({
         ...baseRun,
-        status: 'stopped',
+        status,
       }).success,
     ).toBe(false);
   });
@@ -124,6 +138,99 @@ describe('simulationRunSchema', () => {
     ).toBe(false);
   });
 
+  it('rejects error simulation with executionId', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        executionId: 'execution-1',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects error simulation with ownerInstanceId', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        ownerInstanceId: 'instance-1',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects error simulation without error details', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        error: undefined,
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each(['code', 'message', 'tick'] as const)('rejects error details without %s', (field) => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        error: {
+          ...errorRun.error,
+          [field]: undefined,
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each(['code', 'message'] as const)('rejects empty error %s', (field) => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        error: {
+          ...errorRun.error,
+          [field]: '',
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([0, -1, 1.5, '1', null, NaN, Infinity])('rejects invalid error tick %s', (tick) => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        error: {
+          ...errorRun.error,
+          tick,
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects unknown fields in error details', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        error: {
+          ...errorRun.error,
+          stack: 'internal stack trace',
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects running simulation with error details', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...runningRun,
+        error: errorRun.error,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects paused simulation with error details', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...pausedRun,
+        error: errorRun.error,
+      }).success,
+    ).toBe(false);
+  });
+
   it.each(['id', 'warehouseId', 'executionId', 'ownerInstanceId'] as const)(
     'rejects empty %s',
     (field) => {
@@ -157,6 +264,18 @@ describe('simulationRunSchema', () => {
     ).toBe(false);
   });
 
+  it('rejects invalid simulation state in error run', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...errorRun,
+        state: {
+          ...state,
+          tick: -1,
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it('rejects unknown fields', () => {
     expect(
       simulationRunSchema.safeParse({
@@ -166,7 +285,7 @@ describe('simulationRunSchema', () => {
     ).toBe(false);
   });
 
-  it.each([runningRun, pausedRun])('restores serialized simulation run', (run) => {
+  it.each([runningRun, pausedRun, errorRun])('restores serialized simulation run', (run) => {
     const decoded: unknown = JSON.parse(JSON.stringify(run));
 
     expect(simulationRunSchema.parse(decoded)).toEqual(run);

@@ -1,4 +1,5 @@
 import type {
+  ErrorSimulationRun,
   PausedSimulationRun,
   RunningSimulationRun,
   SimulationRun,
@@ -6,7 +7,8 @@ import type {
 
 export type SimulationRunIdentity =
   | Pick<RunningSimulationRun, 'id' | 'status' | 'executionId' | 'ownerInstanceId'>
-  | Pick<PausedSimulationRun, 'id' | 'status'>;
+  | Pick<PausedSimulationRun, 'id' | 'status'>
+  | Pick<ErrorSimulationRun, 'id' | 'status'>;
 
 export type SimulationStateWriteResult = 'applied' | 'conflict' | 'lock-lost';
 
