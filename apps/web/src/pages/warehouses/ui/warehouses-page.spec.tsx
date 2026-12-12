@@ -53,10 +53,11 @@ it('loads the list after showing skeletons and preserves filter navigation', asy
   window.history.replaceState(null, '', '/ru/warehouses?filter=mine&view=cards#list');
   const { rerender } = renderWithProviders(<WarehousesPage />);
 
-  expect(within(screen.getByRole('main')).getByRole('status')).toHaveTextContent(
-    'Загружаем склады',
-  );
+  const loading = within(screen.getByRole('main')).getByRole('status');
+  expect(loading).toHaveTextContent('Загружаем склады');
+  expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(9);
   expect(await screen.findByText(warehouse.name)).toBeInTheDocument();
+  expect(loading).not.toBeInTheDocument();
   expect(screen.getByRole('banner')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Swarmhouse/ })).toHaveAttribute('href', '/');
   expect(screen.getByRole('button', { name: 'Русский' })).toBeInTheDocument();

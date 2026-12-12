@@ -14,7 +14,7 @@ import { WarehouseSettingsDialog } from '@/features/warehouse-settings';
 import { useRouter } from '@/shared/i18n';
 import { SiteHeader } from '@/widgets/site-header';
 import { WarehouseList, type WarehouseFilter } from '@/widgets/warehouse-list';
-import { Button, Heading, Text } from '@robots/ui';
+import { Button, Heading, Skeleton, Text } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
@@ -109,17 +109,15 @@ export function WarehousesPage() {
 
           {isPending ? (
             <div role="status" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-              <span className="sr-only">{t('loading')}</span>
+              <Text as="span" className="sr-only">
+                {t('loading')}
+              </Text>
               {skeletonCards.map((card) => (
-                <div
-                  key={card}
-                  aria-hidden="true"
-                  className="overflow-hidden rounded-xl border motion-safe:animate-pulse"
-                >
-                  <div className="aspect-video bg-muted" />
+                <div key={card} aria-hidden="true" className="overflow-hidden rounded-xl border">
+                  <Skeleton variant="square" className="aspect-video" />
                   <div className="space-y-3 p-5">
-                    <div className="h-5 w-2/3 rounded bg-muted" />
-                    <div className="h-4 w-1/2 rounded bg-muted" />
+                    <Skeleton className="h-5 w-2/3" />
+                    <Skeleton className="h-4 w-1/2" />
                   </div>
                 </div>
               ))}
