@@ -39,6 +39,7 @@ export function mapThrownError(error: unknown): ThrownErrorMapping | undefined {
           message: error.clientMessage ?? error.message,
           ...(error.clientDetails ? { details: error.clientDetails } : {}),
         },
+        log: error.logFields && { errorClass: error.name, ...error.logFields },
       };
     }
     return {
