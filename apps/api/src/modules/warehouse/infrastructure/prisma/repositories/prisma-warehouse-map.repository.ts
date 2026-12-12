@@ -37,27 +37,29 @@ export class PrismaWarehouseMapRepository implements WarehouseMapRepository {
     return row?.warehouseId ?? null;
   }
 
-  async findById(mapId: string, lock?: 'update'): Promise<StoredWarehouseMap | null> {
-    if (lock) {
-      const [row] = await this.lockedDb.$queryRaw<
-        WarehouseMapRecord[]
-      >`SELECT id, warehouse_id AS "warehouseId", version, content FROM warehouse_maps WHERE id = ${mapId}::uuid FOR UPDATE`;
-      return row ? this.toStored(row) : null;
-    }
+  async findById(mapId: string): Promise<StoredWarehouseMap | null> {
     const row = await this.transaction.db.warehouseMapRecord.findUnique({ where: { id: mapId } });
     return row ? this.toStored(row) : null;
   }
 
-  async findByWarehouseId(warehouseId: string, lock?: 'share'): Promise<StoredWarehouseMap | null> {
-    if (lock) {
-      const [row] = await this.lockedDb.$queryRaw<
-        WarehouseMapRecord[]
-      >`SELECT id, warehouse_id AS "warehouseId", version, content FROM warehouse_maps WHERE warehouse_id = ${warehouseId}::uuid FOR SHARE`;
-      return row ? this.toStored(row) : null;
-    }
+  async findByWarehouseId(warehouseId: string): Promise<StoredWarehouseMap | null> {
     const row = await this.transaction.db.warehouseMapRecord.findUnique({
       where: { warehouseId },
     });
+    return row ? this.toStored(row) : null;
+  }
+
+  async findMapForStationRemoval(mapId: string): Promise<StoredWarehouseMap | null> {
+    const [row] = await this.lockedDb.$queryRaw<
+      WarehouseMapRecord[]
+    >`SELECT id, warehouse_id AS "warehouseId", version, content FROM warehouse_maps WHERE id = ${mapId}::uuid FOR UPDATE`;
+    return row ? this.toStored(row) : null;
+  }
+
+  async findMapForTaskCreation(warehouseId: string): Promise<StoredWarehouseMap | null> {
+    const [row] = await this.lockedDb.$queryRaw<
+      WarehouseMapRecord[]
+    >`SELECT id, warehouse_id AS "warehouseId", version, content FROM warehouse_maps WHERE warehouse_id = ${warehouseId}::uuid FOR SHARE`;
     return row ? this.toStored(row) : null;
   }
 

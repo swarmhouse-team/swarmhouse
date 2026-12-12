@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiTags,
+  ApiServiceUnavailableResponse,
   ApiBearerAuth,
   ApiUnauthorizedResponse,
   ApiBadRequestResponse,
@@ -38,9 +39,9 @@ import {
   type ListTasksResponse,
 } from '@robots/shared';
 import { ActorUserId } from '../../../../common/auth/actor-user-id.decorator';
-import { CreateTask } from '../../application/create-task';
-import { DeleteTask } from '../../application/delete-task';
-import { ListTasks } from '../../application/list-tasks';
+import { CreateTask } from '../../application/commands/create-task/create-task.use-case';
+import { DeleteTask } from '../../application/commands/delete-task/delete-task.use-case';
+import { ListTasks } from '../../application/queries/list-tasks/list-tasks.use-case';
 
 class TaskCollectionParamsDto extends createZodDto(taskCollectionParamsSchema) {}
 class TaskPathParamsDto extends createZodDto(taskPathParamsSchema) {}
@@ -64,7 +65,7 @@ export class TasksController {
   @ApiOperation({
     summary: 'Plan a task between two stations',
     description:
-      'Owner only. Reuse the same idempotencyKey and route within a warehouse to retrieve the existing task. Deleting the task releases its key.',
+      'Owner only. Reuse the same idempotencyKey and route for the same owner within a warehouse to retrieve the existing task. Deleting the task releases its key.',
   })
   @ApiBody({ type: CreateTaskDto })
   @ApiCreatedResponse({ type: TaskDto, description: 'Task created' })
@@ -81,6 +82,10 @@ export class TasksController {
   @ApiConflictResponse({
     type: TaskApiErrorDto,
     description: 'IDEMPOTENCY_KEY_CONFLICT: the key is in use for a different route',
+  })
+  @ApiServiceUnavailableResponse({
+    type: TaskApiErrorDto,
+    description: 'Concurrent changes prevented task creation. Retry with the same key.',
   })
   async create(
     @ActorUserId() actorUserId: string,

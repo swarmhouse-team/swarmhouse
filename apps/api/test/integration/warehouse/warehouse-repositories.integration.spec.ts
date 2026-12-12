@@ -56,10 +56,8 @@ describe('Prisma warehouse repositories', () => {
   });
 
   it('refuses locks outside a transaction', async () => {
-    await expect(maps.findById(MAP_ID, 'update')).rejects.toThrow('active transaction');
-    await expect(maps.findByWarehouseId(WAREHOUSE_ID, 'share')).rejects.toThrow(
-      'active transaction',
-    );
+    await expect(maps.findMapForStationRemoval(MAP_ID)).rejects.toThrow('active transaction');
+    await expect(maps.findMapForTaskCreation(WAREHOUSE_ID)).rejects.toThrow('active transaction');
   });
 
   it('keeps station reads shared and map removal exclusive until commit', async () => {
@@ -85,7 +83,7 @@ describe('Prisma warehouse repositories', () => {
       await expect(update()).rejects.toMatchObject({ code: 'P2010' });
     });
     await transaction.run(async () => {
-      expect(await maps.findById(MAP_ID, 'update')).toEqual({
+      expect(await maps.findMapForStationRemoval(MAP_ID)).toEqual({
         snapshot: filledMap().snapshot(),
         version: 0,
       });

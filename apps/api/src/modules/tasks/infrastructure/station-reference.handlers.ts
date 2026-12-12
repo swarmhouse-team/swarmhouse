@@ -5,7 +5,7 @@ import {
   type ICommandHandler,
   type IQueryHandler,
 } from '@nestjs/cqrs';
-import { TaskNotifier } from '../application/task-notifier';
+import { TaskNotifier } from '../application/ports/system/task-notifier';
 import { PrismaTransaction } from '../../../common/infrastructure/prisma-transaction';
 import {
   CountStationReferencesQuery,

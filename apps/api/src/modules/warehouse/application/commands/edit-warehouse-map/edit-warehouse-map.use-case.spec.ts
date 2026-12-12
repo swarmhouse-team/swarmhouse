@@ -72,19 +72,17 @@ function createHarness(options?: {
     failNotifier: failWith,
   };
   const transaction = new FakeTransaction(logger, options?.afterCallback);
+  async function findMap(mapId: string) {
+    calls.push(`findById:${mapId}`);
+    if (options?.findError) throw options.findError;
+    return options?.found === undefined ? { snapshot: emptySnapshot(), version: 0 } : options.found;
+  }
   const maps = stubMaps({
     async insert() {
       calls.push('insert');
     },
-    async findById(mapId) {
-      calls.push(`findById:${mapId}`);
-      if (options?.findError) {
-        throw options.findError;
-      }
-      return options?.found === undefined
-        ? { snapshot: emptySnapshot(), version: 0 }
-        : options.found;
-    },
+    findMapForStationRemoval: findMap,
+    findById: findMap,
     async save(map, expectedVersion) {
       calls.push('save');
       state.saved = { map, expectedVersion };

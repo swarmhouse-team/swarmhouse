@@ -49,9 +49,15 @@ export interface WarehouseMapRepository {
   warehouseIdForMap(mapId: string): Promise<string | null>;
   insert(map: WarehouseMap): Promise<void>;
 
-  findById(mapId: string, lock?: 'update'): Promise<StoredWarehouseMap | null>;
+  findById(mapId: string): Promise<StoredWarehouseMap | null>;
 
-  findByWarehouseId(warehouseId: string, lock?: 'share'): Promise<StoredWarehouseMap | null>;
+  findByWarehouseId(warehouseId: string): Promise<StoredWarehouseMap | null>;
+
+  /** Keeps the map stable while tasks referencing its stations are created. Requires a transaction. */
+  findMapForTaskCreation(warehouseId: string): Promise<StoredWarehouseMap | null>;
+
+  /** Reserves the map for station removal until the transaction finishes. */
+  findMapForStationRemoval(mapId: string): Promise<StoredWarehouseMap | null>;
 
   save(map: WarehouseMap, expectedVersion: number): Promise<SaveMapResult>;
 

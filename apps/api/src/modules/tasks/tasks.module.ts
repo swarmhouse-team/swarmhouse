@@ -1,4 +1,4 @@
-import { TaskNotifier } from './application/task-notifier';
+import { TaskNotifier } from './application/ports/system/task-notifier';
 import { SocketIoTaskNotifier } from './infrastructure/socket-io-task-notifier';
 import { TasksController } from './presentation/http/tasks.controller';
 import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtime.module';
@@ -13,10 +13,10 @@ import { Transaction } from '../../common/application/transaction';
 import { UuidV7IdGenerator } from '../../common/infrastructure/uuid-v7-id-generator';
 import { PrismaTransaction } from '../../common/infrastructure/prisma-transaction';
 import { WarehouseModule, WarehouseAccess } from '../warehouse/public';
-import { CreateTask } from './application/create-task';
-import { DeleteTask } from './application/delete-task';
-import { ListTasks } from './application/list-tasks';
-import { TaskRepository } from './application/task.repository';
+import { CreateTask } from './application/commands/create-task/create-task.use-case';
+import { DeleteTask } from './application/commands/delete-task/delete-task.use-case';
+import { ListTasks } from './application/queries/list-tasks/list-tasks.use-case';
+import { TaskRepository } from './application/ports/repositories/task.repository';
 import { PrismaTaskRepository } from './infrastructure/prisma-task.repository';
 
 @Module({

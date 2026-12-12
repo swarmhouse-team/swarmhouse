@@ -46,10 +46,10 @@ export class EditWarehouseMap {
       const warehouseId = await this.maps.warehouseIdForMap(input.mapId);
       if (!warehouseId) throw missing;
       await this.access.requireOwner(warehouseId, input.actorUserId, missing);
-      const record = await this.maps.findById(
-        input.mapId,
-        input.operation.type === 'removeStation' ? 'update' : undefined,
-      );
+      const record =
+        input.operation.type === 'removeStation'
+          ? await this.maps.findMapForStationRemoval(input.mapId)
+          : await this.maps.findById(input.mapId);
       if (!record) {
         throw new WarehouseMapNotFoundError({ mapId: input.mapId });
       }

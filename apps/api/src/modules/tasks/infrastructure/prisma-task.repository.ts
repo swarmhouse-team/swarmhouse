@@ -1,7 +1,7 @@
 import type { ListTasksQuery, Task } from '@robots/shared';
 import type { PrismaTransaction } from '../../../common/infrastructure/prisma-transaction';
 import type { TaskRecord } from '../../../generated/prisma/client';
-import type { NewTask, TaskRepository } from '../application/task.repository';
+import type { NewTask, TaskRepository } from '../application/ports/repositories/task.repository';
 
 function present({ idempotencyKey: _key, createdAt, ...fields }: TaskRecord): Task {
   return { ...fields, createdAt: createdAt.toISOString() };
@@ -9,9 +9,9 @@ function present({ idempotencyKey: _key, createdAt, ...fields }: TaskRecord): Ta
 
 export class PrismaTaskRepository implements TaskRepository {
   constructor(private readonly tx: PrismaTransaction) {}
-  async findByKey(warehouseId: string, idempotencyKey: string) {
+  async findByKey(warehouseId: string, createdBy: string, idempotencyKey: string) {
     const row = await this.tx.db.taskRecord.findUnique({
-      where: { warehouseId_idempotencyKey: { warehouseId, idempotencyKey } },
+      where: { warehouseId_createdBy_idempotencyKey: { warehouseId, createdBy, idempotencyKey } },
     });
     return row ? present(row) : null;
   }

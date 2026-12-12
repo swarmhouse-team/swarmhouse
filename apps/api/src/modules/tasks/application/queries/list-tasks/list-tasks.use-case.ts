@@ -1,6 +1,6 @@
 import type { ListTasksQuery } from '@robots/shared';
-import type { WarehouseAccess } from '../../warehouse/public';
-import type { TaskRepository } from './task.repository';
+import type { WarehouseAccess } from '../../../../warehouse/public';
+import type { TaskRepository } from '../../ports/repositories/task.repository';
 
 export class ListTasks {
   constructor(

@@ -1,12 +1,19 @@
-import type { TaskNotifier } from './task-notifier';
-import { TaskRoute } from '../domain/task-route';
+import type { TaskNotifier } from '../../ports/system/task-notifier';
+import { TaskRoute } from '../../../domain/task-route';
 import type { QueryBus } from '@nestjs/cqrs';
 import type { CreateTaskRequest, Task } from '@robots/shared';
-import type { Transaction } from '../../../common/application/transaction';
-import type { IdGenerator } from '../../../common/application/id-generator';
-import { GetStationsForTaskQuery, type WarehouseAccess } from '../../warehouse/public';
-import type { TaskRepository } from './task.repository';
-import { IdempotencyConflictError, SameStationsError, StationNotFoundError } from './task.errors';
+import type { Transaction } from '../../../../../common/application/transaction';
+import type { IdGenerator } from '../../../../../common/application/id-generator';
+import { GetStationsForTaskQuery, type WarehouseAccess } from '../../../../warehouse/public';
+import type { TaskRepository } from '../../ports/repositories/task.repository';
+import {
+  IdempotencyConflictError,
+  SameStationsError,
+  StationNotFoundError,
+  TaskCreationRetryLimitError,
+} from '../../errors/task.errors';
+
+const MAX_INSERT_ATTEMPTS = 3;
 
 type Input = CreateTaskRequest & { warehouseId: string; actorUserId: string };
 
@@ -30,7 +37,7 @@ export class CreateTask {
         if (!route.matches(task)) throw new IdempotencyConflictError();
         return { created: false, task };
       };
-      const existing = await this.tasks.findByKey(warehouseId, idempotencyKey);
+      const existing = await this.tasks.findByKey(warehouseId, actorUserId, idempotencyKey);
       if (existing) return replay(existing);
       const stations = await this.queries.execute(
         new GetStationsForTaskQuery(warehouseId, actorUserId, [fromStationId, toStationId]),
@@ -39,7 +46,7 @@ export class CreateTask {
       const to = stations.find((s) => s.id === toStationId);
       if (!from || !to) throw new StationNotFoundError();
       // A competing insert can win and then be deleted before our next READ COMMITTED statement.
-      for (;;) {
+      for (let attempt = 0; attempt < MAX_INSERT_ATTEMPTS; attempt++) {
         const task = await this.tasks.insertIfAbsent({
           id: this.ids.next(),
           warehouseId,
@@ -54,9 +61,10 @@ export class CreateTask {
           this.notifier.created(task);
           return { created: true, task };
         }
-        const winner = await this.tasks.findByKey(warehouseId, idempotencyKey);
+        const winner = await this.tasks.findByKey(warehouseId, actorUserId, idempotencyKey);
         if (winner) return replay(winner);
       }
+      throw new TaskCreationRetryLimitError();
     });
   }
 }

@@ -20,7 +20,7 @@ import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-tra
 import { WarehouseRoomPublisher } from '../../../src/modules/warehouse-realtime/warehouse-room.publisher';
 import { EditWarehouseMap } from '../../../src/modules/warehouse/application/commands/edit-warehouse-map/edit-warehouse-map.use-case';
 import { stationInUseParamsSchema, apiErrorSchema } from '@robots/shared';
-import { TaskRepository } from '../../../src/modules/tasks/application/task.repository';
+import { TaskRepository } from '../../../src/modules/tasks/application/ports/repositories/task.repository';
 import { randomUUID } from 'node:crypto';
 import { ConfigModule } from '@nestjs/config';
 import { CqrsModule } from '@nestjs/cqrs';
@@ -30,9 +30,9 @@ import { CachePort } from '../../../src/cache/application/ports/cache.port';
 import { MemoryCache } from '../../../src/cache/infrastructure/memory/memory-cache';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { TasksModule } from '../../../src/modules/tasks/tasks.module';
-import { CreateTask } from '../../../src/modules/tasks/application/create-task';
-import { DeleteTask } from '../../../src/modules/tasks/application/delete-task';
-import { ListTasks } from '../../../src/modules/tasks/application/list-tasks';
+import { CreateTask } from '../../../src/modules/tasks/application/commands/create-task/create-task.use-case';
+import { DeleteTask } from '../../../src/modules/tasks/application/commands/delete-task/delete-task.use-case';
+import { ListTasks } from '../../../src/modules/tasks/application/queries/list-tasks/list-tasks.use-case';
 import { WarehouseMap } from '../../../src/modules/warehouse/domain/entities/warehouse-map';
 import { toMapContent } from '../../../src/modules/warehouse/infrastructure/prisma/mapping/map-content.schema';
 import { Position } from '../../../src/common/domain/position';
@@ -519,6 +519,59 @@ describe('Task use cases', () => {
         expect(publish.mock.calls).toEqual([[warehouseId, events.taskCreated, winner]]);
       },
     );
+    it('scopes the same key to each owner in one warehouse', async () => {
+      const db = getTestPrisma();
+      const secondOwner = 'second-owner';
+      await db.user.upsert({
+        where: { id: secondOwner },
+        update: {},
+        create: {
+          id: secondOwner,
+          email: 'second-owner@fixture.invalid',
+          name: 'Second owner',
+          passwordHash: 'unused',
+        },
+      });
+      await db.warehouseMember.create({
+        data: { warehouseId, userId: secondOwner, role: 'OWNER' },
+      });
+      const client = request(app.getHttpServer());
+      const post = (owner: string, payload: typeof body) =>
+        client.post(url).set('Authorization', auth(owner)).send(payload);
+      const alternate = { ...body, toStationId: third };
+      const [a, b] = await Promise.all([
+        post('owner', body).expect(201),
+        post(secondOwner, alternate).expect(201),
+      ]);
+      expect(a.body).toMatchObject({ createdBy: 'owner', toStationId });
+      expect(b.body).toMatchObject({ createdBy: secondOwner, toStationId: third });
+      expect(a.body.id).not.toBe(b.body.id);
+      await post('owner', body).expect(200, a.body);
+      await post(secondOwner, alternate).expect(200, b.body);
+      await post(secondOwner, body).expect(409);
+      expect(await db.taskRecord.count({ where: { warehouseId } })).toBe(2);
+    });
+    it('returns a retryable error after three unsuccessful insert attempts', async () => {
+      const repo = app.get(TaskRepository);
+      const insert = vi.spyOn(repo, 'insertIfAbsent').mockResolvedValue(null);
+      const lookup = vi.spyOn(repo, 'findByKey');
+      onTestFinished(() => {
+        insert.mockRestore();
+        lookup.mockRestore();
+      });
+      const response = await request(app.getHttpServer())
+        .post(url)
+        .set('Authorization', auth())
+        .send(body)
+        .expect(503);
+      expect(apiErrorSchema.parse(response.body).code).toBe('SERVICE_UNAVAILABLE');
+      expect(insert).toHaveBeenCalledTimes(3);
+      expect(lookup.mock.calls).toEqual(
+        Array.from({ length: 4 }, () => [warehouseId, 'owner', body.idempotencyKey]),
+      );
+      expect(await list.execute(page)).toEqual({ items: [], total: 0 });
+      expect(publish).not.toHaveBeenCalled();
+    });
     it('creates, replays, lists and deletes with the documented statuses', async () => {
       const client = request(app.getHttpServer());
       const owner = auth();

@@ -12,7 +12,7 @@ model TaskRecord {
 
   warehouse WarehouseRecord @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
 
-  @@unique([warehouseId, idempotencyKey])
+  @@unique([warehouseId, createdBy, idempotencyKey])
   @@index([warehouseId, createdAt, id])
   @@index([warehouseId, fromStationId])
   @@index([warehouseId, toStationId])

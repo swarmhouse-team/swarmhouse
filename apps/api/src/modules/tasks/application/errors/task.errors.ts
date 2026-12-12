@@ -1,4 +1,4 @@
-import { ApplicationError } from '../../../common/application/application.error';
+import { ApplicationError } from '../../../../common/application/application.error';
 import { API_ERROR_CODES } from '@robots/shared';
 
 export class StationNotFoundError extends ApplicationError {
@@ -31,5 +31,17 @@ export class SameStationsError extends ApplicationError {
     super(API_ERROR_CODES.TASK_SAME_STATIONS, 'Stations must differ', undefined, undefined, {
       clientStatus: 400,
     });
+  }
+}
+
+export class TaskCreationRetryLimitError extends ApplicationError {
+  constructor() {
+    super(
+      API_ERROR_CODES.SERVICE_UNAVAILABLE,
+      'Could not create the task after concurrent changes. Retry with the same idempotency key.',
+      undefined,
+      undefined,
+      { clientStatus: 503 },
+    );
   }
 }

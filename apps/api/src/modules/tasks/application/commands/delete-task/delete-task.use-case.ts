@@ -1,8 +1,8 @@
-import type { TaskNotifier } from './task-notifier';
-import type { Transaction } from '../../../common/application/transaction';
-import type { WarehouseAccess } from '../../warehouse/public';
-import type { TaskRepository } from './task.repository';
-import { TaskNotFoundError } from './task.errors';
+import type { TaskNotifier } from '../../ports/system/task-notifier';
+import type { Transaction } from '../../../../../common/application/transaction';
+import type { WarehouseAccess } from '../../../../warehouse/public';
+import type { TaskRepository } from '../../ports/repositories/task.repository';
+import { TaskNotFoundError } from '../../errors/task.errors';
 
 export class DeleteTask {
   constructor(

@@ -16,7 +16,7 @@ export class GetStationsForTaskHandler implements IQueryHandler<GetStationsForTa
   ) {}
   async execute({ warehouseId, actorUserId, stationIds }: GetStationsForTaskQuery) {
     await this.access.requireOwner(warehouseId, actorUserId);
-    const record = await this.maps.findByWarehouseId(warehouseId, 'share');
+    const record = await this.maps.findMapForTaskCreation(warehouseId);
     if (!record) throw new WarehouseMapNotFoundError({ warehouseId });
     const wanted = new Set(stationIds);
     return restoreStoredWarehouseMap(record.snapshot)

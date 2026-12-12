@@ -6,7 +6,7 @@ import {
 } from '@robots/shared';
 import { Transaction } from '../../../common/application/transaction';
 import { WarehouseRoomPublisher } from '../../warehouse-realtime/warehouse-room.publisher';
-import type { TaskNotifier } from '../application/task-notifier';
+import type { TaskNotifier } from '../application/ports/system/task-notifier';
 
 @Injectable()
 export class SocketIoTaskNotifier implements TaskNotifier {
