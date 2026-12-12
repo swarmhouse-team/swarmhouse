@@ -1,9 +1,47 @@
 import { z } from 'zod';
 
+const authEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  // Zod's email format accepts ASCII addresses, so each accepted character is one byte.
+  .max(254)
+  .email()
+  .refine((email) => email.indexOf('@') <= 64, 'Email local part must be at most 64 bytes')
+  .describe('Email is trimmed and lowercased before validation. Local part: at most 64 bytes.');
+
+function passwordSchema(minLength: number) {
+  const maxLength = 128;
+  return z
+    .string()
+    .superRefine((password, ctx) => {
+      const length = Array.from(password).length;
+      if (length < minLength) {
+        ctx.addIssue({ code: 'too_small', origin: 'string', minimum: minLength, inclusive: true });
+      } else if (length > maxLength) {
+        ctx.addIssue({ code: 'too_big', origin: 'string', maximum: maxLength, inclusive: true });
+      }
+    })
+    .meta({ minLength, maxLength, format: 'password', writeOnly: true });
+}
+
+export const registerRequestSchema = z.object({
+  email: authEmailSchema,
+  password: passwordSchema(12),
+});
+
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export const registerResponseSchema = z.object({
+  id: z.uuid(),
+});
+
+export type RegisterResponse = z.infer<typeof registerResponseSchema>;
+
 /** Тело запроса входа. */
 export const loginRequestSchema = z.object({
-  email: z.email(),
-  password: z.string().min(1).max(128),
+  email: authEmailSchema,
+  password: passwordSchema(1),
 });
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;

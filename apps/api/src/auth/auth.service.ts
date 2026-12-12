@@ -1,11 +1,14 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { LoginRequest, MeResponse } from '@robots/shared';
-import { verify } from 'argon2';
+import { API_ERROR_CODES } from '@robots/shared';
+import type { LoginRequest, MeResponse, RegisterRequest, RegisterResponse } from '@robots/shared';
+import { argon2id, hash, verify } from 'argon2';
 import { createHash, randomBytes } from 'node:crypto';
 
-import type { User } from '../generated/prisma/client';
+import { ApplicationError } from '../common/application/application.error';
+import { Prisma, type User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { isUserEmailConflict } from '../prisma/user-email-conflict';
 
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -24,12 +27,56 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+type RegistrationStage = 'hash_password' | 'create_user';
+
+class RegistrationFailedError extends ApplicationError {
+  constructor(stage: RegistrationStage, error: unknown) {
+    const prismaError = error instanceof Prisma.PrismaClientKnownRequestError;
+    super(
+      API_ERROR_CODES.INTERNAL_ERROR,
+      'Не удалось завершить регистрацию. Попробуйте ещё раз.',
+      undefined,
+      undefined,
+      {
+        clientStatus: HttpStatus.INTERNAL_SERVER_ERROR,
+        // Error messages, stacks and database metadata can contain credentials.
+        logFields: {
+          stage,
+          errorName: prismaError
+            ? 'PrismaClientKnownRequestError'
+            : error instanceof Error
+              ? error.constructor.name
+              : 'NonErrorThrown',
+          errorCode: prismaError && /^P\d{4}$/.test(error.code) ? error.code : null,
+        },
+      },
+    );
+  }
+}
+
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
   ) {}
+
+  async register({ email, password }: RegisterRequest): Promise<RegisterResponse> {
+    let stage: RegistrationStage = 'hash_password';
+    try {
+      const passwordHash = await hash(password, { type: argon2id });
+      stage = 'create_user';
+      return await this.prisma.user.create({
+        data: { email, passwordHash, name: '' },
+        select: { id: true },
+      });
+    } catch (error) {
+      if (stage === 'create_user' && isUserEmailConflict(error)) {
+        throw new ConflictException('Регистрация с этим адресом недоступна');
+      }
+      throw new RegistrationFailedError(stage, error);
+    }
+  }
 
   /** Возвращает пользователя без `passwordHash` или `null`, если email/пароль неверны. */
   async validateUser(email: string, password: string): Promise<Omit<User, 'passwordHash'> | null> {

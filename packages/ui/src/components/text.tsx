@@ -11,6 +11,7 @@ export const textVariants = cva('', {
       muted: 'text-muted-foreground',
       lead: 'text-pretty leading-7 text-muted-foreground',
       destructive: 'text-destructive',
+      subtle: 'text-subtle-foreground',
     },
     size: {
       xs: 'text-xs',

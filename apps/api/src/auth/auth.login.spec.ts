@@ -1,12 +1,14 @@
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { hash } from 'argon2';
 import cookieParser from 'cookie-parser';
+import { cleanupOpenApiDoc } from 'nestjs-zod';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { httpProviders } from '../common/http/http.providers';
 import type { User } from '../generated/prisma/client';
@@ -15,6 +17,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from '../common/auth/auth.guard';
 import { AuthService } from './auth.service';
+
+vi.mock('argon2', async (importOriginal) => {
+  const argon2 = await importOriginal<typeof import('argon2')>();
+  return { ...argon2, hash: vi.fn(argon2.hash) };
+});
 
 const PASSWORD = '123456';
 const USER: User = {
@@ -94,10 +101,92 @@ describe('Аутентификация: HTTP', () => {
     await app?.close();
   });
 
+  it('Swagger documents the public registration request and responses', () => {
+    const config = new DocumentBuilder().setTitle('Auth API').build();
+    const document = cleanupOpenApiDoc(SwaggerModule.createDocument(app, config));
+    const operation = document.paths['/api/auth/register']?.post;
+
+    expect(operation?.security ?? []).toEqual([]);
+    expect(Object.keys(operation?.responses ?? {}).sort()).toEqual(['201', '400', '409', '500']);
+    expect(operation?.requestBody).toMatchObject({
+      required: true,
+      content: {
+        'application/json': { schema: { $ref: '#/components/schemas/RegisterRequestDto' } },
+      },
+    });
+    expect(document.components?.schemas?.RegisterRequestDto).toMatchObject({
+      required: ['email', 'password'],
+      properties: {
+        email: { format: 'email', maxLength: 254 },
+        password: { minLength: 12, maxLength: 128, format: 'password', writeOnly: true },
+      },
+    });
+    expect(document.components?.schemas?.RegisterResponseDto).toMatchObject({
+      required: ['id'],
+    });
+  });
+
+  it('registration returns a safe 400 for malformed JSON containing a password', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .type('json')
+      .send('{"password": secret-value}')
+      .expect(400);
+
+    expect(response.body).toEqual({ code: 'BAD_REQUEST', message: 'Некорректный запрос' });
+  });
+
+  it('logs only safe diagnostics when hashing fails', async () => {
+    const password = 'registration-password';
+    const email = 'registration@example.com';
+    vi.mocked(hash).mockRejectedValueOnce(new TypeError(`Failed to hash ${password} for ${email}`));
+    const errorLog = vi.spyOn(Logger.prototype, 'error');
+    try {
+      const response = await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .send({ email, password })
+        .expect(500);
+
+      expect(response.body).toEqual({
+        code: 'INTERNAL_ERROR',
+        message: 'Не удалось завершить регистрацию. Попробуйте ещё раз.',
+      });
+      expect(errorLog.mock.calls).toEqual([
+        [
+          {
+            errorClass: 'RegistrationFailedError',
+            stage: 'hash_password',
+            errorName: 'TypeError',
+            errorCode: null,
+          },
+        ],
+      ]);
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it.each([
+    ['register', '🔑'.repeat(11), 'too_small'],
+    ['register', '🔑'.repeat(129), 'too_big'],
+    ['login', '', 'too_small'],
+    ['login', '🔑'.repeat(129), 'too_big'],
+  ])('%s returns the password length code to the client (%#)', async (route, password, code) => {
+    const response = await request(app.getHttpServer())
+      .post(`/api/auth/${route}`)
+      .send({ email: USER.email, password })
+      .expect(400);
+
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: [{ path: 'password', code, message: expect.any(String) }],
+    });
+  });
+
   it('login: 200, accessToken в теле, refresh в httpOnly cookie', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/auth/login')
-      .send({ email: USER.email, password: PASSWORD });
+      .send({ email: `  ${USER.email.toUpperCase()}  `, password: PASSWORD });
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ accessToken: expect.any(String) });

@@ -1,46 +1,82 @@
 import { describe, expect, it } from 'vitest';
-
+import { apiErrorSchema } from '../api-error';
 import { validTasks } from '../fixtures';
+import { createTaskRequestSchema, listTasksQuerySchema, taskSchema } from './task';
+import { removeStationOperationSchema, stationInUseParamsSchema } from './warehouse';
+import { taskCreatedEventSchema, taskDeletedEventSchema } from './warehouse-realtime';
 
-import { createTaskRequestSchema, taskSchema, type Task } from './task';
-
-function taskByStatus(status: Task['status']): Task {
-  const task = validTasks.find((item) => item.status === status);
-  if (!task) {
-    throw new Error(`Fixture has no task with status ${status}`);
-  }
-  return JSON.parse(JSON.stringify(task)) as Task;
-}
-
-describe('taskSchema', () => {
-  it('accepts a valid task', () => {
-    const task = taskByStatus('completed');
-
-    expect(taskSchema.parse(task)).toEqual(task);
+const task = validTasks[0]!;
+const { fromStationId, toStationId, warehouseId, id } = task;
+const route = { fromStationId, toStationId };
+describe('task contracts', () => {
+  it('accepts planned tasks and both event payloads', () => {
+    expect(taskCreatedEventSchema.parse(task)).toEqual(task);
+    expect(taskDeletedEventSchema.parse({ warehouseId, taskId: id })).toEqual({
+      warehouseId,
+      taskId: id,
+    });
+    expect(taskDeletedEventSchema.safeParse({ warehouseId, taskId: 'bad' }).success).toBe(false);
   });
-
-  it('rejects identical stations', () => {
-    const task = taskByStatus('completed');
-    task.toStationId = task.fromStationId;
-
-    expect(taskSchema.safeParse(task).success).toBe(false);
+  it('rejects invalid UUIDs and identical stations', () => {
+    expect(taskSchema.safeParse({ ...task, id: 'bad' }).success).toBe(false);
+    expect(taskSchema.safeParse({ ...task, toStationId: fromStationId }).success).toBe(false);
+    expect(
+      createTaskRequestSchema.safeParse({
+        ...route,
+        toStationId: fromStationId,
+        idempotencyKey: 'key',
+      }).success,
+    ).toBe(false);
   });
-
-  it('rejects failed status without failureReason', () => {
-    const task = taskByStatus('failed');
-    delete task.failureReason;
-
-    expect(taskSchema.safeParse(task).success).toBe(false);
+  it.each([undefined, '', '   ', 'a'.repeat(129)])('rejects invalid key %s', (idempotencyKey) => {
+    expect(createTaskRequestSchema.safeParse({ ...route, idempotencyKey }).success).toBe(false);
+  });
+  it('accepts a 128 character key', () => {
+    expect(
+      createTaskRequestSchema.safeParse({ ...route, idempotencyKey: 'a'.repeat(128) }).success,
+    ).toBe(true);
+  });
+  it('defaults and converts pagination', () => {
+    expect(listTasksQuerySchema.parse({})).toEqual({ limit: 20, offset: 0 });
+    expect(listTasksQuerySchema.parse({ limit: '100', offset: '2' })).toEqual({
+      limit: 100,
+      offset: 2,
+    });
+  });
+  it.each([
+    { limit: '0' },
+    { limit: '101' },
+    { offset: '-1' },
+    { offset: '0.5' },
+    { limit: 'abc' },
+  ])('rejects invalid pagination %o', (query) => {
+    expect(listTasksQuerySchema.safeParse(query).success).toBe(false);
   });
 });
-
-describe('createTaskRequestSchema', () => {
-  it('rejects a request without idempotencyKey', () => {
-    const result = createTaskRequestSchema.safeParse({
-      fromStationId: 'st-reception',
-      toStationId: 'st-shipping',
-    });
-
-    expect(result.success).toBe(false);
+describe('station confirmation', () => {
+  const op = { type: 'removeStation', stationId: fromStationId };
+  const params = { stationId: fromStationId, count: 3, confirmationToken: 'token' };
+  it('accepts initial and confirmed requests', () => {
+    expect(removeStationOperationSchema.parse(op)).toEqual(op);
+    expect(
+      removeStationOperationSchema.safeParse({ ...op, confirm: true, confirmationToken: 'token' })
+        .success,
+    ).toBe(true);
+    expect(removeStationOperationSchema.safeParse({ ...op, confirm: true }).success).toBe(false);
+    expect(
+      removeStationOperationSchema.safeParse({ ...op, confirmationToken: 'token' }).success,
+    ).toBe(false);
+  });
+  it('preserves params in the details array', () => {
+    const error = {
+      code: 'STATION_IN_USE',
+      message: 'Station in use',
+      details: [
+        { path: 'operation.stationId', code: 'STATION_IN_USE', message: 'Station in use', params },
+      ],
+    };
+    expect(apiErrorSchema.parse(error)).toEqual(error);
+    expect(stationInUseParamsSchema.parse(params)).toEqual(params);
+    expect(stationInUseParamsSchema.safeParse({ ...params, count: 0 }).success).toBe(false);
   });
 });

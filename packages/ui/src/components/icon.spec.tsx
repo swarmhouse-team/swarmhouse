@@ -10,4 +10,25 @@ describe('Icon', () => {
     expect(screen.getByTestId('icon')).toHaveClass('size-5');
     expect(screen.getByTestId('icon')).toHaveAttribute('aria-hidden', 'true');
   });
+
+  it.each([
+    'arrowLeft',
+    'undo',
+    'redo',
+    'maximize',
+    'minus',
+    'plus',
+    'select',
+    'obstacle',
+    'station',
+    'robot',
+    'eraser',
+  ] as const)('renders the %s icon', (name) => {
+    const { container, unmount } = render(<Icon name={name} />);
+
+    expect(container.querySelector('svg')).toHaveAttribute('viewBox', '0 0 24 24');
+    expect(container.querySelector('svg')?.childElementCount).toBeGreaterThan(0);
+
+    unmount();
+  });
 });
