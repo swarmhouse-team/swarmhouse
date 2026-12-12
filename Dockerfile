@@ -9,6 +9,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
+COPY packages/simulation/package.json packages/simulation/package.json
 COPY packages/ui/package.json packages/ui/package.json
 RUN pnpm install --frozen-lockfile --ignore-scripts \
   && pnpm rebuild argon2 esbuild prisma sharp @swc/core
@@ -18,6 +19,7 @@ COPY . .
 RUN pnpm --filter @robots/shared build
 
 FROM shared-build AS api-build
+RUN pnpm --filter @robots/simulation build
 RUN pnpm --filter @robots/api exec prisma generate \
   && pnpm --filter @robots/api build \
   && (cd apps/api && test -d src/generated && \
@@ -76,7 +78,7 @@ RUN test -f dist/main.js \
   && test ! -d src \
   && test ! -f prisma/seed.ts \
   && test ! -f .env \
-  && node -e "require('argon2'); require('@robots/shared');" \
+  && node -e "require('argon2'); require('@robots/shared'); require('@robots/simulation');" \
   && DATABASE_URL=postgresql://user:pass@127.0.0.1:5432/db prisma validate \
   && prisma --version
 CMD ["node", "dist/main.js"]
