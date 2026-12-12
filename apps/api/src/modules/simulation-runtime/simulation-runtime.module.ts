@@ -14,12 +14,9 @@ import { WarehouseModule } from '../warehouse/warehouse.module';
 import { WarehouseAccess } from '../warehouse/application/warehouse-access';
 import { GetWarehouseMap } from '../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
 
-import { SimulationStateStore } from './application/ports/simulation-state.store';
-import { SimulationRunnerPort } from './application/ports/simulation-runner.port';
-
-import { SimulationLockService } from './application/services/simulation-lock.service';
-import { StartSimulation } from './application/commands/start-simulation/start-simulation.use-case';
-import { PauseSimulation } from './application/commands/pause-simulation/pause-simulation.use-case';
+import { SimulationStateStore, SimulationRunnerPort } from './application/ports';
+import { SimulationLockService } from './application/services';
+import { StartSimulation, PauseSimulation, StopSimulation } from './application/commands';
 
 import { simulationRedisClientOptions } from './infrastructure/redis/redis-client.options';
 import { SimulationRedisConnection } from './infrastructure/redis/simulation-redis.connection';
@@ -185,6 +182,28 @@ import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation
         logger: NestjsLogger,
       ): PauseSimulation => {
         return new PauseSimulation(warehouseAccess, store, lock, runner, logger);
+      },
+    },
+
+    {
+      provide: StopSimulation,
+
+      inject: [
+        WarehouseAccess,
+        SimulationStateStore,
+        SimulationLockService,
+        SimulationRunnerPort,
+        NestjsLogger,
+      ],
+
+      useFactory: (
+        warehouseAccess: WarehouseAccess,
+        store: SimulationStateStore,
+        lock: SimulationLockService,
+        runner: SimulationRunnerPort,
+        logger: NestjsLogger,
+      ): StopSimulation => {
+        return new StopSimulation(warehouseAccess, store, lock, runner, logger);
       },
     },
   ],
