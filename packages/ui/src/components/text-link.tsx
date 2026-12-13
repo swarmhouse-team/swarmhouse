@@ -28,5 +28,11 @@ export type TextLinkProps = ComponentProps<'a'> &
 export function TextLink({ className, variant, asChild = false, ...props }: TextLinkProps) {
   const Comp = asChild ? Slot : 'a';
 
-  return <Comp className={cn(textLinkVariants({ variant, className }))} {...props} />;
+  return (
+    <Comp
+      data-slot="text-link"
+      className={cn(textLinkVariants({ variant, className }))}
+      {...props}
+    />
+  );
 }

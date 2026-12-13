@@ -28,10 +28,7 @@ export function SiteHeader({ showLandingLinks = false }: { showLandingLinks?: bo
         </Link>
 
         {showLandingLinks && (
-          <nav
-            aria-label={t('header.navLabel')}
-            className="ml-auto hidden gap-5 text-sm text-muted-foreground sm:flex"
-          >
+          <nav aria-label={t('header.navLabel')} className="ml-auto hidden gap-5 text-sm sm:flex">
             <TextLink href="#how-it-works" variant="muted">
               {t('nav.howItWorks')}
             </TextLink>
