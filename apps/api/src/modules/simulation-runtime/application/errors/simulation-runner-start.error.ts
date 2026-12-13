@@ -1,7 +1,15 @@
-export class SimulationRunnerStartError extends Error {
-  constructor(public readonly warehouseId: string) {
-    super('Simulation runner failed to start');
+import { SimulationApplicationError } from './simulation-application.error';
 
-    this.name = 'SimulationRunnerStartError';
+export class SimulationRunnerStartError extends SimulationApplicationError {
+  constructor(public readonly warehouseId: string) {
+    super(
+      'SIMULATION_RUNNER_START_FAILED',
+      'Simulation runner failed to start',
+      { warehouseId },
+      undefined,
+      {
+        logFields: { warehouseId },
+      },
+    );
   }
 }

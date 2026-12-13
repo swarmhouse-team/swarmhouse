@@ -1,14 +1,14 @@
 import { z } from 'zod';
 
 import { simulationStateSchema } from '@robots/simulation';
+import { simulationStatusSchema } from '@robots/shared';
 
-export const simulationRunStatusSchema = z.enum(['running', 'paused', 'error']);
+export { simulationStatusSchema };
+export type { SimulationStatus } from '@robots/shared';
+
+export const simulationRunStatusSchema = simulationStatusSchema.exclude(['idle']);
 
 export type SimulationRunStatus = z.infer<typeof simulationRunStatusSchema>;
-
-export const simulationStatusSchema = z.enum(['idle', ...simulationRunStatusSchema.options]);
-
-export type SimulationStatus = z.infer<typeof simulationStatusSchema>;
 
 const simulationRunBaseSchema = z.strictObject({
   id: z.string().min(1),

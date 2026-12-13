@@ -1,7 +1,13 @@
-export class SimulationInitializationError extends Error {
-  constructor(public readonly warehouseId: string) {
-    super('Simulation initialization failed');
+import { SimulationApplicationError } from './simulation-application.error';
 
-    this.name = 'SimulationInitializationError';
+export class SimulationInitializationError extends SimulationApplicationError {
+  constructor(public readonly warehouseId: string) {
+    super(
+      'SIMULATION_INITIALIZATION_FAILED',
+      'Simulation initialization failed',
+      { warehouseId },
+      undefined,
+      { clientStatus: 422 },
+    );
   }
 }

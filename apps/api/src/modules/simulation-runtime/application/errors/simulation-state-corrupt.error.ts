@@ -1,7 +1,7 @@
-export class SimulationStateCorruptError extends Error {
-  constructor(message = 'Simulation state is corrupt') {
-    super(message);
+import { SimulationApplicationError } from './simulation-application.error';
 
-    this.name = 'SimulationStateCorruptError';
+export class SimulationStateCorruptError extends SimulationApplicationError {
+  constructor(message = 'Simulation state is corrupt') {
+    super('SIMULATION_STATE_CORRUPT', message);
   }
 }

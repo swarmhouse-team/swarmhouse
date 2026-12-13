@@ -1,7 +1,9 @@
-export class SimulationBusyError extends Error {
-  constructor(public readonly warehouseId: string) {
-    super('Simulation is busy');
+import { SimulationApplicationError } from './simulation-application.error';
 
-    this.name = 'SimulationBusyError';
+export class SimulationBusyError extends SimulationApplicationError {
+  constructor(public readonly warehouseId: string) {
+    super('SIMULATION_BUSY', 'Simulation is busy', { warehouseId }, undefined, {
+      clientStatus: 409,
+    });
   }
 }

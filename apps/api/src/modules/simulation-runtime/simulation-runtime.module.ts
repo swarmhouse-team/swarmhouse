@@ -36,6 +36,8 @@ import {
 import { SimulationRunner } from './infrastructure/runner/simulation-runner';
 import { SIMULATION_OWNER_INSTANCE_ID } from './infrastructure/runner/simulation-owner-instance-id';
 
+import { SimulationController } from './presentation/http/simulation.controller';
+
 function getExecutionEventsChannel(config: ConfigService<Env, true>): string {
   const keyPrefix = config.get('SIMULATION_KEY_PREFIX', {
     infer: true,
@@ -46,7 +48,7 @@ function getExecutionEventsChannel(config: ConfigService<Env, true>): string {
 
 @Module({
   imports: [ConfigModule, WarehouseModule],
-
+  controllers: [SimulationController],
   providers: [
     {
       provide: UuidV7IdGenerator,
