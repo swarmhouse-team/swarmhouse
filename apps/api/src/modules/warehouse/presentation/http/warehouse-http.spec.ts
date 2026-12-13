@@ -1,3 +1,4 @@
+import { CqrsModule } from '@nestjs/cqrs';
 import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -170,6 +171,7 @@ describe('warehouse HTTP', () => {
               CACHE_MEMORY_MAX_ENTRIES: '8',
             }),
         }),
+        CqrsModule.forRoot(),
         WarehouseModule,
       ],
       providers: [...httpProviders],

@@ -16,6 +16,7 @@ model WarehouseRecord {
   updatedAt DateTime? @map("updated_at") @db.Timestamptz(3)
 
   members WarehouseMember[]
+  tasks   TaskRecord[]
   map     WarehouseMapRecord?
 
   @@map("warehouses")

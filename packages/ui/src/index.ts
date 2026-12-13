@@ -20,7 +20,14 @@ export {
 } from './components/form';
 export { Input } from './components/input';
 export { Icon, type IconName, type IconProps } from './components/icon';
+export { Separator, type SeparatorProps } from './components/separator';
 export { Spinner } from './components/spinner';
+export {
+  Skeleton,
+  SkeletonText,
+  type SkeletonProps,
+  type SkeletonTextProps,
+} from './components/skeleton';
 export { Label } from './components/label';
 export { Toaster, toast } from './components/toaster';
 export {
@@ -64,3 +71,16 @@ export {
   SelectValue,
 } from './components/select';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs';
+export {
+  Flex,
+  HStack,
+  VStack,
+  type FlexProps,
+  type FlexAlign,
+  type FlexDirection,
+  type FlexGap,
+  type FlexJustify,
+  type FlexWrap,
+  type HStackProps,
+  type VStackProps,
+} from './components/flex';

@@ -150,6 +150,11 @@ describe('warehouse use cases in PrismaTransaction', () => {
       fixedIds([]),
       silentLogger,
       notifier,
+      {
+        async release() {
+          throw new Error('Unexpected station removal');
+        },
+      },
     );
     const rollback = new Error('roll back both commands');
 
@@ -318,6 +323,11 @@ describe('warehouse use cases in PrismaTransaction', () => {
       fixedIds([]),
       silentLogger,
       silentNotifier,
+      {
+        async release() {
+          throw new Error('Unexpected station removal');
+        },
+      },
     );
 
     const result = await useCase.execute({

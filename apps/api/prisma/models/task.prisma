@@ -1,0 +1,20 @@
+/// A planned route. Station names and the author identifier are snapshots.
+model TaskRecord {
+  id              String   @id @db.Uuid
+  warehouseId     String   @map("warehouse_id") @db.Uuid
+  fromStationId   String   @map("from_station_id") @db.Uuid
+  toStationId     String   @map("to_station_id") @db.Uuid
+  fromStationName String   @map("from_station_name")
+  toStationName   String   @map("to_station_name")
+  idempotencyKey  String   @map("idempotency_key") @db.VarChar(128)
+  createdBy       String   @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  warehouse WarehouseRecord @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([warehouseId, createdBy, idempotencyKey])
+  @@index([warehouseId, createdAt, id])
+  @@index([warehouseId, fromStationId])
+  @@index([warehouseId, toStationId])
+  @@map("tasks")
+}

@@ -1,11 +1,9 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { TaskStatus } from '@robots/shared';
-
-import type { Task } from './task';
+import type { TaskStatus } from '../index';
 
 describe('Task contract', () => {
-  it('should match shared task statuses', () => {
-    expectTypeOf<Task['status']>().toEqualTypeOf<TaskStatus>();
+  it('exposes the supported runtime statuses', () => {
+    expectTypeOf<TaskStatus>().toEqualTypeOf<'queued' | 'in_progress' | 'completed' | 'failed'>();
   });
 });

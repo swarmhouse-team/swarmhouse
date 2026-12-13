@@ -13,6 +13,9 @@ import { cn } from '../lib/cn';
 
 type TabsOrientation = 'horizontal' | 'vertical';
 
+/** `line` задаётся на `TabsList`, а `TabsTrigger` подхватывает его из контекста. */
+export type TabsListVariant = 'default' | 'line';
+
 type TabsContextValue = {
   id: string;
   orientation: TabsOrientation;
@@ -21,6 +24,7 @@ type TabsContextValue = {
 };
 
 const TabsContext = createContext<TabsContextValue | null>(null);
+const TabsListVariantContext = createContext<TabsListVariant>('default');
 
 function useTabsContext() {
   const context = useContext(TabsContext);
@@ -62,7 +66,16 @@ export function Tabs({
   );
 }
 
-export function TabsList({ className, onKeyDown, ...props }: ComponentProps<'div'>) {
+const tabsListClasses: Record<TabsListVariant, string> = {
+  default: 'inline-flex w-fit items-center rounded-lg bg-muted p-1 text-muted-foreground',
+  line: 'inline-flex w-full items-center rounded-none border-b border-border bg-transparent p-0 text-muted-foreground',
+};
+
+type TabsListProps = ComponentProps<'div'> & {
+  variant?: TabsListVariant;
+};
+
+export function TabsList({ className, variant = 'default', onKeyDown, ...props }: TabsListProps) {
   const { orientation } = useTabsContext();
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -102,20 +115,29 @@ export function TabsList({ className, onKeyDown, ...props }: ComponentProps<'div
   };
 
   return (
-    <div
-      role="tablist"
-      aria-orientation={orientation}
-      data-slot="tabs-list"
-      data-orientation={orientation}
-      className={cn(
-        'inline-flex w-fit items-center rounded-lg bg-muted p-1 text-muted-foreground',
-        className,
-      )}
-      onKeyDown={handleKeyDown}
-      {...props}
-    />
+    <TabsListVariantContext.Provider value={variant}>
+      <div
+        role="tablist"
+        aria-orientation={orientation}
+        data-slot="tabs-list"
+        data-variant={variant}
+        data-orientation={orientation}
+        className={cn(tabsListClasses[variant], className)}
+        onKeyDown={handleKeyDown}
+        {...props}
+      />
+    </TabsListVariantContext.Provider>
   );
 }
+
+const tabsTriggerBaseClasses =
+  'inline-flex items-center justify-center whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50';
+
+const tabsTriggerClasses: Record<TabsListVariant, string> = {
+  default:
+    'h-8 rounded-md px-3 text-sm font-medium data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm',
+  line: 'h-11 flex-1 rounded-none px-0 text-sm font-normal text-foreground shadow-none data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:shadow-[inset_0_-2px_0_var(--foreground)]',
+};
 
 type TabsTriggerProps = ComponentProps<'button'> & {
   value: string;
@@ -123,6 +145,7 @@ type TabsTriggerProps = ComponentProps<'button'> & {
 
 export function TabsTrigger({ value, className, onClick, ...props }: TabsTriggerProps) {
   const context = useTabsContext();
+  const variant = useContext(TabsListVariantContext);
   const isActive = context.value === value;
 
   return (
@@ -135,13 +158,7 @@ export function TabsTrigger({ value, className, onClick, ...props }: TabsTrigger
       tabIndex={isActive ? 0 : -1}
       data-slot="tabs-trigger"
       data-state={isActive ? 'active' : 'inactive'}
-      className={cn(
-        'inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap transition-all outline-none',
-        'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
-        'disabled:pointer-events-none disabled:opacity-50',
-        'data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm',
-        className,
-      )}
+      className={cn(tabsTriggerBaseClasses, tabsTriggerClasses[variant], className)}
       onClick={(event) => {
         onClick?.(event);
 

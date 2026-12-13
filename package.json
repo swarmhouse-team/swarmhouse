@@ -12,7 +12,7 @@
     "build:packages": "pnpm --filter @robots/shared build && pnpm --filter @robots/simulation build",
     "docker:up": "docker compose up -d --wait",
     "docker:down": "docker compose down",
-    "predev": "pnpm docker:up",
+    "predev": "pnpm docker:up && pnpm --filter @robots/api db:deploy",
     "dev": "pnpm build:packages && pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "lint": "eslint . --max-warnings 0 && pnpm -r lint:fsd",

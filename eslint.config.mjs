@@ -18,6 +18,13 @@ export default defineConfig(
     'apps/api/src/generated/**',
   ]),
   js.configs.recommended,
+  ...[
+    ['warehouse', '(^|/)tasks(/|$)', 'Warehouse must not import tasks.'],
+    ['tasks', '(^|/)warehouse(?!/public$)(/|$)', 'Import warehouse only through warehouse/public.'],
+  ].map(([moduleName, regex, message]) => ({
+    files: ['apps/api/src/modules/' + moduleName + '/**/*.{ts,mts}'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ regex, message }] }] },
+  })),
   tseslint.configs.recommended,
   {
     rules: {
@@ -100,6 +107,13 @@ export default defineConfig(
               'locale',
               'as',
               'weight',
+              'align',
+              'justify',
+              'direction',
+              'gap',
+              'stroke',
+              'fill',
+              'aria-current',
               'aria-hidden',
               'align',
               'value',

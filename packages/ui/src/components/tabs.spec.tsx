@@ -2,14 +2,20 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsListVariant } from './tabs';
 
-function TestTabs({ orientation = 'horizontal' }: { orientation?: 'horizontal' | 'vertical' }) {
+function TestTabs({
+  orientation = 'horizontal',
+  variant = 'default',
+}: {
+  orientation?: 'horizontal' | 'vertical';
+  variant?: TabsListVariant;
+}) {
   const [value, setValue] = useState('general');
 
   return (
     <Tabs value={value} onValueChange={setValue} orientation={orientation}>
-      <TabsList aria-label="Settings">
+      <TabsList aria-label="Settings" variant={variant}>
         <TabsTrigger value="general">General</TabsTrigger>
         <TabsTrigger value="users">Users</TabsTrigger>
       </TabsList>
@@ -39,5 +45,15 @@ describe('Tabs', () => {
     expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical');
     expect(screen.getByRole('tab', { name: 'Users' })).toHaveFocus();
     expect(screen.getByRole('tab', { name: 'Users' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('passes the line variant from TabsList to its triggers', () => {
+    render(<TestTabs variant="line" />);
+
+    expect(screen.getByRole('tablist')).toHaveAttribute('data-variant', 'line');
+
+    const generalTab = screen.getByRole('tab', { name: 'General' });
+    expect(generalTab).toHaveClass('rounded-none', 'flex-1');
+    expect(generalTab).not.toHaveClass('rounded-md');
   });
 });

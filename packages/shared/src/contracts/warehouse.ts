@@ -68,10 +68,25 @@ const moveStationOperationSchema = z.strictObject({
   position: warehouseCommandCellSchema,
 });
 
-const removeStationOperationSchema = z.strictObject({
-  type: z.literal('removeStation'),
+const confirmationTokenSchema = z.string().regex(/\S/);
+export const stationInUseParamsSchema = z.strictObject({
   stationId: uuidSchema,
+  count: z.int().positive(),
+  confirmationToken: confirmationTokenSchema,
 });
+export type StationInUseParams = z.infer<typeof stationInUseParamsSchema>;
+
+export const removeStationOperationSchema = z
+  .strictObject({
+    type: z.literal('removeStation'),
+    stationId: uuidSchema,
+    confirm: z.boolean().optional(),
+    confirmationToken: confirmationTokenSchema.optional(),
+  })
+  .refine((op) => (op.confirm === true) === (op.confirmationToken !== undefined), {
+    path: ['confirmationToken'],
+    message: 'Provide a confirmation token exactly when confirm is true',
+  });
 
 export const editWarehouseMapOperationSchema = z.discriminatedUnion('type', [
   addObstacleOperationSchema,

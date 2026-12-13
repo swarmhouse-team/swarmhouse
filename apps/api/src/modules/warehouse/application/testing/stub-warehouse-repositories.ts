@@ -22,6 +22,8 @@ export function stubMaps(overrides: Partial<WarehouseMapRepository> = {}): Wareh
     insert: unused('map insert'),
     warehouseIdForMap: async () => 'warehouse',
     findById: unused('map findById'),
+    findMapForStationRemoval: unused('findMapForStationRemoval'),
+    findMapForTaskCreation: unused('findMapForTaskCreation'),
     findByWarehouseId: unused('map findByWarehouseId'),
     save: unused('map save'),
     deleteByWarehouseId: unused('deleteByWarehouseId'),

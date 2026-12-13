@@ -1,3 +1,6 @@
+import { GetStationsForTaskHandler } from '../../../src/modules/warehouse/application/queries/get-stations-for-task.handler';
+import { GetStationsForTaskQuery } from '../../../src/modules/warehouse/public/station-messages';
+import { WarehouseRole } from '../../../src/modules/warehouse/domain/enums/warehouse-role';
 import { PrismaWarehouseMemberRepository } from '../../../src/modules/warehouse/infrastructure/prisma/repositories/prisma-warehouse-member.repository';
 import { WarehouseAccess } from '../../../src/modules/warehouse/application/warehouse-access';
 import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
@@ -50,6 +53,43 @@ describe('Prisma warehouse repositories', () => {
 
   afterAll(async () => {
     await disconnectTestPrisma();
+  });
+
+  it('refuses locks outside a transaction', async () => {
+    await expect(maps.findMapForStationRemoval(MAP_ID)).rejects.toThrow('active transaction');
+    await expect(maps.findMapForTaskCreation(WAREHOUSE_ID)).rejects.toThrow('active transaction');
+  });
+
+  it('keeps station reads shared and map removal exclusive until commit', async () => {
+    await warehouses.insert(Warehouse.create(WAREHOUSE_ID, 'Main'), RECORDED_AT);
+    await maps.insert(filledMap());
+    const access = new WarehouseAccess({
+      async insert() {},
+      async find(warehouseId, userId) {
+        return { warehouseId, userId, role: WarehouseRole.OWNER };
+      },
+    });
+    const handler = new GetStationsForTaskHandler(access, maps);
+    const db = getTestPrisma();
+    const share = () =>
+      db.$queryRaw`SELECT id FROM warehouse_maps WHERE id = ${MAP_ID}::uuid FOR SHARE NOWAIT`;
+    const update = () =>
+      db.$queryRaw`SELECT id FROM warehouse_maps WHERE id = ${MAP_ID}::uuid FOR UPDATE NOWAIT`;
+    await transaction.run(async () => {
+      expect(
+        await handler.execute(new GetStationsForTaskQuery(WAREHOUSE_ID, 'owner', [RECEIVING_ID])),
+      ).toEqual([{ id: RECEIVING_ID, name: 'Receiving' }]);
+      await expect(share()).resolves.toHaveLength(1);
+      await expect(update()).rejects.toMatchObject({ code: 'P2010' });
+    });
+    await transaction.run(async () => {
+      expect(await maps.findMapForStationRemoval(MAP_ID)).toEqual({
+        snapshot: filledMap().snapshot(),
+        version: 0,
+      });
+      await expect(share()).rejects.toMatchObject({ code: 'P2010' });
+    });
+    await expect(update()).resolves.toHaveLength(1);
   });
 
   it('round-trips a warehouse and a map at version 0', async () => {

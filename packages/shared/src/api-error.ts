@@ -20,6 +20,9 @@ export const API_ERROR_CODES = {
   /** Станция не найдена на карте склада. */
   STATION_NOT_FOUND: 'STATION_NOT_FOUND',
   /** Станции отправки и назначения совпадают. */
+  STATION_IN_USE: 'STATION_IN_USE',
+  TASK_NOT_FOUND: 'TASK_NOT_FOUND',
+  IDEMPOTENCY_KEY_CONFLICT: 'IDEMPOTENCY_KEY_CONFLICT',
   TASK_SAME_STATIONS: 'TASK_SAME_STATIONS',
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
@@ -39,13 +42,14 @@ export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES
  */
 export const apiErrorDetailSchema = z.object({
   path: z.string(),
+  params: z.record(z.string(), z.unknown()).optional(),
   code: z.string().optional(),
   message: z.string(),
 });
 
 export type ApiErrorDetail = z.infer<typeof apiErrorDetailSchema>;
 
-/** Единый формат ошибки API. `details` заполняется для ошибок валидации. */
+/** Единый формат ошибки API. `details` заполняется для ошибок валидации и бизнес-правил. */
 export const apiErrorSchema = z.object({
   code: z.string(),
   message: z.string(),

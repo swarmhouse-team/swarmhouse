@@ -1,5 +1,6 @@
 import {
   ArgumentsHost,
+  BadRequestException,
   Catch,
   ExceptionFilter,
   HttpException,
@@ -7,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { API_ERROR_CODES, type ApiError } from '@robots/shared';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import { mapThrownError } from './map-thrown-error';
 
@@ -30,8 +31,18 @@ export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<Response>();
-    const { status, body } = this.toErrorResponse(exception);
+    const http = host.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
+    // Nest wraps parser errors as BadRequestException before Express has matched a route.
+    // Their messages can contain fragments of the request body.
+    const { status, body } =
+      exception instanceof BadRequestException && !request.route
+        ? {
+            status: HttpStatus.BAD_REQUEST,
+            body: { code: API_ERROR_CODES.BAD_REQUEST, message: 'Некорректный запрос' },
+          }
+        : this.toErrorResponse(exception);
 
     response.status(status).json(body);
   }
