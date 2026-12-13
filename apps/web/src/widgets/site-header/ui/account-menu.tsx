@@ -7,11 +7,18 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Skeleton,
 } from '@robots/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 
-import { currentUserQueryKey, getCurrentUser, logout, useSessionStore } from '@/entities/session';
+import {
+  currentUserQueryKey,
+  getCurrentUser,
+  getUserInitials,
+  useSessionStore,
+} from '@/entities/session';
+import { useLogout } from '@/features/auth/logout';
 import { Link } from '@/shared/i18n';
 
 export function AccountMenu() {
@@ -30,28 +37,22 @@ export function AccountMenu() {
     return <SignedInMenu />;
   }
 
-  return <span className="size-9" aria-label={t('session.checking')} role="status" />;
+  return (
+    <div className="flex" aria-label={t('session.checking')} role="status">
+      <Skeleton as="span" variant="circle" className="size-9" />
+    </div>
+  );
 }
 
 function SignedInMenu() {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const profile = useQuery({
     queryKey: currentUserQueryKey,
     queryFn: ({ signal }) => getCurrentUser(signal),
   });
-  const signOut = useMutation({
-    mutationFn: logout,
-    onSuccess: () => queryClient.removeQueries(),
-  });
+  const signOut = useLogout();
   const user = profile.data;
-  const name = user?.name.trim() || user?.email || '';
-  const initials = name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => Array.from(word)[0])
-    .join('')
-    .toLocaleUpperCase();
+  const initials = user ? getUserInitials(user.name, user.email) : '';
 
   return (
     <DropdownMenu>
@@ -64,12 +65,16 @@ function SignedInMenu() {
           aria-label={t('session.accountMenu')}
           disabled={signOut.isPending}
         >
-          <Avatar
-            aria-hidden="true"
-            className="group-hover:bg-primary/10 group-hover:text-primary motion-safe:transition-colors"
-          >
-            {initials || '…'}
-          </Avatar>
+          {profile.isPending ? (
+            <Skeleton as="span" variant="circle" className="size-9 shrink-0" />
+          ) : (
+            <Avatar
+              aria-hidden="true"
+              className="group-hover:bg-primary/10 group-hover:text-primary motion-safe:transition-colors"
+            >
+              {initials || '…'}
+            </Avatar>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -79,7 +84,11 @@ function SignedInMenu() {
         <DropdownMenuItem asChild>
           <Link href="/profile">{t('session.profile')}</Link>
         </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={() => signOut.mutate()}>
+        <DropdownMenuItem
+          variant="destructive"
+          disabled={signOut.isPending}
+          onSelect={() => signOut.mutate()}
+        >
           {t('session.signOut')}
         </DropdownMenuItem>
       </DropdownMenuContent>

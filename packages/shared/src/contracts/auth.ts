@@ -58,6 +58,7 @@ export const meResponseSchema = z.object({
   id: z.string().min(1),
   email: z.email(),
   name: z.string(),
+  createdAt: z.iso.datetime().nullable(),
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;

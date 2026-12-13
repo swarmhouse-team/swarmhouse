@@ -111,6 +111,21 @@
     "profile": "Профиль пользователя",
     "signOut": "Выйти"
   },
+  "profile": {
+    "title": "Профиль",
+    "personalDetails": "Личные данные",
+    "personalDetailsDescription": "Имя видят участники ваших складов",
+    "name": "Имя",
+    "nameUnknown": "Имя не указано",
+    "email": "Email",
+    "createdAt": "Аккаунт создан {date}",
+    "createdAtUnknown": "Дата создания неизвестна",
+    "account": "Аккаунт",
+    "accountDescription": "Сеанс на этом устройстве",
+    "loading": "Загружаем профиль…",
+    "loadError": "Не удалось загрузить профиль.",
+    "retry": "Повторить"
+  },
   "login": {
     "title": "Вход",
     "description": "Войдите, чтобы управлять складами.",

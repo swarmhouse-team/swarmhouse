@@ -111,6 +111,21 @@
     "profile": "User profile",
     "signOut": "Sign out"
   },
+  "profile": {
+    "title": "Profile",
+    "personalDetails": "Personal details",
+    "personalDetailsDescription": "Members of your warehouses can see your name",
+    "name": "Name",
+    "nameUnknown": "No name provided",
+    "email": "Email",
+    "createdAt": "Account created {date}",
+    "createdAtUnknown": "Creation date unknown",
+    "account": "Account",
+    "accountDescription": "Session on this device",
+    "loading": "Loading your profile…",
+    "loadError": "Could not load your profile.",
+    "retry": "Try again"
+  },
   "login": {
     "title": "Sign in",
     "description": "Sign in to manage your warehouses.",
