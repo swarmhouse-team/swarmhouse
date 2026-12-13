@@ -183,9 +183,11 @@ flowchart TD
 Контракты данных состояния определяются Zod-схемами. TypeScript-типы
 выводятся из них через `z.infer`, без отдельных дублирующих описаний.
 `Position` использует `warehouseMapCellSchema` из `@robots/shared`
-под именем `positionSchema`; `TaskStatus` выводится из общей
-`taskStatusSchema`. Специализированная схема задания движка остаётся
-в Simulation и не подменяется HTTP-контрактом задания из Shared.
+под именем `positionSchema`.
+
+`TaskStatus` выводится из собственной схемы `taskStatusSchema`
+в Simulation. Контракт задания движка независим от HTTP-контракта
+задания в Shared: они описывают разные модели предметной области.
 
 Zod и `@robots/shared` являются runtime-зависимостями Simulation.
 Shared должен быть собран до Simulation. Движок по-прежнему не зависит

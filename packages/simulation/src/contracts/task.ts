@@ -1,8 +1,6 @@
 import { z } from 'zod';
 
-import { taskStatusSchema } from '@robots/shared';
-
-export { taskStatusSchema };
+export const taskStatusSchema = z.enum(['queued', 'in_progress', 'completed', 'failed']);
 
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 

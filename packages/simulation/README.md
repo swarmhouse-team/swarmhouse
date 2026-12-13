@@ -15,7 +15,7 @@
 
 Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не зависит от NestJS, Next.js, базы данных, сети или системного времени. Runtime-зависимости — Zod и `@robots/shared`.
 
-Контракты сериализуемого состояния определяются Zod-схемами, TypeScript-типы выводятся через `z.infer`. Для `Position` переиспользуется `warehouseMapCellSchema`, для `TaskStatus` — `taskStatusSchema` из Shared. Специализированные контракты состояния остаются внутри Simulation.
+Контракты сериализуемого состояния определяются Zod-схемами, TypeScript-типы выводятся через `z.infer`. Для `Position` переиспользуется `warehouseMapCellSchema` из Shared. Схема `taskStatusSchema` и специализированные контракты состояния определяются внутри Simulation.
 
 Из корня репозитория:
 

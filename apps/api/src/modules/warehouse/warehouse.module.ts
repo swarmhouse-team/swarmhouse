@@ -35,7 +35,7 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
 @Module({
   imports: [AuthModule, TransactionModule, CacheModule, WarehouseRealtimeModule],
   controllers: [WarehousesController, WarehouseMapsController],
-  exports: [WarehouseAccess],
+  exports: [WarehouseAccess, GetWarehouseMap],
   providers: [
     StationReferences,
     GetStationsForTaskHandler,
@@ -179,6 +179,5 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
     SocketIoWarehouseNotifier,
     WarehouseGateway,
   ],
-  exports: [WarehouseAccess, GetWarehouseMap],
 })
 export class WarehouseModule {}

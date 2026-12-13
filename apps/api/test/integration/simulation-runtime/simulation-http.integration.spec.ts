@@ -26,6 +26,7 @@ import { SimulationStateStore } from '../../../src/modules/simulation-runtime/ap
 
 import { disconnectTestPrisma, getTestPrisma } from '../support/test-database';
 import { cleanWarehouseTables } from '../warehouse/clean-warehouse-tables';
+import { CqrsModule } from '@nestjs/cqrs';
 
 const REDIS_URL = process.env.SIMULATION_TEST_REDIS_URL;
 const REDIS_PREFIX = `simulation-http-test:${randomUUID()}:`;
@@ -65,6 +66,7 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
             }),
           ],
         }),
+        CqrsModule.forRoot(),
         WarehouseModule,
         SimulationRuntimeModule,
       ],
