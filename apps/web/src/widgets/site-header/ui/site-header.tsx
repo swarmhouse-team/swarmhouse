@@ -1,4 +1,4 @@
-import { Text } from '@robots/ui';
+import { Text, TextLink } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 
 import { LocaleSwitcher } from '@/features/switch-locale';
@@ -28,17 +28,14 @@ export function SiteHeader({ showLandingLinks = false }: { showLandingLinks?: bo
         </Link>
 
         {showLandingLinks && (
-          <nav
-            aria-label={t('header.navLabel')}
-            className="ml-auto hidden gap-5 text-sm text-muted-foreground sm:flex"
-          >
-            <a href="#how-it-works" className="transition-colors hover:text-foreground">
+          <nav aria-label={t('header.navLabel')} className="ml-auto hidden gap-5 text-sm sm:flex">
+            <TextLink href="#how-it-works" variant="muted">
               {t('nav.howItWorks')}
-            </a>
+            </TextLink>
 
-            <a href="#features" className="transition-colors hover:text-foreground">
+            <TextLink href="#features" variant="muted">
               {t('nav.features')}
-            </a>
+            </TextLink>
           </nav>
         )}
 
