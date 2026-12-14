@@ -1,8 +1,7 @@
 'use client';
-import { Fragment, type FC, type SVGProps } from 'react';
-import { Button, cn, HStack } from '@robots/ui';
+import { Fragment } from 'react';
+import { Button, cn, HStack, Icon, type IconName } from '@robots/ui';
 import { useTranslations } from 'next-intl';
-import { SelectIcon, ObstacleIcon, StationIcon, RobotIcon, EraserIcon } from '@/shared/icons';
 import { EditorTool } from '../../model/types';
 
 interface EditorToolbarProps {
@@ -17,15 +16,15 @@ interface ToolItem {
   value: EditorTool;
   key: ToolKey;
   hotkey: string;
-  Icon: FC<SVGProps<SVGSVGElement>>;
+  icon: IconName;
 }
 
 const toolList: ToolItem[] = [
-  { value: EditorTool.SELECT, key: 'select', hotkey: 'V', Icon: SelectIcon },
-  { value: EditorTool.OBSTACLE, key: 'obstacle', hotkey: 'O', Icon: ObstacleIcon },
-  { value: EditorTool.STATION, key: 'station', hotkey: 'S', Icon: StationIcon },
-  { value: EditorTool.ROBOT, key: 'robot', hotkey: 'R', Icon: RobotIcon },
-  { value: EditorTool.ERASE, key: 'erase', hotkey: 'E', Icon: EraserIcon },
+  { value: EditorTool.SELECT, key: 'select', hotkey: 'V', icon: 'select' },
+  { value: EditorTool.OBSTACLE, key: 'obstacle', hotkey: 'O', icon: 'obstacle' },
+  { value: EditorTool.STATION, key: 'station', hotkey: 'S', icon: 'station' },
+  { value: EditorTool.ROBOT, key: 'robot', hotkey: 'R', icon: 'robot' },
+  { value: EditorTool.ERASE, key: 'erase', hotkey: 'E', icon: 'eraser' },
 ];
 
 const dividerAfter: EditorTool[] = [EditorTool.SELECT, EditorTool.ROBOT];
@@ -59,7 +58,7 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
               })}
               onClick={() => onChange(tool.value)}
             >
-              <tool.Icon width={17} height={17} aria-hidden="true" />
+              <Icon name={tool.icon} className="size-[17px]" />
             </Button>
             {dividerAfter.includes(tool.value) && (
               <span aria-hidden="true" className="mx-[3px] my-1 w-px self-stretch bg-[#E4E4E7]" />

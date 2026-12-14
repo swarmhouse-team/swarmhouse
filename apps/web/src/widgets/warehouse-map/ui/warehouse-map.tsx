@@ -41,6 +41,7 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
   const setViewport = warehouseMapStore.useStore((s) => s.setViewport);
   const setPosition = warehouseMapStore.useStore((s) => s.setPosition);
   const zoomAt = warehouseMapStore.useStore((s) => s.zoomAt);
+  const pan = warehouseMapStore.useStore((s) => s.pan);
 
   const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -73,8 +74,14 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             onMouseUp={() => stageRef.current?.draggable(true)}
             onWheel={(e) => {
               e.evt.preventDefault();
-              const pointer = e.target.getStage()?.getPointerPosition();
-              if (pointer) zoomAt(pointer, e.evt.deltaY);
+              // Щипок на трекпаде приходит с ctrlKey и зумит. Прокрутка двумя пальцами панорамирует.
+              if (e.evt.ctrlKey) {
+                const pointer = e.target.getStage()?.getPointerPosition();
+                if (pointer) zoomAt(pointer, e.evt.deltaY);
+                return;
+              }
+              // Прокрутка вверх (deltaY < 0) сдвигает карту вниз, поэтому знак инвертируется.
+              pan(-e.evt.deltaX, -e.evt.deltaY);
             }}
             onClick={(e) => {
               if (e.target === e.target.getStage()) select(null);

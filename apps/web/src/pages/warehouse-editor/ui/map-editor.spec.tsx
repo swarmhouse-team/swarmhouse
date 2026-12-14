@@ -30,6 +30,13 @@ describe('MapEditor', () => {
     expect(screen.getByRole('button', { name: m.save })).toBeDisabled();
   });
 
+  it('монтирует карту склада и сводку по мок-карте', () => {
+    renderWithProviders(<MapEditor roomId="room-1" />);
+
+    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+    expect(screen.getByText('20 × 20')).toBeInTheDocument();
+  });
+
   it('рендерит панель с вкладками редактора', () => {
     renderWithProviders(<MapEditor roomId="room-1" />);
 
