@@ -1,6 +1,10 @@
-# Spec Delta
+# user-profile Specification
 
-## ADDED Requirements
+## Purpose
+
+Signed-in users can see which account they are using, view its read-only details and end the session on the current device.
+
+## Requirements
 
 ### Requirement: Profile access
 

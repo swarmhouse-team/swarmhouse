@@ -1,3 +1,9 @@
+# Spec Delta
+
+## Purpose
+
+Warehouse owners plan robot deliveries as tasks that link two stations of a warehouse map, before the simulation runs; observers can view the plan.
+
 ## ADDED Requirements
 
 ### Requirement: Manage planned tasks
