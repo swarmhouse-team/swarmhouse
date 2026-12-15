@@ -8,7 +8,7 @@ import { MapCanvas } from './map-canvas';
 
 vi.mock('react-konva', () => ({
   Layer: ({ children }: { children?: ReactNode }) => <div data-testid="layer">{children}</div>,
-  Line: () => null,
+  Shape: () => null,
   Rect: () => <div data-testid="rect" />,
   Circle: ({ onClick }: { onClick?: () => void }) => <div data-testid="circle" onClick={onClick} />,
   Image: () => null,

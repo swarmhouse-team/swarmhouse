@@ -1,6 +1,7 @@
 'use client';
 import { Fragment, memo, useMemo } from 'react';
-import { Circle, Image as MapImage, Layer, Line, Rect, Text } from 'react-konva';
+import type Konva from 'konva';
+import { Circle, Image as MapImage, Layer, Rect, Shape, Text } from 'react-konva';
 import type { WarehouseMapBody } from '@robots/shared';
 import { CELL } from '../../lib/viewport';
 import { useMapIcons } from '../../model/use-map-icons';
@@ -8,6 +9,31 @@ import { useMapIcons } from '../../model/use-map-icons';
 import { COLOR, LABEL_FONT_SIZE, ROBOT_RADIUS, STATION_INSET } from './map-palette';
 
 const ARM = 4;
+/** Радиус скругления внешних углов препятствий, px. */
+const OBSTACLE_RADIUS = 5;
+/** Наложение препятствий на соседей, чтобы не было швов между клетками. */
+const OBSTACLE_OVERLAP = 0.5;
+
+/**
+ * Радиусы углов клетки препятствия в порядке [верх-лев, верх-прав, низ-прав, низ-лев].
+ * Скругляется только внешний угол, у которого обе соседние клетки свободны.
+ */
+const obstacleCorners = (
+  x: number,
+  y: number,
+  has: (x: number, y: number) => boolean,
+): [number, number, number, number] => {
+  const up = has(x, y - 1);
+  const down = has(x, y + 1);
+  const left = has(x - 1, y);
+  const right = has(x + 1, y);
+  return [
+    !up && !left ? OBSTACLE_RADIUS : 0,
+    !up && !right ? OBSTACLE_RADIUS : 0,
+    !down && !right ? OBSTACLE_RADIUS : 0,
+    !down && !left ? OBSTACLE_RADIUS : 0,
+  ];
+};
 
 interface MapCanvasProps {
   map: WarehouseMapBody;
@@ -16,33 +42,25 @@ interface MapCanvasProps {
   onSelect: (id: string) => void;
 }
 
-/** Сетка «+» в центре каждой клетки. Строится по размеру карты, а не по константе. */
-const buildGrid = (width: number, height: number) => {
-  const lines = [];
-  for (let row = 0; row < height; row++) {
-    for (let col = 0; col < width; col++) {
-      const cx = col * CELL + CELL / 2;
-      const cy = row * CELL + CELL / 2;
-      lines.push(
-        <Line
-          key={`h-${row}-${col}`}
-          points={[cx - ARM, cy, cx + ARM, cy]}
-          stroke={COLOR.grid}
-          strokeWidth={1}
-          listening={false}
-        />,
-        <Line
-          key={`v-${row}-${col}`}
-          points={[cx, cy - ARM, cx, cy + ARM]}
-          stroke={COLOR.grid}
-          strokeWidth={1}
-          listening={false}
-        />,
-      );
+/**
+ * Сетка «+» в центре каждой клетки. Вся сетка рисуется одним `Shape` с одним `stroke`,
+ * а не отдельными узлами `Line` на каждую клетку: для карты 100×100 это 20 000 узлов React и Konva.
+ */
+const buildGridSceneFunc =
+  (width: number, height: number) => (context: Konva.Context, shape: Konva.Shape) => {
+    context.beginPath();
+    for (let row = 0; row < height; row++) {
+      for (let col = 0; col < width; col++) {
+        const cx = col * CELL + CELL / 2;
+        const cy = row * CELL + CELL / 2;
+        context.moveTo(cx - ARM, cy);
+        context.lineTo(cx + ARM, cy);
+        context.moveTo(cx, cy - ARM);
+        context.lineTo(cx, cy + ARM);
+      }
     }
-  }
-  return lines;
-};
+    context.strokeShape(shape);
+  };
 
 /**
  * Содержимое Stage в логических пикселях (1 клетка = CELL). Масштаб и позицию задаёт Stage,
@@ -55,10 +73,21 @@ const buildGrid = (width: number, height: number) => {
  */
 export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
   const { map, selectedId, onSelect } = props;
-  const grid = useMemo(() => buildGrid(map.width, map.height), [map.width, map.height]);
+  const gridSceneFunc = useMemo(
+    () => buildGridSceneFunc(map.width, map.height),
+    [map.width, map.height],
+  );
+  const obstacleSet = useMemo(
+    () => new Set(map.obstacles.map((obstacle) => `${obstacle.x},${obstacle.y}`)),
+    [map.obstacles],
+  );
+  const hasObstacle = (x: number, y: number) => obstacleSet.has(`${x},${y}`);
   const icons = useMapIcons();
 
-  const selected = [...map.stations, ...map.robots].find((item) => item.id === selectedId);
+  // Станции первыми, затем роботы: тот же приоритет, что и у [...stations, ...robots].find.
+  const selected =
+    map.stations.find((station) => station.id === selectedId) ??
+    map.robots.find((robot) => robot.id === selectedId);
 
   return (
     <>
@@ -73,7 +102,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
           strokeWidth={1}
           listening={false}
         />
-        {grid}
+        <Shape sceneFunc={gridSceneFunc} stroke={COLOR.grid} strokeWidth={1} listening={false} />
       </Layer>
 
       <Layer>
@@ -91,10 +120,11 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
           ) : (
             <Rect
               key={`obstacle-${obstacle.x}-${obstacle.y}`}
-              x={obstacle.x * CELL}
-              y={obstacle.y * CELL}
-              width={CELL}
-              height={CELL}
+              x={obstacle.x * CELL - OBSTACLE_OVERLAP}
+              y={obstacle.y * CELL - OBSTACLE_OVERLAP}
+              width={CELL + OBSTACLE_OVERLAP * 2}
+              height={CELL + OBSTACLE_OVERLAP * 2}
+              cornerRadius={obstacleCorners(obstacle.x, obstacle.y, hasObstacle)}
               fill={COLOR.obstacle}
               listening={false}
             />

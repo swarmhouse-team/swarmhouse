@@ -9,7 +9,7 @@ export const WarehouseMap = dynamic(
   () => import('./warehouse-map').then((module) => module.WarehouseMap),
   {
     ssr: false,
-    loading: () => <div className="absolute inset-0 bg-[#F4F4F5]" />,
+    loading: () => <div className="absolute inset-0 bg-muted" />,
   },
 );
 
@@ -21,6 +21,6 @@ export const WarehouseMapPreview = dynamic(
   () => import('./warehouse-map-preview').then((module) => module.WarehouseMapPreview),
   {
     ssr: false,
-    loading: () => <div className="h-full w-full bg-[#F4F4F5]" />,
+    loading: () => <div className="h-full w-full bg-muted" />,
   },
 );

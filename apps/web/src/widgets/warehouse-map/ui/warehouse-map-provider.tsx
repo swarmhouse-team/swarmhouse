@@ -10,7 +10,6 @@ export interface WarehouseMapProviderProps {
 
 /**
  * Стор редактора карты для холста, тулбара, сводки и зума.
- * Не импортирует Konva, поэтому безопасен для SSR и может стоять в статическом импорте.
  */
 export const WarehouseMapProvider = (props: WarehouseMapProviderProps) => {
   const { map, children } = props;

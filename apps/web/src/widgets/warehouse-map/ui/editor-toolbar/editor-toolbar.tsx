@@ -1,6 +1,6 @@
 'use client';
 import { Fragment } from 'react';
-import { Button, cn, HStack, Icon, type IconName } from '@robots/ui';
+import { Button, cn, HStack, Icon, type IconName, Separator } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import { EditorTool } from '../../model/types';
 
@@ -28,6 +28,8 @@ const toolList: ToolItem[] = [
 ];
 
 const dividerAfter: EditorTool[] = [EditorTool.SELECT, EditorTool.ROBOT];
+// Технический атрибут Separator, не текст для перевода.
+const VERTICAL = 'vertical' as const;
 
 export const EditorToolbar = (props: EditorToolbarProps) => {
   const { value, onChange, className } = props;
@@ -38,7 +40,7 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
       role="toolbar"
       aria-label={t('tools.groupLabel')}
       className={cn(
-        'gap-0.5 rounded-[10px] border border-[#E4E4E7] bg-white p-1 shadow-[0_2px_8px_rgba(9,9,11,0.08)]',
+        'gap-0.5 rounded-lg border border-border bg-background p-1 shadow-sm',
         className,
       )}
     >
@@ -58,10 +60,10 @@ export const EditorToolbar = (props: EditorToolbarProps) => {
               })}
               onClick={() => onChange(tool.value)}
             >
-              <Icon name={tool.icon} className="size-[17px]" />
+              <Icon name={tool.icon} strokeWidth={2} className="size-[17px]" />
             </Button>
             {dividerAfter.includes(tool.value) && (
-              <span aria-hidden="true" className="mx-[3px] my-1 w-px self-stretch bg-[#E4E4E7]" />
+              <Separator orientation={VERTICAL} className="mx-[3px] my-1" />
             )}
           </Fragment>
         );
