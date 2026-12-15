@@ -378,6 +378,87 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
       expect(await store.get(warehouseId)).toBeNull();
     }
   });
+  it('treats warehouse UUIDs with different casing as the same warehouse', async () => {
+    const { warehouseId } = await createWarehouse();
+    const uppercaseId = warehouseId.toUpperCase();
+    const owner = authenticated();
+
+    expect(uppercaseId).not.toBe(warehouseId);
+
+    // Ensure cleanup even if UUID normalization regresses.
+    warehouseIds.add(uppercaseId);
+    allWarehouseIds.add(uppercaseId);
+
+    // Concurrent Start with different UUID casing
+
+    const [first, second] = await Promise.all([
+      owner.post(path(warehouseId, 'start')).expect(200),
+      owner.post(path(uppercaseId, 'start')).expect(200),
+    ]);
+
+    const started = startSimulationResponseSchema.parse(first.body);
+
+    expect(first.body).toEqual(started);
+    expect(second.body).toEqual(started);
+    expect(started.warehouseId).toBe(warehouseId);
+
+    const running = await readRunning(warehouseId);
+
+    expect(running.id).toBe(started.runId);
+
+    // Repeated Start preserves execution identity
+
+    const repeated = await owner.post(path(uppercaseId, 'start')).expect(200);
+
+    expect(repeated.body).toEqual(started);
+
+    expect((await readRunning(warehouseId)).executionId).toBe(running.executionId);
+
+    await waitForTick(warehouseId, running.state.tick);
+
+    // Pause using uppercase UUID
+
+    const paused = await owner.post(path(uppercaseId, 'pause')).expect(200);
+
+    expect(paused.body).toEqual({
+      warehouseId,
+      runId: started.runId,
+      status: 'paused',
+    });
+
+    const pausedRun = await readPaused(warehouseId);
+
+    await wait(TICK_INTERVAL_MS * 3);
+
+    expect(await store.get(warehouseId)).toEqual(pausedRun);
+
+    // Resume using lowercase UUID
+
+    const resumed = await owner.post(path(warehouseId, 'start')).expect(200);
+
+    expect(resumed.body).toEqual(started);
+
+    const resumedRun = await readRunning(warehouseId);
+
+    expect(resumedRun.executionId).not.toBe(running.executionId);
+
+    await waitForTick(warehouseId, pausedRun.state.tick);
+
+    // Stop using uppercase UUID
+
+    const stopped = await owner.post(path(uppercaseId, 'stop')).expect(200);
+
+    expect(stopped.body).toEqual({
+      warehouseId,
+      status: 'idle',
+    });
+
+    expect(await store.get(warehouseId)).toBeNull();
+
+    await wait(TICK_INTERVAL_MS * 3);
+
+    expect(await store.get(warehouseId)).toBeNull();
+  });
 
   it('allows only the warehouse owner to control the simulation', async () => {
     const { warehouseId } = await createWarehouse();
