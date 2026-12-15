@@ -2,6 +2,8 @@ import { Card, CardHeader, CardTitle, Text, cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
+import { Link } from '@/shared/i18n';
+
 import type { Warehouse } from '../model/warehouse';
 import { SimulationStatus } from './simulation-status';
 import { WarehouseRoleBadge } from './warehouse-role-badge';
@@ -14,7 +16,8 @@ type WarehouseCardProps = {
 
 export function WarehouseCard({ warehouse, actions, className }: WarehouseCardProps) {
   const t = useTranslations('warehouses.card');
-  const { name, role, mapSize, robotsCount, stationsCount, simulationStatus } = warehouse;
+  const { warehouseId, name, role, mapSize, robotsCount, stationsCount, simulationStatus } =
+    warehouse;
 
   return (
     <Card
@@ -39,7 +42,14 @@ export function WarehouseCard({ warehouse, actions, className }: WarehouseCardPr
 
       <CardHeader className="min-w-0 gap-4 py-5">
         <div className="min-w-0 space-y-2">
-          <CardTitle className="truncate pr-4 pb-1">{name}</CardTitle>
+          <CardTitle className="truncate pr-4 pb-1">
+            <Link
+              href={`/warehouses/${warehouseId}`}
+              className="outline-none after:absolute after:inset-0 focus-visible:underline"
+            >
+              {name}
+            </Link>
+          </CardTitle>
 
           <Text variant="muted" size="sm">
             {[

@@ -158,4 +158,13 @@ describe('WarehouseList', () => {
 
     expect(screen.getByText('Складов пока нет')).toBeInTheDocument();
   });
+
+  it('ведёт на страницу редактора склада по клику на карточку', () => {
+    renderWarehouseList();
+
+    expect(screen.getByRole('link', { name: 'Центральный склад' })).toHaveAttribute(
+      'href',
+      '/warehouses/0',
+    );
+  });
 });
