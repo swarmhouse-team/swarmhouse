@@ -45,7 +45,7 @@ export function WarehouseCard({ warehouse, actions, className }: WarehouseCardPr
           <CardTitle className="truncate pr-4 pb-1">
             <Link
               href={`/warehouses/${warehouseId}`}
-              className="outline-none after:absolute after:inset-0 focus-visible:underline"
+              className="outline-none after:absolute after:inset-0 after:content-[''] focus-visible:underline"
             >
               {name}
             </Link>
