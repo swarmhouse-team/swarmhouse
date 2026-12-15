@@ -164,7 +164,7 @@ describe('WarehouseList', () => {
 
     expect(screen.getByRole('link', { name: 'Центральный склад' })).toHaveAttribute(
       'href',
-      '/warehouses/0',
+      '/ru/warehouses/0',
     );
   });
 });
