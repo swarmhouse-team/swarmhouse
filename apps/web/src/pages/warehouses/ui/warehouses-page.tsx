@@ -7,7 +7,10 @@ import {
   useRenameWarehouse,
   useWarehouses,
   type Warehouse,
+  type WarehouseMember,
+  type WarehouseRole,
 } from '@/entities/warehouse';
+import { currentUserQueryKey, getCurrentUser } from '@/entities/session';
 import { CreateWarehouseDialog } from '@/features/warehouse-create';
 import { DeleteWarehouseDialog } from '@/features/warehouse-delete';
 import { WarehouseSettingsDialog } from '@/features/warehouse-settings';
@@ -16,15 +19,44 @@ import { SiteHeader } from '@/widgets/site-header';
 import { WarehouseList, type WarehouseFilter } from '@/widgets/warehouse-list';
 import { Button, Heading, Skeleton, Text } from '@robots/ui';
 import { useTranslations } from 'next-intl';
+import { useQuery } from '@tanstack/react-query';
+import type { MeResponse } from '@robots/shared';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 
 const skeletonCards = ['first', 'second', 'third'];
 
+const noMembers: readonly WarehouseMember[] = [];
+
+/** Участники склада пока берутся только из текущего пользователя: API участников ещё нет. */
+function toCurrentUserMembers(
+  user: MeResponse | undefined,
+  role: WarehouseRole,
+): readonly WarehouseMember[] {
+  if (!user) {
+    return noMembers;
+  }
+
+  return [
+    {
+      id: user.id,
+      name: user.name || user.email,
+      email: user.email,
+      role,
+      status: 'active',
+      isCurrentUser: true,
+    },
+  ];
+}
+
 export function WarehousesPage() {
   const t = useTranslations('warehouses.page');
   const router = useRouter();
   const { data, isPending, isError, isFetching, refetch } = useWarehouses();
+  const { data: currentUser } = useQuery({
+    queryKey: currentUserQueryKey,
+    queryFn: ({ signal }) => getCurrentUser(signal),
+  });
   const { mutateAsync: createWarehouse } = useCreateWarehouse();
   const { mutateAsync: renameWarehouse } = useRenameWarehouse();
   const { mutateAsync: deleteWarehouse, isPending: isDeleting } = useDeleteWarehouse();
@@ -34,8 +66,19 @@ export function WarehousesPage() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [settingsId, setSettingsId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const selectedWarehouse =
+  const [membersByWarehouse, setMembersByWarehouse] = useState<
+    Record<string, readonly WarehouseMember[]>
+  >({});
+  const selectedWarehouseBase =
     warehouses.find(({ warehouseId }) => warehouseId === settingsId) ?? null;
+  const selectedWarehouse = selectedWarehouseBase
+    ? {
+        ...selectedWarehouseBase,
+        members:
+          membersByWarehouse[selectedWarehouseBase.warehouseId] ??
+          toCurrentUserMembers(currentUser, selectedWarehouseBase.role),
+      }
+    : null;
   const warehouseToDelete = warehouses.find(({ warehouseId }) => warehouseId === deleteId) ?? null;
 
   const handleFilterChange = useCallback((nextFilter: WarehouseFilter) => {
@@ -62,6 +105,13 @@ export function WarehousesPage() {
       await renameWarehouse({ id: warehouseId, body: { name } });
     },
     [renameWarehouse],
+  );
+
+  const handleWarehouseMembersChange = useCallback(
+    (warehouseId: string, members: readonly WarehouseMember[]) => {
+      setMembersByWarehouse((prev) => ({ ...prev, [warehouseId]: members }));
+    },
+    [],
   );
 
   const handleCreateDialogOpen = useCallback(() => setIsCreateDialogOpen(true), []);
@@ -153,6 +203,7 @@ export function WarehousesPage() {
           open={selectedWarehouse !== null}
           onOpenChange={handleSettingsDialogOpenChange}
           onSave={handleWarehouseSave}
+          onMembersChange={handleWarehouseMembersChange}
         />
 
         <DeleteWarehouseDialog

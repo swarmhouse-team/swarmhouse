@@ -39,6 +39,7 @@ import { useForm, useWatch } from 'react-hook-form';
 type SettingsTab = 'general' | 'users';
 
 const SETTINGS_TABS_ORIENTATION = 'vertical' as const;
+const EMPTY_MEMBERS: readonly WarehouseMember[] = [];
 
 type WarehouseSettingsDialogProps = {
   warehouse: Warehouse | null;
@@ -300,24 +301,11 @@ export function WarehouseSettingsDialog({
             </TabsContent>
 
             <TabsContent value="users" className="flex min-h-0 flex-1 flex-col">
-              {warehouse.members && onMembersChange ? (
-                <WarehouseUsersTab
-                  members={warehouse.members}
-                  onMembersChange={handleMembersChange}
-                  onDone={handleDone}
-                />
-              ) : (
-                <>
-                  <DialogBody className="flex-1">
-                    <Text variant="muted">{t('users.unavailable')}</Text>
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={handleDone}>
-                      {t('users.done')}
-                    </Button>
-                  </DialogFooter>
-                </>
-              )}
+              <WarehouseUsersTab
+                members={warehouse.members ?? EMPTY_MEMBERS}
+                onMembersChange={handleMembersChange}
+                onDone={handleDone}
+              />
             </TabsContent>
           </div>
         </Tabs>
