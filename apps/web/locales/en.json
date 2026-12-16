@@ -191,7 +191,7 @@
       "groupLabel": "Zoom",
       "zoomOut": "Zoom out",
       "zoomIn": "Zoom in",
-      "fit": "Fit map"
+      "center": "Center map, 100%"
     }
   },
   "tabs": {

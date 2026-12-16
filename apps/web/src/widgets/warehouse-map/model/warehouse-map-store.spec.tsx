@@ -4,14 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 import { MAX_ZOOM, MIN_ZOOM, WHEEL_STEP } from '../lib/viewport';
 import { EditorTool } from './types';
-import { BUTTON_ZOOM_STEP, warehouseMapStore } from './warehouse-map-store';
+import { BUTTON_ZOOM_STEP, DEFAULT_ZOOM, warehouseMapStore } from './warehouse-map-store';
 
 // Карта 20×20 клеток = 640×640 px при масштабе 1.
 const MAP = { width: 20, height: 20 };
-// Холст 800×640: по высоте карта вписывается ровно (fit = 1), по ширине остаётся 80px с каждой стороны.
+// Холст 800×640: карта 640px по высоте вписывается, по ширине остаётся 80px с каждой стороны.
 const WIDE_VIEW = { width: 800, height: 640 };
-// Холст 320×320: карта больше холста, fit = 0.5.
-const SMALL_VIEW = { width: 320, height: 320 };
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <warehouseMapStore.Provider width={MAP.width} height={MAP.height}>
@@ -25,12 +23,11 @@ const useMapStore = () => ({
   selectedId: warehouseMapStore.useStore((s) => s.selectedId),
   select: warehouseMapStore.useStore((s) => s.select),
   zoom: warehouseMapStore.useStore((s) => s.zoom),
-  fitZoom: warehouseMapStore.useStore((s) => s.fitZoom),
   position: warehouseMapStore.useStore((s) => s.position),
   setViewport: warehouseMapStore.useStore((s) => s.setViewport),
   zoomIn: warehouseMapStore.useStore((s) => s.zoomIn),
   zoomOut: warehouseMapStore.useStore((s) => s.zoomOut),
-  fit: warehouseMapStore.useStore((s) => s.fit),
+  center: warehouseMapStore.useStore((s) => s.center),
   pan: warehouseMapStore.useStore((s) => s.pan),
   setPosition: warehouseMapStore.useStore((s) => s.setPosition),
   zoomAt: warehouseMapStore.useStore((s) => s.zoomAt),
@@ -41,7 +38,7 @@ describe('warehouseMapStore', () => {
     const { result } = renderHook(useMapStore, { wrapper });
 
     expect(result.current.tool).toBe(EditorTool.ERASE);
-    expect(result.current.zoom).toBe(1);
+    expect(result.current.zoom).toBe(DEFAULT_ZOOM);
     expect(result.current.selectedId).toBeNull();
   });
 
@@ -63,12 +60,24 @@ describe('warehouseMapStore', () => {
     expect(result.current.selectedId).toBeNull();
   });
 
-  it('пересчитывает fitZoom при изменении холста', () => {
+  it('центрирует карту при первом получении размера холста', () => {
     const { result } = renderHook(useMapStore, { wrapper });
 
-    act(() => result.current.setViewport(SMALL_VIEW));
+    act(() => result.current.setViewport(WIDE_VIEW));
 
-    expect(result.current.fitZoom).toBe(0.5);
+    // 640px карта в холсте 800×640: отступ 80px по X, по Y 0
+    expect(result.current.position).toEqual({ x: 80, y: 0 });
+  });
+
+  it('не сбивает позицию при последующем изменении размера холста', () => {
+    const { result } = renderHook(useMapStore, { wrapper });
+    act(() => result.current.setViewport(WIDE_VIEW));
+    act(() => result.current.pan(-200, -50));
+    const moved = result.current.position;
+
+    act(() => result.current.setViewport({ width: 1000, height: 700 }));
+
+    expect(result.current.position).toEqual(moved);
   });
 
   it('зумит кнопками непрерывно и не выходит за MIN_ZOOM и MAX_ZOOM', () => {
@@ -89,62 +98,54 @@ describe('warehouseMapStore', () => {
     expect(result.current.zoom).toBe(MIN_ZOOM);
   });
 
-  it('отдаляет ниже «карты целиком», если карта больше холста', () => {
+  it('кнопки зума сохраняют точку центра холста', () => {
     const { result } = renderHook(useMapStore, { wrapper });
-    act(() => result.current.setViewport(SMALL_VIEW));
-    expect(result.current.fitZoom).toBe(0.5);
+    act(() => result.current.setViewport(WIDE_VIEW));
+    const center = { x: WIDE_VIEW.width / 2, y: WIDE_VIEW.height / 2 };
+    const worldBefore = {
+      x: (center.x - result.current.position.x) / result.current.zoom,
+      y: (center.y - result.current.position.y) / result.current.zoom,
+    };
 
-    act(() => {
-      for (let i = 0; i < 10; i++) result.current.zoomOut();
-    });
+    act(() => result.current.zoomIn());
 
-    expect(result.current.zoom).toBe(MIN_ZOOM);
+    const worldAfter = {
+      x: (center.x - result.current.position.x) / result.current.zoom,
+      y: (center.y - result.current.position.y) / result.current.zoom,
+    };
+    expect(worldAfter.x).toBeCloseTo(worldBefore.x);
+    expect(worldAfter.y).toBeCloseTo(worldBefore.y);
   });
 
-  it('отдаляет ниже «карты целиком», даже если та больше 100% (широкий холст)', () => {
-    const { result } = renderHook(useMapStore, { wrapper });
-    // 640px карта в холсте 2000×1200: fit = min(2000/640, 1200/640) ≈ 1.875 (≈187%)
-    act(() => result.current.setViewport({ width: 2000, height: 1200 }));
-    act(() => result.current.fit());
-    const fit = result.current.fitZoom;
-    expect(fit).toBeGreaterThan(1.8);
-
-    act(() => result.current.zoomOut());
-
-    expect(result.current.zoom).toBeCloseTo(fit / BUTTON_ZOOM_STEP);
-    expect(result.current.zoom).toBeLessThan(fit);
-  });
-
-  it('вписывает карту целиком и центрирует её по свободной оси', () => {
+  it('center возвращает масштаб 100% и центрирует карту', () => {
     const { result } = renderHook(useMapStore, { wrapper });
     act(() => result.current.setViewport(WIDE_VIEW));
     act(() => result.current.zoomIn());
+    act(() => result.current.pan(-500, -300));
 
-    act(() => result.current.fit());
+    act(() => result.current.center());
 
-    expect(result.current.zoom).toBe(result.current.fitZoom);
-    // 640px карта в 800px холсте: отступ по 80px слева
+    expect(result.current.zoom).toBe(DEFAULT_ZOOM);
     expect(result.current.position).toEqual({ x: 80, y: 0 });
   });
 
-  it('не даёт перетаскивать большую карту за край холста', () => {
-    const { result } = renderHook(useMapStore, { wrapper });
-    act(() => result.current.setViewport(SMALL_VIEW));
-
-    act(() => result.current.pan(-1000, 0));
-
-    // край карты (640px) у правого края холста (320px): сдвиг не меньше 320 - 640
-    expect(result.current.position.x).toBe(SMALL_VIEW.width - 640);
-  });
-
-  it('не двигает маленькую карту, которая уже центрирована', () => {
+  it('pan двигает карту без ограничения границами', () => {
     const { result } = renderHook(useMapStore, { wrapper });
     act(() => result.current.setViewport(WIDE_VIEW));
-    act(() => result.current.fit());
 
-    act(() => result.current.pan(-500, 0));
+    act(() => result.current.pan(-5000, 0));
 
-    expect(result.current.position).toEqual({ x: 80, y: 0 });
+    // Холст бесконечный: карту можно увести далеко за край
+    expect(result.current.position.x).toBe(80 - 5000);
+  });
+
+  it('setPosition задаёт позицию без ограничения границами', () => {
+    const { result } = renderHook(useMapStore, { wrapper });
+    act(() => result.current.setViewport(WIDE_VIEW));
+
+    act(() => result.current.setPosition({ x: -1000, y: 300 }));
+
+    expect(result.current.position).toEqual({ x: -1000, y: 300 });
   });
 
   it('зумит колесом на шаг WHEEL_STEP', () => {
@@ -154,16 +155,5 @@ describe('warehouseMapStore', () => {
     act(() => result.current.zoomAt({ x: 400, y: 320 }, -100));
 
     expect(result.current.zoom).toBeCloseTo(WHEEL_STEP);
-  });
-
-  it('применяет границы при абсолютной установке позиции', () => {
-    const { result } = renderHook(useMapStore, { wrapper });
-    act(() => result.current.setViewport(SMALL_VIEW));
-
-    act(() => result.current.setPosition({ x: -1000, y: 0 }));
-    expect(result.current.position.x).toBe(SMALL_VIEW.width - 640);
-
-    act(() => result.current.setPosition({ x: 100, y: 0 }));
-    expect(result.current.position.x).toBe(0);
   });
 });

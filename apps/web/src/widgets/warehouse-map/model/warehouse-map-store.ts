@@ -1,9 +1,7 @@
 import { createScopedStore } from '@/shared/lib/store';
 import {
-  CELL,
-  clampPosition,
+  centeredPosition,
   clampZoom,
-  fitScale,
   wheelZoom,
   zoomAtPoint,
   type Point,
@@ -14,24 +12,23 @@ import { EditorTool } from './types';
 /** Множитель кнопок «+» и «−». */
 export const BUTTON_ZOOM_STEP = 1.25;
 
+/** Масштаб, с которым открывается карта и который возвращает «центрировать». */
+export const DEFAULT_ZOOM = 1;
+
 const ORIGIN: Point = { x: 0, y: 0 };
 
-/** Масштаб «карта целиком» для холста `view`. `world` — размер карты в клетках. */
-const computeFitZoom = (world: Size, view: Size): number =>
-  fitScale({ width: world.width * CELL, height: world.height * CELL }, view);
-
 /**
- * Меняет масштаб, сохраняя точку `pointer` под курсором, и применяет границы.
+ * Меняет масштаб, сохраняя точку `pointer` под курсором. Позицию не ограничивает:
+ * холст без краёв, карту можно увести за экран.
  * Возвращает только поля, которые меняются, для `set`.
  */
 const zoomTo = (
-  state: Pick<WarehouseMapState, 'world' | 'view' | 'zoom' | 'position'>,
+  state: Pick<WarehouseMapState, 'zoom' | 'position'>,
   rawZoom: number,
   pointer: Point,
 ): Pick<WarehouseMapState, 'zoom' | 'position'> => {
   const zoom = clampZoom(rawZoom);
-  const moved = zoomAtPoint(state.position, state.zoom, zoom, pointer);
-  return { zoom, position: clampPosition(moved, state.world, state.view, zoom) };
+  return { zoom, position: zoomAtPoint(state.position, state.zoom, zoom, pointer) };
 };
 
 export interface WarehouseMapState {
@@ -42,24 +39,22 @@ export interface WarehouseMapState {
   world: Size;
   /** Размер холста в пикселях. */
   view: Size;
-  /** Масштаб «карта целиком» для текущего холста (для действия `fit`). */
-  fitZoom: number;
-  /** Текущий масштаб: 1 = 100%. */
+  /** Текущий масштаб: 1 = 100%. Непрерывный, в пределах 25–300%. */
   zoom: number;
-  /** Позиция начала координат карты на холсте, в пикселях. */
+  /** Позиция начала координат карты на холсте, в пикселях. Без ограничений границами. */
   position: Point;
   setActiveTool: (tool: EditorTool) => void;
   select: (id: string | null) => void;
   setViewport: (view: Size) => void;
   zoomIn: () => void;
   zoomOut: () => void;
-  /** Вписать карту целиком и центрировать. */
-  fit: () => void;
-  /** Сдвиг карты в пикселях с учётом границ. */
+  /** Масштаб 100% и карта по центру холста. */
+  center: () => void;
+  /** Сдвиг карты в пикселях. */
   pan: (dx: number, dy: number) => void;
-  /** Абсолютная позиция карты (например, после перетаскивания Stage) с учётом границ. */
+  /** Абсолютная позиция карты (например, после перетаскивания правой кнопкой). */
   setPosition: (position: Point) => void;
-  /** Зум колесом мыши относительно курсора. `pointer` — координаты на холсте. */
+  /** Зум колесом мыши (ctrl+колесо, щипок) относительно курсора. `pointer` — координаты на холсте. */
   zoomAt: (pointer: Point, deltaY: number) => void;
 }
 
@@ -83,23 +78,20 @@ export const warehouseMapStore = createScopedStore<WarehouseMapState>()(
         selectedId: null,
         world,
         view: emptyView,
-        fitZoom: 1,
-        zoom: 1,
+        zoom: DEFAULT_ZOOM,
         position: ORIGIN,
         setActiveTool: (tool) => set({ activeTool: tool }, false, 'setActiveTool'),
         select: (id) => set({ selectedId: id }, false, 'select'),
         setViewport: (view) =>
           set(
-            (s) => {
-              const fitZoom = computeFitZoom(s.world, view);
-              const zoom = clampZoom(s.zoom);
-              return {
-                view,
-                fitZoom,
-                zoom,
-                position: clampPosition(s.position, s.world, view, zoom),
-              };
-            },
+            (s) => ({
+              view,
+              // Первый расчёт (холст был пустым) центрирует карту, дальше позиция сохраняется.
+              position:
+                s.view.width === 0 && s.view.height === 0
+                  ? centeredPosition(s.world, view, s.zoom)
+                  : s.position,
+            }),
             false,
             'setViewport',
           ),
@@ -123,34 +115,24 @@ export const warehouseMapStore = createScopedStore<WarehouseMapState>()(
             false,
             'zoomOut',
           ),
-        fit: () =>
+        center: () =>
           set(
-            (s) => {
-              const zoom = clampZoom(s.fitZoom);
-              return { zoom, position: clampPosition(ORIGIN, s.world, s.view, zoom) };
-            },
+            (s) => ({
+              zoom: DEFAULT_ZOOM,
+              position: centeredPosition(s.world, s.view, DEFAULT_ZOOM),
+            }),
             false,
-            'fit',
+            'center',
           ),
         pan: (dx, dy) =>
           set(
             (s) => ({
-              position: clampPosition(
-                { x: s.position.x + dx, y: s.position.y + dy },
-                s.world,
-                s.view,
-                s.zoom,
-              ),
+              position: { x: s.position.x + dx, y: s.position.y + dy },
             }),
             false,
             'pan',
           ),
-        setPosition: (position) =>
-          set(
-            (s) => ({ position: clampPosition(position, s.world, s.view, s.zoom) }),
-            false,
-            'setPosition',
-          ),
+        setPosition: (position) => set({ position }, false, 'setPosition'),
         zoomAt: (pointer, deltaY) =>
           set((s) => zoomTo(s, wheelZoom(s.zoom, deltaY), pointer), false, 'zoomAt'),
       };

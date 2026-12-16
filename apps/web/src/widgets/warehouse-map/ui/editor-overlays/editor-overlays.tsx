@@ -77,12 +77,12 @@ interface EditorZoomProps {
   canZoomIn: boolean;
   onZoomOut: () => void;
   onZoomIn: () => void;
-  onZoomFit: () => void;
+  onCenter: () => void;
 }
 
 /** Плавающий контрол зума справа внизу холста. */
 export const EditorZoom = (props: EditorZoomProps) => {
-  const { zoom, canZoomOut, canZoomIn, onZoomOut, onZoomIn, onZoomFit } = props;
+  const { zoom, canZoomOut, canZoomIn, onZoomOut, onZoomIn, onCenter } = props;
   const t = useTranslations('mapEditor.zoom');
 
   return (
@@ -127,8 +127,8 @@ export const EditorZoom = (props: EditorZoomProps) => {
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={t('fit')}
-        onClick={onZoomFit}
+        aria-label={t('center')}
+        onClick={onCenter}
       >
         <Icon name="maximize" strokeWidth={2} />
       </Button>

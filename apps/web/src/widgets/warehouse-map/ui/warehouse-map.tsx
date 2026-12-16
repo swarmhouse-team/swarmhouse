@@ -7,7 +7,6 @@ import type Konva from 'konva';
 import { Stage } from 'react-konva';
 import { useElementSize } from '@/shared/lib/hooks';
 import { useShallow } from '@/shared/lib/store';
-import { clampPosition } from '../lib/viewport';
 import { EditorTool } from '../model/types';
 import { warehouseMapStore } from '../model/warehouse-map-store';
 import { MapCanvas } from './map-canvas/map-canvas';
@@ -19,6 +18,10 @@ const HINT_KEY: Record<EditorTool, 'select' | 'obstacle' | 'station' | 'robot' |
   [EditorTool.ROBOT]: 'robot',
   [EditorTool.ERASE]: 'erase',
 };
+
+/** Кнопки мыши по стандарту DOM: 0 — левая, 2 — правая. */
+const BUTTON_LEFT = 0;
+const BUTTON_RIGHT = 2;
 
 export interface WarehouseMapProps {
   map: WarehouseMapBody;
@@ -41,15 +44,17 @@ const ToolHint = () => {
 /**
  * Холст карты склада. Стор создаёт `WarehouseMapProvider` выше по дереву, поэтому тулбар,
  * сводка и зум лежат на странице и читают тот же стор.
+ *
+ * Управление: левая кнопка выделяет объекты и карту не двигает; правая кнопка тянет карту;
+ * двухпальцевый свайп (wheel без ctrlKey) панорамирует; щипок (ctrlKey) зумит.
  */
 export const WarehouseMap = (props: WarehouseMapProps) => {
   const { map } = props;
 
   // Одна подписка на все читаемые поля; действия берём из API стора без подписки.
-  const { selectedId, world, view, zoom, position } = warehouseMapStore.useStore(
+  const { selectedId, view, zoom, position } = warehouseMapStore.useStore(
     useShallow((s) => ({
       selectedId: s.selectedId,
-      world: s.world,
       view: s.view,
       zoom: s.zoom,
       position: s.position,
@@ -59,15 +64,35 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
 
   const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
   const stageRef = useRef<Konva.Stage | null>(null);
+  // Точка, с которой начато перетаскивание правой кнопкой; null, когда перетаскивания нет.
+  const dragFrom = useRef<{ x: number; y: number } | null>(null);
 
-  // Размер холста попадает в стор: от него зависят «карта целиком» и границы.
+  // Размер холста попадает в стор, там же первый раз центрируется карта.
   useEffect(() => {
     store.getState().setViewport(slotSize);
   }, [slotSize, store]);
 
-  // Drag по Stage обновляет позицию и во время движения, и в конце.
-  const handleDrag = (e: Konva.KonvaEventObject<DragEvent>) => {
-    store.getState().setPosition(e.target.position());
+  const handleContextMenu = (e: Konva.KonvaEventObject<PointerEvent>) => {
+    // Правая кнопка тянет карту, поэтому системное меню не нужно.
+    e.evt.preventDefault();
+  };
+
+  const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (e.evt.button !== BUTTON_RIGHT) return;
+    dragFrom.current = { x: e.evt.clientX, y: e.evt.clientY };
+  };
+
+  const handleMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const from = dragFrom.current;
+    if (!from) return;
+    const dx = e.evt.clientX - from.x;
+    const dy = e.evt.clientY - from.y;
+    dragFrom.current = { x: e.evt.clientX, y: e.evt.clientY };
+    store.getState().pan(dx, dy);
+  };
+
+  const stopDrag = () => {
+    dragFrom.current = null;
   };
 
   return (
@@ -82,15 +107,13 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             y={position.y}
             scaleX={zoom}
             scaleY={zoom}
-            draggable
-            dragBoundFunc={(pos) => clampPosition(pos, world, view, zoom)}
-            onDragMove={handleDrag}
-            onDragEnd={handleDrag}
-            onMouseDown={(e) => {
-              // Перетаскивать карту можно только за пустое место: объекты не двигают карту.
-              stageRef.current?.draggable(e.target === e.target.getStage());
-            }}
-            onMouseUp={() => stageRef.current?.draggable(true)}
+            // Перетаскивание Konva выключено: левая кнопка только выделяет, правая тянет вручную.
+            draggable={false}
+            onContextMenu={handleContextMenu}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={stopDrag}
+            onMouseLeave={stopDrag}
             onWheel={(e) => {
               e.evt.preventDefault();
               // Щипок на трекпаде приходит с ctrlKey и зумит. Прокрутка двумя пальцами панорамирует.
@@ -103,6 +126,8 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
               store.getState().pan(-e.evt.deltaX, -e.evt.deltaY);
             }}
             onClick={(e) => {
+              // Выделение только по левой кнопке. Клик по пустому месту снимает выбор.
+              if (e.evt.button !== BUTTON_LEFT) return;
               if (e.target === e.target.getStage()) store.getState().select(null);
             }}
           >

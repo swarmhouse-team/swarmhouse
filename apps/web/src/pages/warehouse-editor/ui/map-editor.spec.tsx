@@ -37,6 +37,14 @@ describe('MapEditor', () => {
     expect(screen.getByText('20 × 20')).toBeInTheDocument();
   });
 
+  it('сводка считает станции, роботов и препятствия из мок-карты', () => {
+    renderWithProviders(<MapEditor roomId="room-1" />);
+
+    expect(screen.getByText('3 станции')).toBeInTheDocument();
+    expect(screen.getByText('3 робота')).toBeInTheDocument();
+    expect(screen.getByText('48 препятствий')).toBeInTheDocument();
+  });
+
   it('рендерит панель с вкладками редактора', () => {
     renderWithProviders(<MapEditor roomId="room-1" />);
 

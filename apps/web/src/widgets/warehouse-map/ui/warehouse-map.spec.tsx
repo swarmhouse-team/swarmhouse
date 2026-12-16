@@ -37,10 +37,9 @@ class ResizeObserverMock {
   unobserve() {}
 }
 
-const lastOnWheel = () => {
-  const props = mocks.stage.mock.calls.at(-1)?.[0] as { onWheel: (e: unknown) => void };
-  return props.onWheel;
-};
+const lastStageProps = () => mocks.stage.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+const lastOnWheel = () => lastStageProps().onWheel as (e: unknown) => void;
 
 /** Колесо над станцией: stage возвращает точку курсора, как у настоящего Konva. */
 const wheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) => {
@@ -50,6 +49,18 @@ const wheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) =>
     lastOnWheel()({ evt, target: { getStage: () => stage } });
   });
   return evt;
+};
+
+/** Событие мыши из Konva: `button` 0 — левая, 2 — правая. */
+const mouse = (
+  handler: 'onMouseDown' | 'onMouseMove' | 'onMouseUp' | 'onClick',
+  init: { button: number; clientX?: number; clientY?: number; target?: unknown },
+) => {
+  const evt = { button: init.button, clientX: init.clientX ?? 0, clientY: init.clientY ?? 0 };
+  const props = lastStageProps() as Record<string, (e: unknown) => void>;
+  act(() => {
+    props[handler]?.({ evt: { ...evt, preventDefault: vi.fn() }, target: init.target });
+  });
 };
 
 const renderMap = () =>
@@ -75,19 +86,17 @@ describe('WarehouseMap wheel', () => {
     const evt = wheel({ deltaY: -10, ctrlKey: true });
 
     expect(evt.preventDefault).toHaveBeenCalled();
-    const stageProps = mocks.stage.mock.calls.at(-1)?.[0] as { scaleX: number };
-    expect(stageProps.scaleX).toBeGreaterThan(1);
+    expect(lastStageProps().scaleX as number).toBeGreaterThan(1);
   });
 
   it('панорамирует двумя пальцами без ctrlKey и не меняет масштаб', () => {
     renderMap();
-    // Увеличиваем карту щипком, чтобы её не сдерживали границы.
     wheel({ deltaY: -10, ctrlKey: true });
-    const before = mocks.stage.mock.calls.at(-1)?.[0] as { scaleX: number; x: number; y: number };
+    const before = lastStageProps() as { scaleX: number; y: number };
 
     wheel({ deltaX: 0, deltaY: 30 });
 
-    const after = mocks.stage.mock.calls.at(-1)?.[0] as { scaleX: number; y: number };
+    const after = lastStageProps() as { scaleX: number; y: number };
     expect(after.scaleX).toBe(before.scaleX);
     // Палец вниз (deltaY > 0) сдвигает карту вверх: Y уменьшается.
     expect(after.y).toBeLessThan(before.y);
@@ -95,15 +104,80 @@ describe('WarehouseMap wheel', () => {
 
   it('панорамирует по горизонтали при deltaX', () => {
     renderMap();
-    // 5 шагов щипка: карта 1032px больше холста 800px, по горизонтали есть куда двигать.
-    for (let i = 0; i < 5; i++) wheel({ deltaY: -10, ctrlKey: true });
-    const before = mocks.stage.mock.calls.at(-1)?.[0] as { scaleX: number; x: number };
+    const before = lastStageProps() as { scaleX: number; x: number };
 
     wheel({ deltaX: -30, deltaY: 0 });
 
-    const after = mocks.stage.mock.calls.at(-1)?.[0] as { scaleX: number; x: number };
+    const after = lastStageProps() as { scaleX: number; x: number };
     expect(after.scaleX).toBe(before.scaleX);
     // Палец влево (deltaX < 0) сдвигает карту вправо: X увеличивается.
     expect(after.x).toBeGreaterThan(before.x);
+  });
+
+  it('не даёт Konva тянуть карту левой кнопкой', () => {
+    renderMap();
+
+    expect(lastStageProps().draggable).toBe(false);
+  });
+});
+
+describe('WarehouseMap mouse', () => {
+  beforeEach(() => {
+    mocks.stage.mockClear();
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('правая кнопка тянет карту', () => {
+    renderMap();
+    const start = lastStageProps() as { x: number; y: number };
+
+    mouse('onMouseDown', { button: 2, clientX: 100, clientY: 100 });
+    mouse('onMouseMove', { button: 2, clientX: 130, clientY: 90 });
+
+    const moved = lastStageProps() as { x: number; y: number };
+    expect(moved.x).toBe(start.x + 30);
+    expect(moved.y).toBe(start.y - 10);
+  });
+
+  it('перетаскивание правой кнопкой останавливается на mouseup', () => {
+    renderMap();
+
+    mouse('onMouseDown', { button: 2, clientX: 100, clientY: 100 });
+    mouse('onMouseUp', { button: 2 });
+    const afterUp = lastStageProps() as { x: number; y: number };
+    mouse('onMouseMove', { button: 2, clientX: 200, clientY: 200 });
+
+    const later = lastStageProps() as { x: number; y: number };
+    expect(later.x).toBe(afterUp.x);
+    expect(later.y).toBe(afterUp.y);
+  });
+
+  it('левая кнопка не двигает карту при движении мыши', () => {
+    renderMap();
+    const start = lastStageProps() as { x: number; y: number };
+
+    mouse('onMouseDown', { button: 0, clientX: 100, clientY: 100 });
+    mouse('onMouseMove', { button: 0, clientX: 200, clientY: 200 });
+
+    const after = lastStageProps() as { x: number; y: number };
+    expect(after.x).toBe(start.x);
+    expect(after.y).toBe(start.y);
+  });
+
+  it('отключает системное контекстное меню на холсте', () => {
+    renderMap();
+    const preventDefault = vi.fn();
+
+    act(() => {
+      (lastStageProps().onContextMenu as (e: unknown) => void)({
+        evt: { preventDefault },
+      });
+    });
+
+    expect(preventDefault).toHaveBeenCalled();
   });
 });

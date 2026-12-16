@@ -31,7 +31,7 @@ export const WarehouseMapSummary = (props: WarehouseMapSummaryProps) => {
   return <EditorSummary summary={getMapSummary(map)} />;
 };
 
-/** Контрол зума («−», процент, «+», «вписать»). Работает через API стора, нужен `WarehouseMapProvider`. */
+/** Контрол зума («−», процент, «+», «центрировать»). Работает через API стора, нужен `WarehouseMapProvider`. */
 export const WarehouseMapZoom = () => {
   const zoomApi = useWarehouseMapZoom();
 
@@ -42,7 +42,7 @@ export const WarehouseMapZoom = () => {
       canZoomIn={zoomApi.canZoomIn}
       onZoomOut={zoomApi.zoomOut}
       onZoomIn={zoomApi.zoomIn}
-      onZoomFit={zoomApi.fit}
+      onCenter={zoomApi.center}
     />
   );
 };

@@ -8,8 +8,8 @@ export interface WarehouseMapZoomApi {
   canZoomOut: boolean;
   zoomIn: () => void;
   zoomOut: () => void;
-  /** Вписать карту целиком и центрировать. */
-  fit: () => void;
+  /** Масштаб 100% и карта по центру холста. */
+  center: () => void;
 }
 
 /**
@@ -20,7 +20,7 @@ export const useWarehouseMapZoom = (): WarehouseMapZoomApi => {
   const zoom = warehouseMapStore.useStore((s) => s.zoom);
   const zoomIn = warehouseMapStore.useStore((s) => s.zoomIn);
   const zoomOut = warehouseMapStore.useStore((s) => s.zoomOut);
-  const fit = warehouseMapStore.useStore((s) => s.fit);
+  const center = warehouseMapStore.useStore((s) => s.center);
 
   return {
     zoom,
@@ -28,6 +28,6 @@ export const useWarehouseMapZoom = (): WarehouseMapZoomApi => {
     canZoomOut: zoom > MIN_ZOOM,
     zoomIn,
     zoomOut,
-    fit,
+    center,
   };
 };

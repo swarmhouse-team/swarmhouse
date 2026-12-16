@@ -55,6 +55,16 @@ export const centerOffset = (worldSize: number, viewSize: number): number =>
   (viewSize - worldSize) / 2;
 
 /**
+ * Позиция карты, при которой её центр совпадает с центром холста. Ограничений границами нет,
+ * поэтому холст выглядит бесконечным: карту можно отодвинуть за край, а кнопка «центрировать»
+ * возвращает её в центр.
+ */
+export const centeredPosition = (world: Size, view: Size, zoom: number): Point => ({
+  x: centerOffset(world.width * CELL * zoom, view.width),
+  y: centerOffset(world.height * CELL * zoom, view.height),
+});
+
+/**
  * Ограничивает позицию карты так, чтобы её край не уходил внутрь холста.
  * Если карта по оси меньше холста, она центрируется по этой оси.
  *

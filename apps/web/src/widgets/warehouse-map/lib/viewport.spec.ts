@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   centerOffset,
+  centeredPosition,
   clampPosition,
   clampZoom,
   fitScale,
@@ -67,6 +68,32 @@ describe('centerOffset', () => {
 
   it('возвращает отрицательное смещение, когда карта больше холста', () => {
     expect(centerOffset(600, 500)).toBe(-50);
+  });
+});
+
+describe('centeredPosition', () => {
+  it('центрирует карту меньше холста по обеим осям', () => {
+    // 10×10 клеток при zoom = 1 = 320×320 px, холст 500×400
+    expect(centeredPosition({ width: 10, height: 10 }, { width: 500, height: 400 }, 1)).toEqual({
+      x: 90,
+      y: 40,
+    });
+  });
+
+  it('возвращает отрицательную позицию для карты больше холста, без ограничения', () => {
+    // 40×40 клеток при zoom = 1 = 1280×1280 px, холст 500×400
+    expect(centeredPosition({ width: 40, height: 40 }, { width: 500, height: 400 }, 1)).toEqual({
+      x: (500 - 1280) / 2,
+      y: (400 - 1280) / 2,
+    });
+  });
+
+  it('учитывает масштаб', () => {
+    // 10×10 клеток при zoom = 2 = 640×640 px, холст 800×800
+    expect(centeredPosition({ width: 10, height: 10 }, { width: 800, height: 800 }, 2)).toEqual({
+      x: 80,
+      y: 80,
+    });
   });
 });
 
