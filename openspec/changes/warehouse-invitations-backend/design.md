@@ -1,43 +1,43 @@
 # Design
 
-## Context
+## Контекст
 
-`WarehouseMember` (`apps/api/prisma/models/warehouse-member.prisma`) stores active memberships with the roles `OWNER` and `OBSERVER`. `WarehouseAccess` (`apps/api/src/modules/warehouse/application/warehouse-access.ts`) already provides `requireMember` and `requireOwner`. `WarehouseMemberRepository` supports only `insert` and `find`. The users tab on the frontend expects the member shape `{ id, name, email, role, status: 'active' | 'pending', isCurrentUser }`.
+`WarehouseMember` (`apps/api/prisma/models/warehouse-member.prisma`) хранит активные членства с ролями `OWNER` и `OBSERVER`. `WarehouseAccess` (`apps/api/src/modules/warehouse/application/warehouse-access.ts`) уже предоставляет `requireMember` и `requireOwner`. `WarehouseMemberRepository` поддерживает только `insert` и `find`. Вкладка на фронтенде ожидает участника формы `{ id, name, email, role, status: 'active' | 'pending', isCurrentUser }`.
 
-Email addresses are stored in lower case with trimmed whitespace (`20261211000000_normalize_user_email`), so invitations must use the same normalization.
+Email пользователей хранятся в нижнем регистре без пробелов по краям (миграция `20261211000000_normalize_user_email`), поэтому приглашения должны использовать ту же нормализацию.
 
-## Decisions
+## Решения
 
-- **Separate invitation table.** `warehouse_invitations` keeps pending invitations apart from `warehouse_members`. Columns: `id` (UUID v7 from the application), `warehouse_id` (FK, cascade delete), `email` (normalized), `role` (`WarehouseRole` enum), `invited_by` (user id), `created_at`. A unique index on `(warehouse_id, email)` prevents two pending invitations for the same address. Member rows are not created for pending invitations.
-- **Invitations stay pending.** An invitation does not create a `WarehouseMember` row. Accepting an invitation is out of scope, so no user gains access by invitation yet. This matches the «Pending» state in the UI.
-- **Duplicate rules.** Inviting an email that already belongs to an active member returns `MEMBER_ALREADY_EXISTS` (409). Inviting an email that already has a pending invitation returns `INVITATION_ALREADY_EXISTS` (409). Both checks run in the use case inside a transaction, and the unique index is the final guard against races.
-- **Access rules.** Listing requires membership. Every write requires the `OWNER` role through `WarehouseAccess.requireOwner`. A non-member gets `WAREHOUSE_NOT_FOUND`, as in the existing warehouse endpoints. A member without the owner role gets `FORBIDDEN`.
-- **Self-protection.** An owner cannot change their own role or remove themselves through these endpoints. The response is `CANNOT_MODIFY_SELF` (422).
-- **Last owner.** Changing the role of the last `OWNER` to `OBSERVER`, or removing the last `OWNER`, is rejected with `LAST_OWNER` (409). Self-changes are already blocked, so this rule applies when several owners exist and one owner changes another owner. The owner count is checked inside the transaction.
-- **Error codes.** Public codes, all added to `WAREHOUSE_HTTP_ERROR_CODES`:
+- **Отдельная таблица приглашений.** `warehouse_invitations` хранит ожидающие приглашения отдельно от `warehouse_members`. Колонки: `id` (UUID v7, генерирует приложение), `warehouse_id` (FK с каскадным удалением), `email` (нормализованный), `role` (enum `WarehouseRole`), `invited_by` (id пользователя), `created_at`. Уникальный индекс по `(warehouse_id, email)` не даёт создать два ожидающих приглашения на один адрес. Для ожидающих приглашений строки в `warehouse_members` не создаются.
+- **Приглашения остаются ожидающими.** Приглашение не создаёт строку `WarehouseMember`. Принятие приглашения не входит в объём, поэтому никто пока не получает доступ через приглашение. Это соответствует состоянию «Ожидает» в интерфейсе.
+- **Правила дублей.** Приглашение email, который уже является активным участником, возвращает `MEMBER_ALREADY_EXISTS` (409). Приглашение email, у которого уже есть ожидающее приглашение, возвращает `INVITATION_ALREADY_EXISTS` (409). Обе проверки выполняются в use case внутри транзакции, а уникальный индекс является последней защитой от гонок.
+- **Правила доступа.** Список доступен участнику. Любая запись требует роль `OWNER` через `WarehouseAccess.requireOwner`. Не участник получает `WAREHOUSE_NOT_FOUND`, как в существующих эндпоинтах склада. Участник без роли владельца получает `FORBIDDEN`.
+- **Защита себя.** Владелец не может через эти эндпоинты сменить собственную роль или удалить себя. Ответ: `CANNOT_MODIFY_SELF` (422).
+- **Последний владелец.** Смена роли последнего `OWNER` на `OBSERVER` или удаление последнего `OWNER` отклоняется с `LAST_OWNER` (409). Смена себя уже запрещена, поэтому правило работает, когда владельцев несколько и один владелец меняет другого. Количество владельцев проверяется внутри транзакции.
+- **Коды ошибок.** Публичные коды, все добавляются в `WAREHOUSE_HTTP_ERROR_CODES`:
 
-  | Code                                | Status    | When                                                          |
-  | ----------------------------------- | --------- | ------------------------------------------------------------- |
-  | `MEMBER_ALREADY_EXISTS`             | 409       | invite of an email that is an active member                   |
-  | `INVITATION_ALREADY_EXISTS`         | 409       | invite of an email with a pending invitation                  |
-  | `INVITATION_NOT_FOUND`              | 404       | revoke of an unknown invitation or one from another warehouse |
-  | `MEMBER_NOT_FOUND`                  | 404       | role change or removal of a user who is not a member          |
-  | `CANNOT_MODIFY_SELF`                | 422       | owner changes or removes their own membership                 |
-  | `LAST_OWNER`                        | 409       | change or removal would leave the warehouse without an owner  |
-  | `WAREHOUSE_NOT_FOUND` / `FORBIDDEN` | 404 / 403 | as in the existing warehouse endpoints                        |
+  | Код                                 | Статус    | Когда                                                                |
+  | ----------------------------------- | --------- | -------------------------------------------------------------------- |
+  | `MEMBER_ALREADY_EXISTS`             | 409       | приглашение email, который уже активный участник                     |
+  | `INVITATION_ALREADY_EXISTS`         | 409       | приглашение email, у которого есть ожидающее приглашение             |
+  | `INVITATION_NOT_FOUND`              | 404       | отзыв неизвестного приглашения или приглашения другого склада        |
+  | `MEMBER_NOT_FOUND`                  | 404       | смена роли или удаление пользователя, который не является участником |
+  | `CANNOT_MODIFY_SELF`                | 422       | владелец меняет или удаляет собственное членство                     |
+  | `LAST_OWNER`                        | 409       | изменение оставило бы склад без владельца                            |
+  | `WAREHOUSE_NOT_FOUND` / `FORBIDDEN` | 404 / 403 | как в существующих эндпоинтах склада                                 |
 
-- **Routes.** `GET /warehouses/:warehouseId/members`, `PATCH /warehouses/:warehouseId/members/:userId`, `DELETE /warehouses/:warehouseId/members/:userId`, `GET /warehouses/:warehouseId/invitations`, `POST /warehouses/:warehouseId/invitations`, `DELETE /warehouses/:warehouseId/invitations/:invitationId`. Member lists return both active members and pending invitations in one response, so the frontend makes one request.
-- **Contracts.** `inviteWarehouseMemberSchema` becomes `{ email, role }`, where `role` is `owner` or `observer` in the public API, the same values as `myRole` in the warehouse list. The mapping to `WarehouseRole` stays in the presentation layer.
-- **Error mapping.** New application errors extend `WarehouseApplicationError` with `clientStatus` set. Public codes are added to `WAREHOUSE_HTTP_ERROR_CODES`. A spec in `warehouse-error-mapping.spec.ts` checks the mapping.
+- **Маршруты.** `GET /warehouses/:warehouseId/members`, `PATCH /warehouses/:warehouseId/members/:userId`, `DELETE /warehouses/:warehouseId/members/:userId`, `GET /warehouses/:warehouseId/invitations`, `POST /warehouses/:warehouseId/invitations`, `DELETE /warehouses/:warehouseId/invitations/:invitationId`. Список участников возвращает и активных участников, и ожидающие приглашения одним ответом, чтобы фронтенд делал один запрос.
+- **Контракты.** `inviteWarehouseMemberSchema` становится `{ email, role }`, где `role` — `owner` или `observer` в публичном API, те же значения, что и `myRole` в списке складов. Преобразование в `WarehouseRole` остаётся в слое presentation.
+- **Маппинг ошибок.** Новые ошибки приложения наследуют `WarehouseApplicationError` с заданным `clientStatus`. Публичные коды добавляются в `WAREHOUSE_HTTP_ERROR_CODES`. Спека `warehouse-error-mapping.spec.ts` проверяет маппинг.
 
-## Risks
+## Риски
 
-- The invitation cannot be accepted yet, so a registered user invited by email gets no access. The frontend must not present the invitation as accepted.
-- Changing `inviteWarehouseMemberSchema` breaks any caller that sends only `email`. The frontend does not call the API yet, so no caller is affected today.
-- A migration that adds a table with a foreign key to `warehouses` needs a deploy order check: the migration must run before the new API version starts.
-- Shared package changes require a rebuild of `packages/shared/dist`. The `dist` folder is git-ignored, so each environment must run the build.
+- Приглашение пока нельзя принять, поэтому зарегистрированный пользователь, приглашённый по email, не получает доступ. Фронтенд не должен показывать приглашение как принятое.
+- Изменение `inviteWarehouseMemberSchema` ломает клиентов, которые отправляют только `email`. Фронтенд пока не вызывает API, поэтому сейчас никто не затронут.
+- Миграция, добавляющая таблицу с FK на `warehouses`, требует проверки порядка деплоя: миграция должна выполниться до запуска новой версии API.
+- Изменения пакета `shared` требуют пересборки `packages/shared/dist`. Папка `dist` в `.gitignore`, поэтому каждое окружение должно выполнять сборку.
 
-## Open Questions
+## Открытые вопросы
 
-- When an invited email belongs to a registered user, should the invitation be shown as the same person in the list (matched by user id), or only by email?
-- Should the owner be allowed to invite another owner directly, or only observers? The current design allows both, as the frontend does.
+- Если приглашённый email принадлежит зарегистрированному пользователю, показывать ли его в списке как того же человека (по user id) или только по email?
+- Разрешать ли владельцу приглашать другого владельца напрямую или только наблюдателей? Сейчас дизайн разрешает оба варианта, как и фронтенд.

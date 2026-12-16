@@ -1,39 +1,39 @@
 # Proposal
 
-## Why
+## Почему
 
-SWARMHOUSE-64. The «Users» tab of the warehouse settings is ready on the frontend, but it keeps participants in local state with mock data. The API has no endpoints for warehouse members and invitations, and the database has no invitation model. The owner cannot invite, revoke, change a role, or remove a participant on the server.
+SWARMHOUSE-64. Вкладка «Пользователи» в настройках склада готова на фронтенде, но участники хранятся в локальном состоянии с моковыми данными. В API нет эндпоинтов для участников и приглашений склада, а в базе нет модели приглашений. Владелец не может на сервере пригласить, отозвать, сменить роль или удалить участника.
 
-## What Changes
+## Что меняется
 
-- Add a `WarehouseInvitation` persistence model and a migration. An invitation stores the warehouse, the normalized email, the role (`OWNER` or `OBSERVER`), and the user who invited.
-- Add the members and invitations HTTP API under `warehouses/:warehouseId`:
-  - list members and pending invitations (any member);
-  - create an invitation with a role (owner only);
-  - revoke a pending invitation (owner only);
-  - change the role of an active member (owner only);
-  - remove an active member (owner only).
-- Extend the shared contracts: `inviteWarehouseMemberSchema` gets a required `role`, and new request and response schemas are added for the members and invitations endpoints.
-- Add error codes for duplicates, missing members or invitations, and the last-owner rule.
-- Cover the use cases with unit specs and the HTTP routes with integration specs.
+- Добавляется модель `WarehouseInvitation` и миграция. Приглашение хранит склад, нормализованный email, роль (`OWNER` или `OBSERVER`) и пользователя, который пригласил.
+- Добавляется HTTP API участников и приглашений под `warehouses/:warehouseId`:
+  - список участников и ожидающих приглашений (любой участник склада);
+  - создание приглашения с ролью (только владелец);
+  - отзыв ожидающего приглашения (только владелец);
+  - смена роли активного участника (только владелец);
+  - удаление активного участника (только владелец).
+- Расширяются контракты в `shared`: `inviteWarehouseMemberSchema` получает обязательное поле `role`, добавляются схемы запросов и ответов для эндпоинтов участников и приглашений.
+- Добавляются коды ошибок для дублей, отсутствующих участников или приглашений и правила последнего владельца.
+- Use case'ы покрываются unit-спеками, HTTP-маршруты интеграционными спеками.
 
-## Capabilities
+## Возможности
 
-### New Capabilities
+### Новые возможности
 
-None. The new endpoints extend the existing `warehouse-access` capability.
+Нет. Новые эндпоинты расширяют существующую возможность `warehouse-access`.
 
-### Modified Capabilities
+### Изменяемые возможности
 
-- `warehouse-access`: adds requirements for listing, inviting, changing roles, and removing warehouse participants.
+- `warehouse-access`: добавляются требования к просмотру, приглашению, смене роли и удалению участников склада.
 
-## Impact
+## Влияние
 
-- API: new `WarehouseInvitation` model in `apps/api/prisma/models/`, a migration in `apps/api/prisma/migrations/`, new use cases, repository port and Prisma implementation, a members controller, DTOs, and error codes in `apps/api/src/modules/warehouse`.
-- Shared: `packages/shared/src/contracts/warehouse.ts` and its spec. The package must be rebuilt for the API and the web app to see the changes.
-- Web: no change in this change. The frontend switches from local state to these endpoints in a separate change, after the API is merged.
-- Out of scope:
-  - accepting an invitation and linking it to a registered user (the invitation stays pending);
-  - sending any email;
-  - realtime notifications about membership changes;
-  - member search by name or email.
+- API: новая модель `WarehouseInvitation` в `apps/api/prisma/models/`, миграция в `apps/api/prisma/migrations/`, новые use case'ы, порт репозитория и его Prisma-реализация, контроллер участников, DTO и коды ошибок в `apps/api/src/modules/warehouse`.
+- Shared: `packages/shared/src/contracts/warehouse.ts` и его спека. Пакет нужно пересобрать, чтобы API и веб-приложение увидели изменения.
+- Web: в этом change изменений нет. Фронтенд переходит с локального состояния на эти эндпоинты отдельным change после слияния API.
+- Вне объёма:
+  - принятие приглашения и привязка к зарегистрированному пользователю (приглашение остаётся ожидающим);
+  - отправка email;
+  - realtime-уведомления об изменении состава участников;
+  - поиск участников по имени или email.

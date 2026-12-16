@@ -2,73 +2,73 @@
 
 ## ADDED Requirements
 
-### Requirement: Warehouse participant list
+### Requirement: Список участников склада
 
-The system SHALL let any member of a warehouse list its active members and its pending invitations. Each active member SHALL include its user id, name, email, and role. Each pending invitation SHALL include its id, email, and role, and SHALL be marked as pending. A user who is not a member SHALL get `WAREHOUSE_NOT_FOUND`.
+Система SHALL позволять любому участнику склада получить список его активных участников и ожидающих приглашений. Каждый активный участник SHALL включать id пользователя, имя, email и роль. Каждое ожидающее приглашение SHALL включать id, email и роль и SHALL быть помечено как ожидающее. Пользователь, который не является участником, SHALL получить `WAREHOUSE_NOT_FOUND`.
 
-#### Scenario: Observer lists participants
+#### Scenario: Наблюдатель запрашивает участников
 
-- **WHEN** an observer requests the participant list of the warehouse
-- **THEN** the system returns the active members and the pending invitations with their roles
+- **WHEN** наблюдатель запрашивает список участников склада
+- **THEN** система возвращает активных участников и ожидающие приглашения с их ролями
 
-#### Scenario: Non-member lists participants
+#### Scenario: Не участник запрашивает участников
 
-- **WHEN** a user without membership requests the participant list
-- **THEN** the system responds with `WAREHOUSE_NOT_FOUND` (404)
+- **WHEN** пользователь без членства запрашивает список участников
+- **THEN** система отвечает `WAREHOUSE_NOT_FOUND` (404)
 
-### Requirement: Invite a participant
+### Requirement: Приглашение участника
 
-The system SHALL let an owner invite an email address with the `OWNER` or `OBSERVER` role. The system SHALL normalize the email the same way as user emails. The invitation SHALL stay pending and SHALL NOT create a membership. The system SHALL reject an invitation when the email already belongs to an active member with `MEMBER_ALREADY_EXISTS` (409), or when a pending invitation for that email exists with `INVITATION_ALREADY_EXISTS` (409).
+Система SHALL позволять владельцу пригласить email с ролью `OWNER` или `OBSERVER`. Система SHALL нормализовать email так же, как email пользователей. Приглашение SHALL оставаться ожидающим и SHALL NOT создавать членство. Система SHALL отклонить приглашение, если email уже принадлежит активному участнику, с `MEMBER_ALREADY_EXISTS` (409), либо если для этого email уже есть ожидающее приглашение, с `INVITATION_ALREADY_EXISTS` (409).
 
-#### Scenario: Owner invites an observer
+#### Scenario: Владелец приглашает наблюдателя
 
-- **WHEN** an owner invites a new email with the observer role
-- **THEN** the system stores a pending invitation with that role and returns it, and no membership is created
+- **WHEN** владелец приглашает новый email с ролью наблюдателя
+- **THEN** система сохраняет ожидающее приглашение с этой ролью и возвращает его, членство не создаётся
 
-#### Scenario: Duplicate invitation
+#### Scenario: Повторное приглашение
 
-- **WHEN** an owner invites an email that already has a pending invitation
-- **THEN** the system responds with `INVITATION_ALREADY_EXISTS` (409) and stores nothing new
+- **WHEN** владелец приглашает email, для которого уже есть ожидающее приглашение
+- **THEN** система отвечает `INVITATION_ALREADY_EXISTS` (409) и ничего нового не сохраняет
 
-#### Scenario: Observer invites
+#### Scenario: Наблюдатель приглашает
 
-- **WHEN** an observer sends an invitation
-- **THEN** the system responds with `FORBIDDEN` (403) and stores nothing
+- **WHEN** наблюдатель отправляет приглашение
+- **THEN** система отвечает `FORBIDDEN` (403) и ничего не сохраняет
 
-### Requirement: Revoke an invitation
+### Requirement: Отзыв приглашения
 
-The system SHALL let an owner revoke a pending invitation. A missing invitation or an invitation of another warehouse SHALL respond with `INVITATION_NOT_FOUND` (404).
+Система SHALL позволять владельцу отозвать ожидающее приглашение. Отсутствующее приглашение или приглашение другого склада SHALL получать ответ `INVITATION_NOT_FOUND` (404).
 
-#### Scenario: Owner revokes
+#### Scenario: Владелец отзывает приглашение
 
-- **WHEN** an owner revokes a pending invitation of the warehouse
-- **THEN** the system deletes the invitation and responds with no content
+- **WHEN** владелец отзывает ожидающее приглашение своего склада
+- **THEN** система удаляет приглашение и отвечает без содержимого
 
-### Requirement: Change and remove participants
+### Requirement: Смена роли и удаление участников
 
-The system SHALL let an owner change the role of another active member and remove another active member. An owner SHALL NOT change their own role or remove themselves, and the system SHALL respond with `CANNOT_MODIFY_SELF` (422). The system SHALL NOT leave a warehouse without an owner: changing or removing the last `OWNER` SHALL respond with `LAST_OWNER` (409). A missing member SHALL respond with `MEMBER_NOT_FOUND` (404).
+Система SHALL позволять владельцу менять роль другого активного участника и удалять другого активного участника. Владелец SHALL NOT менять собственную роль или удалять себя, и система SHALL отвечать `CANNOT_MODIFY_SELF` (422). Система SHALL NOT оставлять склад без владельца: смена роли или удаление последнего `OWNER` SHALL отвечать `LAST_OWNER` (409). Отсутствующий участник SHALL получать ответ `MEMBER_NOT_FOUND` (404).
 
-#### Scenario: Owner promotes an observer
+#### Scenario: Владелец повышает наблюдателя
 
-- **WHEN** an owner changes an observer's role to `owner`
-- **THEN** the member's role is stored as `OWNER`
+- **WHEN** владелец меняет роль наблюдателя на `owner`
+- **THEN** роль участника сохраняется как `OWNER`
 
-#### Scenario: Owner changes own role
+#### Scenario: Владелец меняет собственную роль
 
-- **WHEN** an owner changes their own role
-- **THEN** the system responds with `CANNOT_MODIFY_SELF` (422) and the role is unchanged
+- **WHEN** владелец меняет собственную роль
+- **THEN** система отвечает `CANNOT_MODIFY_SELF` (422) и роль не меняется
 
-#### Scenario: Last owner is demoted
+#### Scenario: Понижение последнего владельца
 
-- **WHEN** an owner changes the role of the only remaining owner
-- **THEN** the system responds with `LAST_OWNER` (409) and the role is unchanged
+- **WHEN** владелец меняет роль единственного оставшегося владельца
+- **THEN** система отвечает `LAST_OWNER` (409) и роль не меняется
 
-#### Scenario: Owner removes a participant
+#### Scenario: Владелец удаляет участника
 
-- **WHEN** an owner removes an observer of the warehouse
-- **THEN** the membership is deleted and the warehouse remains readable by the owner
+- **WHEN** владелец удаляет наблюдателя склада
+- **THEN** членство удаляется, а склад остаётся доступным владельцу
 
-#### Scenario: Observer changes roles
+#### Scenario: Наблюдатель меняет роли
 
-- **WHEN** an observer changes or removes a participant
-- **THEN** the system responds with `FORBIDDEN` (403) and nothing changes
+- **WHEN** наблюдатель меняет роль или удаляет участника
+- **THEN** система отвечает `FORBIDDEN` (403) и ничего не меняется
