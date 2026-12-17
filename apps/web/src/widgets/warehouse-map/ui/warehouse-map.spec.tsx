@@ -64,7 +64,10 @@ const mouse = (
 };
 
 /** Перетаскивание правой кнопкой слушает `window`, поэтому движение и отпускание шлём туда же. */
-const windowMouse = (type: 'mousemove' | 'mouseup', init: { clientX?: number; clientY?: number }) => {
+const windowMouse = (
+  type: 'mousemove' | 'mouseup',
+  init: { clientX?: number; clientY?: number },
+) => {
   act(() => {
     window.dispatchEvent(
       new MouseEvent(type, { clientX: init.clientX ?? 0, clientY: init.clientY ?? 0 }),
