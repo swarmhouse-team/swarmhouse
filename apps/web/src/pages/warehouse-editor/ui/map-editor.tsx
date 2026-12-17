@@ -1,7 +1,26 @@
 'use client';
 import { Link } from '@/shared/i18n';
-import { Button, cn, HStack, Icon, Tabs, TabsList, TabsTrigger, Text, VStack } from '@robots/ui';
-import { useState } from 'react';
+import {
+  Button,
+  cn,
+  HStack,
+  Icon,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+  VStack,
+} from '@robots/ui';
+import { useWarehouses } from '@/entities/warehouse';
+import { http } from '@/shared/api';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { getWarehouseMapResponseSchema, type WarehouseMapBody } from '@robots/shared';
+import { listTasks, saveTasks } from '../api/tasks';
+import { editor, describePlan, changes, type Field, type PlanTask } from '../model/editor';
+import { EditorMap } from './editor-map';
+import { TasksTab } from './tasks-tab';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { EditorTabType, isEditorTabType } from '../model/types';
 
@@ -24,6 +43,7 @@ const SaveStateDot = (props: SaveStateDotProps) => {
 const iconButtonClass = 'cursor-pointer disabled:pointer-events-auto disabled:cursor-not-allowed';
 
 const tabLabelKeys = {
+  [EditorTabType.TASKS]: 'panel.tabs.tasks',
   [EditorTabType.ADD]: 'panel.tabs.add',
   [EditorTabType.OBJECT]: 'panel.tabs.object',
   [EditorTabType.LIST]: 'panel.tabs.list',
@@ -39,12 +59,98 @@ export interface MapEditorProps {
 
 export const MapEditor = (props: MapEditorProps) => {
   const { roomId } = props;
+  const warehouses = useWarehouses();
+  const warehouse = warehouses.data?.items.find((w) => w.warehouseId === roomId);
+  const map = useQuery({
+    queryKey: ['warehouse-map', roomId],
+    queryFn: ({ signal }) =>
+      http('/warehouses/' + encodeURIComponent(roomId) + '/map', {
+        signal,
+        schema: getWarehouseMapResponseSchema,
+      }),
+    gcTime: 0,
+  });
+  const tasks = useQuery({
+    queryKey: ['warehouse-tasks', roomId],
+    queryFn: ({ signal }) => listTasks(roomId, signal),
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const ready = !!map.data && !!tasks.data;
+  const initial: WarehouseMapBody = map.data ?? {
+    mapId: '',
+    warehouseId: roomId,
+    width: 20,
+    height: 20,
+    version: 0,
+    stations: [],
+    robots: [],
+    obstacles: [],
+  };
+  return (
+    <editor.Provider
+      key={roomId + (ready ? initial.mapId : '')}
+      initial={ready ? initial : { ...initial, mapId: '' }}
+      tasks={tasks.data ?? []}
+    >
+      <Editor
+        roomId={roomId}
+        owner={warehouse?.myRole === 'owner' && ready}
+        name={warehouse?.name}
+        error={map.isError || warehouses.isError || tasks.isError}
+      />
+    </editor.Provider>
+  );
+};
+function Editor({
+  roomId,
+  owner,
+  name,
+  error,
+}: {
+  roomId: string;
+  owner: boolean;
+  name: string | undefined;
+  error: boolean;
+}) {
   const t = useTranslations('mapEditor');
   const [activeTab, setActiveTab] = useState<EditorTabType>(EditorTabType.ADD);
-  const [saveState] = useState<SaveState>('saved');
+
+  const { draft, saved, past, future, change, checkpoint, undo, redo } = editor.useStore((s) => s);
+  const delta = changes(draft, saved);
+  const canSave = delta.add.length + delta.remove.length > 0;
+  const saveState = delta.dirty ? 'unsaved' : 'saved';
+  const [selected, select] = useState<PlanTask | null>(null);
+  const [picking, pick] = useState<Field | null>(null);
+  const [values, update] = useState({ fromStationId: '', toStationId: '' });
+  const save = useMutation({ mutationFn: () => saveTasks(roomId, saved, delta, checkpoint) });
+  const editable = owner && !save.isPending;
+  const rows = useMemo(() => describePlan(draft), [draft]);
+  const tasks = activeTab === EditorTabType.TASKS;
+
+  useEffect(() => {
+    function handle(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        pick(null);
+      }
+      if (
+        !editable ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.key.toLowerCase() !== 'z' ||
+        e.target instanceof HTMLInputElement
+      )
+        return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    }
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, [editable, undo, redo]);
 
   const handleTabChange = (value: string) => {
     if (isEditorTabType(value)) {
+      pick(null);
       setActiveTab(value);
     }
   };
@@ -64,12 +170,12 @@ export const MapEditor = (props: MapEditorProps) => {
 
           <VStack className="whitespace-nowrap">
             <Text size="sm" weight="semibold" className="whitespace-nowrap">
-              {t('warehouseName')}
+              {name ?? t('warehouseName')}
             </Text>
             <HStack className="gap-1.5">
               <SaveStateDot state={saveState} />
               <Text as="span" size="xs" variant="subtle" className="whitespace-nowrap">
-                {t(`saveState.${saveState}`)}
+                {delta.dirty && !canSave ? t('tasks.localOrder') : t(`saveState.${saveState}`)}
               </Text>
             </HStack>
           </VStack>
@@ -82,7 +188,8 @@ export const MapEditor = (props: MapEditorProps) => {
               type="button"
               aria-label={t('history.undo')}
               title={t('history.undoTitle')}
-              disabled
+              disabled={!editable || !past.length}
+              onClick={undo}
               className={iconButtonClass}
             >
               <Icon name="undo" strokeWidth={2} className="size-[17px]" />
@@ -93,39 +200,79 @@ export const MapEditor = (props: MapEditorProps) => {
               type="button"
               aria-label={t('history.redo')}
               title={t('history.redoTitle')}
-              disabled
+              disabled={!editable || !future.length}
+              onClick={redo}
               className={iconButtonClass}
             >
               <Icon name="redo" strokeWidth={2} className="size-[17px]" />
             </Button>
           </HStack>
-          <Button variant="secondary" disabled>
+
+          <Button
+            variant="secondary"
+            disabled={!editable || !canSave}
+            onClick={() => save.mutate()}
+          >
             {t('save')}
           </Button>
         </HStack>
       </HStack>
       <HStack align="stretch" className="min-h-0 flex-1">
-        <div className="relative min-h-[520px] min-w-0 flex-1" />
+        {error || !draft.mapId ? (
+          <p className="flex-1 p-4">{t(error ? 'tasks.loadError' : 'tasks.loading')}</p>
+        ) : (
+          <EditorMap
+            map={draft}
+            row={tasks ? rows.find((r) => r.task === selected) : undefined}
+            pick={
+              editable && picking
+                ? (s) => {
+                    update({ ...values, [picking]: s.id });
+                    pick(null);
+                  }
+                : undefined
+            }
+          />
+        )}
 
         <aside
           aria-label={t('panel.label')}
-          className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-border bg-background"
+          className="flex min-h-[520px] w-[380px] flex-none flex-col border-l border-border bg-background"
         >
           <Tabs
             value={activeTab}
             onValueChange={handleTabChange}
-            className="flex-none flex-col gap-0"
+            className="min-h-0 flex-1 flex-col gap-0"
           >
             <TabsList aria-label={t('panel.label')} variant="line" className="flex-none px-3">
               {tabValues.map((value) => (
-                <TabsTrigger key={value} value={value}>
+                <TabsTrigger className="px-2 text-xs" key={value} value={value}>
                   {t(tabLabelKeys[value])}
                 </TabsTrigger>
               ))}
             </TabsList>
+
+            {save.isError && (
+              <p role="alert" className="p-3 text-red-600">
+                {t('tasks.saveError')}
+              </p>
+            )}
+            <TabsContent value={EditorTabType.TASKS} className="flex min-h-0 flex-col">
+              <TasksTab
+                stations={draft.stations}
+                rows={rows}
+                selected={selected}
+                select={select}
+                change={editable ? change : undefined}
+                values={values}
+                update={update}
+                picking={picking}
+                pick={pick}
+              />
+            </TabsContent>
           </Tabs>
         </aside>
       </HStack>
     </VStack>
   );
-};
+}

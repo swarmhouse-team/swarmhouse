@@ -163,7 +163,8 @@
         "add": "Add",
         "object": "Object",
         "list": "List",
-        "check": "Check"
+        "check": "Check",
+        "tasks": "Tasks"
       }
     },
     "tools": {
@@ -192,6 +193,32 @@
       "zoomOut": "Zoom out",
       "zoomIn": "Zoom in",
       "fit": "Fit map"
+    },
+    "tasks": {
+      "hint": "Saving applies additions and deletions. Reordering affects this draft only. After reload, newest tasks appear first.",
+      "fromStationId": "Pick up from",
+      "toStationId": "Deliver to",
+      "pick": "Select on map",
+      "swap": "Swap stations",
+      "add": "Add task",
+      "queue": "Startup queue",
+      "required": "Choose a station",
+      "different": "Choose a different station",
+      "blocked": "No route between stations",
+      "missing": "Station deleted — task will be skipped",
+      "length": "Route ≈ {n, plural, one {# cell} other {# cells}}",
+      "up": "Move up",
+      "down": "Move down",
+      "remove": "Delete",
+      "empty": "No tasks",
+      "none": "No matches",
+      "picking": "Select a station on the map · Esc to cancel",
+      "loadError": "Could not load the map or tasks",
+      "saveError": "Some changes were not saved. Try saving again.",
+      "search": "Find station",
+      "count": "{n, plural, one {# task} other {# tasks}}",
+      "loading": "Loading map…",
+      "localOrder": "Order changed in draft only"
     }
   },
   "tabs": {
