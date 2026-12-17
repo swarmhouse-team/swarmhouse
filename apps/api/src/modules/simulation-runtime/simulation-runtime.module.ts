@@ -97,7 +97,16 @@ function getExecutionEventsChannel(config: ConfigService<Env, true>): string {
           infer: true,
         });
 
-        return new RedisSimulationStateStore(() => connection.getClient(), keyPrefix, lockTtlMs);
+        const heartbeatTtlMs = config.get('SIMULATION_HEARTBEAT_TTL_MS', {
+          infer: true,
+        });
+
+        return new RedisSimulationStateStore(
+          () => connection.getClient(),
+          keyPrefix,
+          lockTtlMs,
+          heartbeatTtlMs,
+        );
       },
     },
 

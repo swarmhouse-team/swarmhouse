@@ -33,6 +33,7 @@ const REDIS_PREFIX = `simulation-http-test:${randomUUID()}:`;
 const JWT_SECRET = 'fixture-secret';
 
 const TICK_INTERVAL_MS = 200;
+const HEARTBEAT_TTL_MS = 15_000;
 
 const ABSENT_ID = '99999999-9999-4999-8999-999999999999';
 
@@ -43,7 +44,7 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
   const warehouseIds = new Set<string>();
   const allWarehouseIds = new Set<string>();
 
-  beforeAll(async () => {
+  async function bootApp(): Promise<void> {
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({
@@ -60,6 +61,7 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
               SIMULATION_REDIS_URL: REDIS_URL,
               SIMULATION_KEY_PREFIX: REDIS_PREFIX,
               SIMULATION_LOCK_TTL_MS: 10_000,
+              SIMULATION_HEARTBEAT_TTL_MS: HEARTBEAT_TTL_MS,
               SIMULATION_TICK_INTERVAL_MS: TICK_INTERVAL_MS,
               SIMULATION_CARGO_HANDLING_TICKS: 2,
               SIMULATION_MAX_SEARCH_TICKS: 100,
@@ -86,7 +88,14 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
     await app.listen(0, '127.0.0.1');
 
     store = app.get(SimulationStateStore);
-  });
+  }
+
+  beforeAll(bootApp);
+
+  async function restartApp(): Promise<void> {
+    await app.close();
+    await bootApp();
+  }
 
   beforeEach(async () => {
     await cleanWarehouseTables();
@@ -123,6 +132,7 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
             const keys = [...allWarehouseIds].flatMap((warehouseId) => [
               `${REDIS_PREFIX}warehouse:${warehouseId}:run`,
               `${REDIS_PREFIX}warehouse:${warehouseId}:lock`,
+              `${REDIS_PREFIX}warehouse:${warehouseId}:heartbeat`,
             ]);
 
             await redis.del(...keys);
@@ -208,6 +218,52 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
 
   function wait(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function withWarehouseLock<T>(
+    warehouseId: string,
+    operation: (token: string) => Promise<T>,
+  ): Promise<T> {
+    const token = randomUUID();
+
+    await vi.waitFor(
+      async () => {
+        expect(await store.tryAcquire(warehouseId, token)).toBe(true);
+      },
+      { timeout: 5_000, interval: 25 },
+    );
+
+    try {
+      return await operation(token);
+    } finally {
+      expect(await store.release(warehouseId, token)).toBe(true);
+    }
+  }
+
+  async function expireHeartbeat(warehouseId: string): Promise<void> {
+    const redis = new Redis(REDIS_URL!, {
+      lazyConnect: true,
+      connectTimeout: 2000,
+      commandTimeout: 2000,
+      retryStrategy: () => null,
+    });
+
+    try {
+      await redis.connect();
+
+      const key = `${REDIS_PREFIX}warehouse:${warehouseId}:heartbeat`;
+
+      expect(await redis.pexpire(key, 1)).toBe(1);
+
+      await vi.waitFor(
+        async () => {
+          expect(await redis.get(key)).toBeNull();
+        },
+        { timeout: 2_000, interval: 20 },
+      );
+    } finally {
+      redis.disconnect();
+    }
   }
 
   it('starts, pauses, resumes, stops and starts a new simulation', async () => {
@@ -460,6 +516,139 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
     expect(await store.get(warehouseId)).toBeNull();
   });
 
+  it('interrupts a running simulation after heartbeat expires and allows a new run after Stop', async () => {
+    const { warehouseId } = await createWarehouse();
+    const owner = authenticated();
+
+    const started = startSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'start')).expect(200)).body,
+    );
+
+    await waitForTick(warehouseId, 0);
+
+    // Hold the same warehouse lock as the Runner to prevent a tick
+    // from renewing the heartbeat while it is being expired.
+    const lastRunning = await withWarehouseLock(warehouseId, async () => {
+      const running = await readRunning(warehouseId);
+
+      expect(running.id).toBe(started.runId);
+      expect(await store.hasActiveHeartbeat(warehouseId, running)).toBe(true);
+
+      await expireHeartbeat(warehouseId);
+
+      expect(await store.hasActiveHeartbeat(warehouseId, running)).toBe(false);
+      expect(await store.get(warehouseId)).toEqual(running);
+
+      return running;
+    });
+
+    const interrupted = {
+      id: lastRunning.id,
+      warehouseId,
+      status: 'interrupted',
+      state: lastRunning.state,
+    };
+
+    // No HTTP command is issued: the Runner itself must detect the loss.
+    await vi.waitFor(
+      async () => {
+        expect(await store.get(warehouseId)).toEqual(interrupted);
+      },
+      { timeout: 5_000, interval: 25 },
+    );
+
+    await wait(TICK_INTERVAL_MS * 3);
+
+    expect(await store.get(warehouseId)).toEqual(interrupted);
+
+    for (const command of ['start', 'pause'] as const) {
+      const response = await owner.post(path(warehouseId, command)).expect(409);
+
+      expect(apiErrorSchema.parse(response.body).code).toBe('SIMULATION_INVALID_TRANSITION');
+      expect(await store.get(warehouseId)).toEqual(interrupted);
+    }
+
+    const stopped = stopSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'stop')).expect(200)).body,
+    );
+
+    expect(stopped).toEqual({ warehouseId, status: 'idle' });
+    expect(await store.get(warehouseId)).toBeNull();
+
+    const restarted = startSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'start')).expect(200)).body,
+    );
+
+    expect(restarted.runId).not.toBe(started.runId);
+
+    const newRun = await waitForTick(warehouseId, 0);
+
+    expect(newRun.id).toBe(restarted.runId);
+    expect(newRun.executionId).not.toBe(lastRunning.executionId);
+    expect(await store.hasActiveHeartbeat(warehouseId, newRun)).toBe(true);
+  });
+
+  it.each(['start', 'pause'] as const)(
+    'detects an orphaned running simulation on %s after heartbeat expires',
+    async (command) => {
+      const { warehouseId } = await createWarehouse();
+      const owner = authenticated();
+
+      await owner.post(path(warehouseId, 'start')).expect(200);
+      await waitForTick(warehouseId, 0);
+      await owner.post(path(warehouseId, 'pause')).expect(200);
+
+      const paused = await readPaused(warehouseId);
+
+      // Simulate a persisted execution owned by an absent API instance.
+      // No Runner is started for this execution.
+      const orphaned = {
+        ...paused,
+        status: 'running' as const,
+        executionId: randomUUID(),
+        ownerInstanceId: randomUUID(),
+      };
+
+      await withWarehouseLock(warehouseId, async (token) => {
+        expect(await store.compareAndSet(warehouseId, token, paused, orphaned)).toBe('applied');
+        expect(await store.hasActiveHeartbeat(warehouseId, orphaned)).toBe(true);
+
+        await expireHeartbeat(warehouseId);
+
+        expect(await store.hasActiveHeartbeat(warehouseId, orphaned)).toBe(false);
+      });
+
+      // The persisted run remains running until a lifecycle command checks it.
+      expect(await store.get(warehouseId)).toEqual(orphaned);
+
+      const response = await owner.post(path(warehouseId, command)).expect(409);
+
+      expect(apiErrorSchema.parse(response.body).code).toBe('SIMULATION_INVALID_TRANSITION');
+
+      const interrupted = {
+        id: orphaned.id,
+        warehouseId,
+        status: 'interrupted',
+        state: paused.state,
+      };
+
+      expect(await store.get(warehouseId)).toEqual(interrupted);
+
+      const otherCommand = command === 'start' ? 'pause' : 'start';
+      const repeated = await owner.post(path(warehouseId, otherCommand)).expect(409);
+
+      expect(apiErrorSchema.parse(repeated.body).code).toBe('SIMULATION_INVALID_TRANSITION');
+      expect(await store.get(warehouseId)).toEqual(interrupted);
+
+      const stopped = stopSimulationResponseSchema.parse(
+        (await owner.post(path(warehouseId, 'stop')).expect(200)).body,
+      );
+
+      expect(stopped).toEqual({ warehouseId, status: 'idle' });
+      expect(await store.get(warehouseId)).toBeNull();
+    },
+  );
+
   it('allows only the warehouse owner to control the simulation', async () => {
     const { warehouseId } = await createWarehouse();
 
@@ -511,4 +700,105 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
 
     expect(await store.get(warehouseId)).toBeNull();
   });
+
+  it('interrupts a running simulation after API restart and natural heartbeat expiration', async () => {
+    const { warehouseId } = await createWarehouse();
+
+    const started = startSimulationResponseSchema.parse(
+      (await authenticated().post(path(warehouseId, 'start')).expect(200)).body,
+    );
+
+    const beforeRestart = await waitForTick(warehouseId, 0);
+    expect(await store.hasActiveHeartbeat(warehouseId, beforeRestart)).toBe(true);
+
+    // Close the real Nest application without issuing Stop or Pause.
+    // The new application uses the same Redis prefix and database.
+    await restartApp();
+
+    const persisted = await readRunning(warehouseId);
+    expect(persisted.id).toBe(started.runId);
+    expect(persisted.executionId).toBe(beforeRestart.executionId);
+    expect(persisted.ownerInstanceId).toBe(beforeRestart.ownerInstanceId);
+    expect(persisted.state.tick).toBeGreaterThanOrEqual(beforeRestart.state.tick);
+
+    // Wait for the real TTL, without deleting or modifying the heartbeat.
+    await vi.waitFor(
+      async () => {
+        expect(await store.hasActiveHeartbeat(warehouseId, persisted)).toBe(false);
+      },
+      { timeout: HEARTBEAT_TTL_MS + 5_000, interval: 100 },
+    );
+
+    // Neither the old nor the new Runner may advance the orphaned run.
+    expect(await store.get(warehouseId)).toEqual(persisted);
+
+    const owner = authenticated();
+    const rejected = await owner.post(path(warehouseId, 'start')).expect(409);
+    expect(apiErrorSchema.parse(rejected.body).code).toBe('SIMULATION_INVALID_TRANSITION');
+
+    const interrupted = {
+      id: persisted.id,
+      warehouseId,
+      status: 'interrupted',
+      state: persisted.state,
+    };
+
+    expect(await store.get(warehouseId)).toEqual(interrupted);
+
+    const rejectedPause = await owner.post(path(warehouseId, 'pause')).expect(409);
+    expect(apiErrorSchema.parse(rejectedPause.body).code).toBe('SIMULATION_INVALID_TRANSITION');
+    expect(await store.get(warehouseId)).toEqual(interrupted);
+
+    const stopped = stopSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'stop')).expect(200)).body,
+    );
+    expect(stopped).toEqual({ warehouseId, status: 'idle' });
+    expect(await store.get(warehouseId)).toBeNull();
+
+    const restarted = startSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'start')).expect(200)).body,
+    );
+    expect(restarted.runId).not.toBe(started.runId);
+
+    const newRun = await waitForTick(warehouseId, 0);
+    expect(newRun.id).toBe(restarted.runId);
+    expect(newRun.executionId).not.toBe(persisted.executionId);
+    expect(newRun.ownerInstanceId).not.toBe(persisted.ownerInstanceId);
+    expect(await store.hasActiveHeartbeat(warehouseId, newRun)).toBe(true);
+  }, 40_000);
+
+  it('preserves a paused simulation across API restart and resumes on the new instance', async () => {
+    const { warehouseId } = await createWarehouse();
+    const owner = authenticated();
+
+    const started = startSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'start')).expect(200)).body,
+    );
+    const running = await waitForTick(warehouseId, 0);
+
+    await owner.post(path(warehouseId, 'pause')).expect(200);
+    const paused = await readPaused(warehouseId);
+    expect(paused.id).toBe(started.runId);
+    expect(await store.hasActiveHeartbeat(warehouseId, running)).toBe(false);
+
+    await restartApp();
+
+    expect(await store.get(warehouseId)).toEqual(paused);
+    await wait(TICK_INTERVAL_MS * 3);
+    expect(await store.get(warehouseId)).toEqual(paused);
+
+    const resumed = startSimulationResponseSchema.parse(
+      (await authenticated().post(path(warehouseId, 'start')).expect(200)).body,
+    );
+    expect(resumed.runId).toBe(started.runId);
+
+    const newRun = await waitForTick(warehouseId, paused.state.tick);
+    expect(newRun.id).toBe(paused.id);
+    expect(newRun.executionId).not.toBe(running.executionId);
+    expect(newRun.ownerInstanceId).not.toBe(running.ownerInstanceId);
+    expect(newRun.state.config).toEqual(paused.state.config);
+    expect(newRun.state.grid).toEqual(paused.state.grid);
+    expect(newRun.state.robotConfigs).toEqual(paused.state.robotConfigs);
+    expect(await store.hasActiveHeartbeat(warehouseId, newRun)).toBe(true);
+  }, 20_000);
 });

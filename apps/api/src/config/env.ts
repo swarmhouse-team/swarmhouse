@@ -19,6 +19,7 @@ const envSchema = z.object({
   SIMULATION_REDIS_URL: z.string().optional(),
   SIMULATION_KEY_PREFIX: z.string().default('simulation-runtime:'),
   SIMULATION_LOCK_TTL_MS: z.string().default('10000'),
+  SIMULATION_HEARTBEAT_TTL_MS: z.string().default('15000'),
   SIMULATION_TICK_INTERVAL_MS: z.string().default('1000'),
   SIMULATION_CARGO_HANDLING_TICKS: z.string().default('2'),
   SIMULATION_MAX_SEARCH_TICKS: z.string().default('100'),
@@ -37,6 +38,7 @@ export interface Env {
   SIMULATION_REDIS_URL?: string;
   SIMULATION_KEY_PREFIX: string;
   SIMULATION_LOCK_TTL_MS: number;
+  SIMULATION_HEARTBEAT_TTL_MS: number;
   SIMULATION_TICK_INTERVAL_MS: number;
   SIMULATION_CARGO_HANDLING_TICKS: number;
   SIMULATION_MAX_SEARCH_TICKS: number;
@@ -60,6 +62,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       : {}),
     SIMULATION_KEY_PREFIX: parseKeyPrefix(parsed.SIMULATION_KEY_PREFIX, 'SIMULATION_KEY_PREFIX'),
     SIMULATION_LOCK_TTL_MS: parseSimulationLockTtl(parsed.SIMULATION_LOCK_TTL_MS),
+    SIMULATION_HEARTBEAT_TTL_MS: parsePositiveInteger(
+      parsed.SIMULATION_HEARTBEAT_TTL_MS,
+      'SIMULATION_HEARTBEAT_TTL_MS',
+    ),
     SIMULATION_TICK_INTERVAL_MS: parseSimulationTickInterval(parsed.SIMULATION_TICK_INTERVAL_MS),
     SIMULATION_CARGO_HANDLING_TICKS: parsePositiveInteger(
       parsed.SIMULATION_CARGO_HANDLING_TICKS,
@@ -70,7 +76,13 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       'SIMULATION_MAX_SEARCH_TICKS',
     ),
   };
-
+  if (
+    simulationConfig.SIMULATION_HEARTBEAT_TTL_MS <= simulationConfig.SIMULATION_TICK_INTERVAL_MS
+  ) {
+    throw cacheConfigError(
+      'SIMULATION_HEARTBEAT_TTL_MS must be greater than SIMULATION_TICK_INTERVAL_MS',
+    );
+  }
   if (parsed.CACHE_DRIVER === 'memory') {
     return {
       NODE_ENV: parsed.NODE_ENV,

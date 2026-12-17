@@ -9,7 +9,7 @@ export async function executeStoreOperation<T>(
   logger: LoggerPort,
   warehouseId: string,
   command: SimulationLifecycleCommand,
-  operation: 'read' | 'write',
+  operation: 'read' | 'heartbeat' | 'write',
   execute: () => Promise<T>,
 ): Promise<T> {
   try {

@@ -19,7 +19,7 @@ import { RedisSimulationStateStore } from './redis-simulation-state.store';
 
 const REDIS_URL = process.env.SIMULATION_TEST_REDIS_URL;
 const LOCK_TTL_MS = 10_000;
-
+const HEARTBEAT_TTL_MS = 15_000;
 const WAREHOUSE_ID = 'warehouse-1';
 const OTHER_WAREHOUSE_ID = 'warehouse-2';
 
@@ -108,6 +108,9 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
   function lockKey(warehouseId = WAREHOUSE_ID): string {
     return `${prefix}warehouse:${warehouseId}:lock`;
   }
+  function heartbeatKey(warehouseId = WAREHOUSE_ID): string {
+    return `${prefix}warehouse:${warehouseId}:heartbeat`;
+  }
 
   async function seedRunningRun(run = makeRunningRun()): Promise<RunningSimulationRun> {
     expect(await storeA.tryAcquire(run.warehouseId, TOKEN_A)).toBe(true);
@@ -147,13 +150,30 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
   beforeEach(() => {
     prefix = `simulation-runtime:test:${randomUUID()}:`;
 
-    storeA = new RedisSimulationStateStore(async () => redisA, prefix, LOCK_TTL_MS);
+    storeA = new RedisSimulationStateStore(
+      async () => redisA,
+      prefix,
+      LOCK_TTL_MS,
+      HEARTBEAT_TTL_MS,
+    );
 
-    storeB = new RedisSimulationStateStore(async () => redisB, prefix, LOCK_TTL_MS);
+    storeB = new RedisSimulationStateStore(
+      async () => redisB,
+      prefix,
+      LOCK_TTL_MS,
+      HEARTBEAT_TTL_MS,
+    );
   });
 
   afterEach(async () => {
-    await redisA.del(runKey(), lockKey(), runKey(OTHER_WAREHOUSE_ID), lockKey(OTHER_WAREHOUSE_ID));
+    await redisA.del(
+      runKey(),
+      lockKey(),
+      heartbeatKey(),
+      runKey(OTHER_WAREHOUSE_ID),
+      lockKey(OTHER_WAREHOUSE_ID),
+      heartbeatKey(OTHER_WAREHOUSE_ID),
+    );
   });
 
   afterAll(() => {
@@ -324,15 +344,82 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
     });
   });
 
+  describe('hasActiveHeartbeat', () => {
+    it('recognizes an active heartbeat without renewing it', async () => {
+      const running = await seedRunningRun();
+
+      await redisA.pexpire(heartbeatKey(), 5_000);
+
+      expect(await storeB.hasActiveHeartbeat(WAREHOUSE_ID, running)).toBe(true);
+
+      const ttl = await redisB.pttl(heartbeatKey());
+
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(5_000);
+    });
+
+    it('returns false when heartbeat has expired', async () => {
+      const running = await seedRunningRun();
+
+      await redisA.pexpire(heartbeatKey(), 1);
+
+      await expect
+        .poll(() => redisA.get(heartbeatKey()), {
+          timeout: 2_000,
+          interval: 20,
+        })
+        .toBeNull();
+
+      expect(await storeB.hasActiveHeartbeat(WAREHOUSE_ID, running)).toBe(false);
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(running);
+    });
+
+    it('returns false when execution identity does not match', async () => {
+      const running = await seedRunningRun();
+
+      expect(
+        await storeB.hasActiveHeartbeat(WAREHOUSE_ID, {
+          ...running,
+          executionId: 'another-execution',
+        }),
+      ).toBe(false);
+    });
+
+    it('returns false when heartbeat is malformed', async () => {
+      const running = await seedRunningRun();
+
+      await redisA.set(heartbeatKey(), '{invalid-json', 'PX', HEARTBEAT_TTL_MS);
+
+      expect(await storeB.hasActiveHeartbeat(WAREHOUSE_ID, running)).toBe(false);
+    });
+  });
+
   describe('compareAndSet', () => {
-    it('creates a simulation when expected state is null', async () => {
+    it('creates a simulation and its heartbeat when expected state is null', async () => {
       const run = makeRunningRun();
 
       await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
 
       expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, null, run)).toBe('applied');
 
-      expect(await storeA.get(WAREHOUSE_ID)).toEqual(run);
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(run);
+
+      const heartbeat = await redisB.get(heartbeatKey());
+
+      expect(JSON.parse(heartbeat ?? 'null')).toEqual({
+        id: run.id,
+        status: 'running',
+        executionId: run.executionId,
+        ownerInstanceId: run.ownerInstanceId,
+      });
+
+      const ttl = await redisB.pttl(heartbeatKey());
+
+      expect(ttl).toBeGreaterThan(HEARTBEAT_TTL_MS - 2_000);
+      expect(ttl).toBeLessThanOrEqual(HEARTBEAT_TTL_MS);
+
+      expect(await redisB.pttl(runKey())).toBe(-1);
     });
 
     it('stores simulation state without TTL', async () => {
@@ -467,7 +554,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
       expect(await storeA.get(WAREHOUSE_ID)).toBeNull();
     });
 
-    it('updates state after a successful engine step', async () => {
+    it('updates state and renews heartbeat after a successful engine step', async () => {
       const run = await seedRunningRun();
 
       const result = step(run.state);
@@ -483,12 +570,213 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
 
       await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
 
+      await redisA.pexpire(heartbeatKey(), 5_000);
+
+      expect(await redisA.pttl(heartbeatKey())).toBeLessThanOrEqual(5_000);
+
       expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, next)).toBe('applied');
 
       expect(await storeB.get(WAREHOUSE_ID)).toEqual(next);
       expect(next.state.tick).toBe(run.state.tick + 1);
-    });
 
+      const ttl = await redisB.pttl(heartbeatKey());
+
+      expect(ttl).toBeGreaterThan(HEARTBEAT_TTL_MS - 2_000);
+      expect(ttl).toBeLessThanOrEqual(HEARTBEAT_TTL_MS);
+    });
+    it('does not renew heartbeat when the tick is unchanged', async () => {
+      const run = await seedRunningRun();
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      await redisA.pexpire(heartbeatKey(), 5_000);
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, run)).toBe('applied');
+
+      const ttl = await redisB.pttl(heartbeatKey());
+
+      expect(ttl).toBeGreaterThan(0);
+      expect(ttl).toBeLessThanOrEqual(5_000);
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(run);
+    });
+    it('rejects a tick when the heartbeat has expired', async () => {
+      const run = await seedRunningRun();
+
+      const result = step(run.state);
+
+      if (!result.success) {
+        throw new Error('Simulation step failed');
+      }
+
+      const next: RunningSimulationRun = {
+        ...run,
+        state: result.state,
+      };
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      await redisA.pexpire(heartbeatKey(), 1);
+
+      await expect
+        .poll(() => redisA.get(heartbeatKey()), {
+          timeout: 2_000,
+          interval: 20,
+        })
+        .toBeNull();
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, next)).toBe('conflict');
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(run);
+      expect(await redisB.get(heartbeatKey())).toBeNull();
+    });
+    it('rejects a tick when heartbeat execution identity does not match', async () => {
+      const run = await seedRunningRun();
+
+      const result = step(run.state);
+
+      if (!result.success) {
+        throw new Error('Simulation step failed');
+      }
+
+      const next: RunningSimulationRun = {
+        ...run,
+        state: result.state,
+      };
+
+      const foreignHeartbeat = JSON.stringify({
+        id: run.id,
+        status: 'running',
+        executionId: 'another-execution',
+        ownerInstanceId: run.ownerInstanceId,
+      });
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      await redisA.set(heartbeatKey(), foreignHeartbeat, 'PX', 5_000);
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, next)).toBe('conflict');
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(run);
+      expect(await redisB.get(heartbeatKey())).toBe(foreignHeartbeat);
+      expect(await redisB.pttl(heartbeatKey())).toBeGreaterThan(0);
+      expect(await redisB.pttl(heartbeatKey())).toBeLessThanOrEqual(5_000);
+    });
+    it('rejects interruption when heartbeat is alive', async () => {
+      const running = await seedRunningRun();
+
+      const interrupted = {
+        ...makePausedRun(running),
+        status: 'interrupted' as const,
+      };
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      const heartbeat = await redisA.get(heartbeatKey());
+
+      expect(heartbeat).not.toBeNull();
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, running, interrupted)).toBe(
+        'conflict',
+      );
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(running);
+      expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+    });
+    it('interrupts a running simulation when heartbeat has expired', async () => {
+      const running = await seedRunningRun();
+
+      const interrupted = {
+        ...makePausedRun(running),
+        status: 'interrupted' as const,
+      };
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      await redisA.pexpire(heartbeatKey(), 1);
+
+      await expect
+        .poll(() => redisA.get(heartbeatKey()), {
+          timeout: 2_000,
+          interval: 20,
+        })
+        .toBeNull();
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, running, interrupted)).toBe(
+        'applied',
+      );
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(interrupted);
+      expect(await redisB.get(heartbeatKey())).toBeNull();
+      expect(await redisB.pttl(runKey())).toBe(-1);
+    });
+    it('interrupts a running simulation when heartbeat identity does not match', async () => {
+      const running = await seedRunningRun();
+
+      const interrupted = {
+        ...makePausedRun(running),
+        status: 'interrupted' as const,
+      };
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      await redisA.set(
+        heartbeatKey(),
+        JSON.stringify({
+          id: running.id,
+          status: 'running',
+          executionId: 'another-execution',
+          ownerInstanceId: running.ownerInstanceId,
+        }),
+        'PX',
+        HEARTBEAT_TTL_MS,
+      );
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, running, interrupted)).toBe(
+        'applied',
+      );
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(interrupted);
+      expect(await redisB.get(heartbeatKey())).toBeNull();
+    });
+    it.each(['{invalid-json', '123', 'null'])(
+      'treats malformed heartbeat %s as invalid',
+      async (raw) => {
+        const running = await seedRunningRun();
+
+        const result = step(running.state);
+
+        if (!result.success) {
+          throw new Error('Simulation step failed');
+        }
+
+        const next: RunningSimulationRun = {
+          ...running,
+          state: result.state,
+        };
+
+        const interrupted = {
+          ...makePausedRun(running),
+          status: 'interrupted' as const,
+        };
+
+        await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+        await redisA.set(heartbeatKey(), raw, 'PX', HEARTBEAT_TTL_MS);
+
+        expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, running, next)).toBe('conflict');
+
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(running);
+        expect(await redisB.get(heartbeatKey())).toBe(raw);
+
+        expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, running, interrupted)).toBe(
+          'applied',
+        );
+
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(interrupted);
+        expect(await redisB.get(heartbeatKey())).toBeNull();
+      },
+    );
     it('deletes a running simulation', async () => {
       const run = await seedRunningRun();
 
@@ -497,6 +785,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
       expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, null)).toBe('applied');
 
       expect(await storeA.get(WAREHOUSE_ID)).toBeNull();
+      expect(await redisB.get(heartbeatKey())).toBeNull();
     });
 
     it('does not overwrite state after losing lock', async () => {
@@ -563,6 +852,68 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
       expect(await storeA.get(WAREHOUSE_ID)).toEqual(paused);
       expect(await redisA.pttl(runKey())).toBe(-1);
       expect(await redisA.get(lockKey())).toBeNull();
+      expect(await redisA.get(heartbeatKey())).toBeNull();
+    });
+
+    it.each(['expired', 'foreign'] as const)(
+      'rejects pause CAS when the heartbeat becomes %s after the initial check',
+      async (kind) => {
+        const running = await seedRunningRun();
+        const paused = makePausedRun(running);
+
+        expect(await storeB.tryAcquire(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+        expect(await storeB.hasActiveHeartbeat(WAREHOUSE_ID, running)).toBe(true);
+
+        if (kind === 'expired') {
+          expect(await redisA.pexpire(heartbeatKey(), 1)).toBe(1);
+
+          await expect
+            .poll(() => redisA.get(heartbeatKey()), {
+              timeout: 2_000,
+              interval: 20,
+            })
+            .toBeNull();
+        } else {
+          await redisA.set(
+            heartbeatKey(),
+            JSON.stringify({
+              id: running.id,
+              status: 'running',
+              executionId: 'foreign-execution',
+              ownerInstanceId: running.ownerInstanceId,
+            }),
+            'PX',
+            HEARTBEAT_TTL_MS,
+          );
+        }
+
+        const heartbeatBefore = await redisA.get(heartbeatKey());
+
+        expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, running, paused)).toBe('conflict');
+        expect(await storeA.get(WAREHOUSE_ID)).toEqual(running);
+        expect(await redisA.get(heartbeatKey())).toBe(heartbeatBefore);
+        expect(await storeB.release(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+      },
+    );
+
+    it('still allows Stop to delete a run with an expired heartbeat', async () => {
+      const running = await seedRunningRun();
+
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+      expect(await storeB.hasActiveHeartbeat(WAREHOUSE_ID, running)).toBe(true);
+      expect(await redisA.pexpire(heartbeatKey(), 1)).toBe(1);
+
+      await expect
+        .poll(() => redisA.get(heartbeatKey()), {
+          timeout: 2_000,
+          interval: 20,
+        })
+        .toBeNull();
+
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, running, null)).toBe('applied');
+      expect(await storeA.get(WAREHOUSE_ID)).toBeNull();
+      expect(await redisA.get(heartbeatKey())).toBeNull();
+      expect(await storeB.release(WAREHOUSE_ID, TOKEN_B)).toBe(true);
     });
 
     it('preserves paused simulation after lock expiration', async () => {
@@ -742,6 +1093,29 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
 
       expect(await redisB.pttl(runKey())).toBe(-1);
       expect(await redisB.get(lockKey())).toBeNull();
+      expect(await redisB.get(heartbeatKey())).toBeNull();
+    });
+
+    it('rejects transition to error when heartbeat has expired', async () => {
+      const running = await seedRunningRun();
+
+      const failed = makeErrorRun(running);
+
+      await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A);
+
+      await redisA.pexpire(heartbeatKey(), 1);
+
+      await expect
+        .poll(() => redisA.get(heartbeatKey()), {
+          timeout: 2_000,
+          interval: 20,
+        })
+        .toBeNull();
+
+      expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, running, failed)).toBe('conflict');
+
+      expect(await storeB.get(WAREHOUSE_ID)).toEqual(running);
+      expect(await redisB.get(heartbeatKey())).toBeNull();
     });
 
     it('rejects an old runner after transition to error', async () => {
@@ -901,6 +1275,7 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
         async () => disconnectedRedis,
         prefix,
         LOCK_TTL_MS,
+        HEARTBEAT_TTL_MS,
       );
 
       const result = store.get(WAREHOUSE_ID);

@@ -43,6 +43,10 @@ const pausedRun = {
   ...baseRun,
   status: 'paused',
 };
+const interruptedRun = {
+  ...baseRun,
+  status: 'interrupted',
+};
 
 const errorRun = {
   ...baseRun,
@@ -55,9 +59,12 @@ const errorRun = {
 };
 
 describe('simulationRunStatusSchema', () => {
-  it.each(['running', 'paused', 'error'])('accepts persisted status %s', (status) => {
-    expect(simulationRunStatusSchema.parse(status)).toBe(status);
-  });
+  it.each(['running', 'paused', 'error', 'interrupted'])(
+    'accepts persisted status %s',
+    (status) => {
+      expect(simulationRunStatusSchema.parse(status)).toBe(status);
+    },
+  );
 
   it.each(['stopped', 'idle', 'fault', 'busy', null])(
     'rejects invalid persisted status %s',
@@ -68,9 +75,12 @@ describe('simulationRunStatusSchema', () => {
 });
 
 describe('simulationStatusSchema', () => {
-  it.each(['idle', 'running', 'paused', 'error'])('accepts simulation status %s', (status) => {
-    expect(simulationStatusSchema.parse(status)).toBe(status);
-  });
+  it.each(['idle', 'running', 'paused', 'error', 'interrupted'])(
+    'accepts simulation status %s',
+    (status) => {
+      expect(simulationStatusSchema.parse(status)).toBe(status);
+    },
+  );
 
   it.each(['stopped', 'busy', 'fault', 'waiting', null])(
     'rejects invalid simulation status %s',
@@ -88,7 +98,36 @@ describe('simulationRunSchema', () => {
   it('accepts a paused simulation', () => {
     expect(simulationRunSchema.parse(pausedRun)).toEqual(pausedRun);
   });
+  it('accepts an interrupted simulation', () => {
+    expect(simulationRunSchema.parse(interruptedRun)).toEqual(interruptedRun);
+  });
 
+  it('rejects interrupted simulation with executionId', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...interruptedRun,
+        executionId: 'execution-1',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects interrupted simulation with ownerInstanceId', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...interruptedRun,
+        ownerInstanceId: 'instance-1',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects interrupted simulation with error details', () => {
+    expect(
+      simulationRunSchema.safeParse({
+        ...interruptedRun,
+        error: errorRun.error,
+      }).success,
+    ).toBe(false);
+  });
   it('accepts a simulation in error state', () => {
     expect(simulationRunSchema.parse(errorRun)).toEqual(errorRun);
   });
@@ -285,9 +324,12 @@ describe('simulationRunSchema', () => {
     ).toBe(false);
   });
 
-  it.each([runningRun, pausedRun, errorRun])('restores serialized simulation run', (run) => {
-    const decoded: unknown = JSON.parse(JSON.stringify(run));
+  it.each([runningRun, pausedRun, errorRun, interruptedRun])(
+    'restores serialized simulation run',
+    (run) => {
+      const decoded: unknown = JSON.parse(JSON.stringify(run));
 
-    expect(simulationRunSchema.parse(decoded)).toEqual(run);
-  });
+      expect(simulationRunSchema.parse(decoded)).toEqual(run);
+    },
+  );
 });

@@ -187,6 +187,8 @@ function setup(initial: SimulationRun | null = makeRunningRun()) {
         return true;
       }),
 
+    hasActiveHeartbeat: vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true),
+
     compareAndSet: vi
       .fn<SimulationStateStore['compareAndSet']>()
       .mockImplementation(async (_warehouseId, token, expected, next) => {
@@ -312,38 +314,39 @@ describe('StopSimulation', () => {
       });
     });
 
-    it.each(['paused', 'error'] as const)(
-      'removes a simulation in %s status without stopping an execution',
-      async (status) => {
-        const run = status === 'paused' ? makePausedRun() : makeErrorRun();
-
-        const ctx = setup(run);
-
-        await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
-          warehouseId: WAREHOUSE_ID,
-          status: 'idle',
-        });
-
-        expect(ctx.getCurrent()).toBeNull();
-
-        expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
-          WAREHOUSE_ID,
-          expect.any(String),
-          expect.objectContaining({
-            id: run.id,
-            status,
-          }),
-          null,
-        );
-
-        expect(ctx.runner.stop).not.toHaveBeenCalled();
-
-        expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
-        expect(ctx.runner.start).not.toHaveBeenCalled();
-
-        expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    it.each([
+      makePausedRun(),
+      makeErrorRun(),
+      {
+        ...makePausedRun(),
+        status: 'interrupted' as const,
       },
-    );
+    ])('removes a simulation in $status status without stopping an execution', async (run) => {
+      const ctx = setup(run);
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        status: 'idle',
+      });
+
+      expect(ctx.getCurrent()).toBeNull();
+
+      expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        expect.any(String),
+        expect.objectContaining({
+          id: run.id,
+          status: run.status,
+        }),
+        null,
+      );
+
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
 
     it('returns success when the simulation is already idle', async () => {
       const ctx = setup(null);

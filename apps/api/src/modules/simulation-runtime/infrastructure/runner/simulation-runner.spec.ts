@@ -115,6 +115,8 @@ class FakeStore extends SimulationStateStore {
     Promise.resolve(this.runs.get(warehouseId) ?? null),
   );
 
+  hasActiveHeartbeat = vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true);
+
   readonly tryAcquire = vi.fn((warehouseId: string, token: string): Promise<boolean> => {
     if (this.locks.has(warehouseId)) {
       return Promise.resolve(false);
@@ -310,7 +312,7 @@ describe('SimulationRunner', () => {
   });
 
   describe('tick protocol', () => {
-    it('acquires, reads, steps, writes and releases in order with the same token', async () => {
+    it('acquires, reads, checks heartbeat, steps, writes and releases in order with the same token', async () => {
       runner.start(execution(run));
       await advance(INTERVAL);
 
@@ -318,6 +320,8 @@ describe('SimulationRunner', () => {
       expect(typeof token).toBe('string');
       expect(store.get).toHaveBeenCalledTimes(1);
       expect(store.get).toHaveBeenCalledWith(WAREHOUSE);
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(1);
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledWith(WAREHOUSE, run);
       expect(store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(store.compareAndSet).toHaveBeenCalledWith(
         WAREHOUSE,
@@ -331,6 +335,7 @@ describe('SimulationRunner', () => {
       const order = [
         store.tryAcquire.mock.invocationCallOrder[0],
         store.get.mock.invocationCallOrder[0],
+        store.hasActiveHeartbeat.mock.invocationCallOrder[0],
         engineStep.mock.invocationCallOrder[0],
         store.compareAndSet.mock.invocationCallOrder[0],
         store.release.mock.invocationCallOrder[0],
@@ -411,6 +416,233 @@ describe('SimulationRunner', () => {
       await advance(1);
       expect(engineStep).toHaveBeenCalledTimes(2);
     });
+  });
+
+  describe('heartbeat lifecycle', () => {
+    it('interrupts the run without stepping when heartbeat has expired', async () => {
+      store.hasActiveHeartbeat.mockResolvedValue(false);
+
+      runner.start(execution(run));
+      await advance(INTERVAL * 3);
+
+      const interrupted = {
+        id: run.id,
+        warehouseId: run.warehouseId,
+        status: 'interrupted',
+        state: run.state,
+      };
+
+      const token = store.tryAcquire.mock.calls[0]?.[1];
+
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledExactlyOnceWith(WAREHOUSE, run);
+      expect(engineStep).not.toHaveBeenCalled();
+      expect(store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE,
+        token,
+        run,
+        interrupted,
+      );
+      expect(store.runs.get(WAREHOUSE)).toEqual(interrupted);
+      expect(store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE, token);
+      expect(store.locks.has(WAREHOUSE)).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('retries interruption with a fresh lock after losing the lock', async () => {
+      store.hasActiveHeartbeat.mockResolvedValue(false);
+      store.compareAndSet.mockResolvedValueOnce('lock-lost');
+
+      runner.start(execution(run));
+      await advance(INTERVAL);
+
+      expect(store.runs.get(WAREHOUSE)).toEqual(run);
+      expect(engineStep).not.toHaveBeenCalled();
+      expect(store.release).toHaveBeenCalledTimes(1);
+
+      await advance(LOCK_RETRY - 1);
+      expect(store.tryAcquire).toHaveBeenCalledTimes(1);
+
+      await advance(1);
+
+      expect(store.tryAcquire).toHaveBeenCalledTimes(2);
+      expect(store.get).toHaveBeenCalledTimes(2);
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(2);
+      expect(store.compareAndSet).toHaveBeenCalledTimes(2);
+      expect(engineStep).not.toHaveBeenCalled();
+
+      const tokens = store.tryAcquire.mock.calls.map(([, token]) => token);
+      expect(new Set(tokens).size).toBe(2);
+
+      expect(store.runs.get(WAREHOUSE)).toEqual({
+        id: run.id,
+        warehouseId: run.warehouseId,
+        status: 'interrupted',
+        state: run.state,
+      });
+
+      expect(store.release).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('stops without overwriting persisted state when interruption CAS conflicts', async () => {
+      store.hasActiveHeartbeat.mockResolvedValue(false);
+      store.compareAndSet.mockResolvedValueOnce('conflict');
+
+      runner.start(execution(run));
+      await advance(INTERVAL * 3);
+
+      expect(engineStep).not.toHaveBeenCalled();
+      expect(store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(store.runs.get(WAREHOUSE)).toEqual(run);
+      expect(store.release).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['tick', 'engine-error'] as const)(
+      'interrupts the run when heartbeat expires before committing %s',
+      async (kind) => {
+        store.hasActiveHeartbeat.mockResolvedValueOnce(true).mockResolvedValue(false);
+        store.compareAndSet.mockResolvedValueOnce('conflict');
+
+        if (kind === 'engine-error') {
+          engineStep.mockReturnValueOnce({
+            success: false,
+            source: 'ORCHESTRATOR',
+            errors: [],
+          });
+        }
+
+        runner.start(execution(run));
+        await advance(INTERVAL);
+
+        expect(engineStep).toHaveBeenCalledTimes(1);
+        expect(store.runs.get(WAREHOUSE)).toEqual(run);
+        expect(store.compareAndSet).toHaveBeenCalledTimes(1);
+        expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(2);
+        expect(store.release).toHaveBeenCalledTimes(1);
+
+        await advance(LOCK_RETRY - 1);
+        expect(store.tryAcquire).toHaveBeenCalledTimes(1);
+        await advance(1);
+
+        expect(store.tryAcquire).toHaveBeenCalledTimes(2);
+        expect(store.get).toHaveBeenCalledTimes(2);
+        expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(3);
+        expect(store.compareAndSet).toHaveBeenCalledTimes(2);
+        expect(engineStep).toHaveBeenCalledTimes(1);
+
+        const tokens = store.tryAcquire.mock.calls.map(([, token]) => token);
+        expect(new Set(tokens).size).toBe(2);
+        const interrupted = {
+          id: run.id,
+          warehouseId: run.warehouseId,
+          status: 'interrupted',
+          state: run.state,
+        };
+        expect(store.compareAndSet).toHaveBeenNthCalledWith(
+          2,
+          WAREHOUSE,
+          tokens[1],
+          run,
+          interrupted,
+        );
+        expect(store.runs.get(WAREHOUSE)).toEqual(interrupted);
+        expect(
+          recording.logs.some((entry) => entry.event === 'simulation.runner.engine_error'),
+        ).toBe(false);
+        expect(store.release).toHaveBeenCalledTimes(2);
+        expect(vi.getTimerCount()).toBe(0);
+      },
+    );
+
+    it('does not interrupt a newer execution after an expired heartbeat conflict', async () => {
+      store.hasActiveHeartbeat.mockResolvedValueOnce(true).mockResolvedValue(false);
+      store.compareAndSet.mockResolvedValueOnce('conflict');
+
+      runner.start(execution(run));
+      await advance(INTERVAL);
+      expect(store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(2);
+
+      const resumed = makeRun({
+        executionId: 'execution-2',
+        ownerInstanceId: 'instance-b',
+        state: { ...run.state, tick: 4 },
+      });
+      store.runs.set(WAREHOUSE, resumed);
+      await advance(LOCK_RETRY);
+
+      expect(store.tryAcquire).toHaveBeenCalledTimes(2);
+      expect(store.get).toHaveBeenCalledTimes(2);
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(2);
+      expect(engineStep).toHaveBeenCalledTimes(1);
+      expect(store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(store.runs.get(WAREHOUSE)).toEqual(resumed);
+      expect(store.release).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('does not replay interruption when its CAS committed but the reply was lost', async () => {
+      store.hasActiveHeartbeat.mockResolvedValue(false);
+      store.compareAndSet.mockImplementationOnce((warehouseId, _token, _expected, next) => {
+        if (!next) {
+          throw new Error('Expected interrupted simulation state');
+        }
+        store.runs.set(warehouseId, next);
+        return Promise.reject(new Error('Command timed out'));
+      });
+
+      runner.start(execution(run));
+      await advance(INTERVAL);
+
+      const interrupted = {
+        id: run.id,
+        warehouseId: run.warehouseId,
+        status: 'interrupted',
+        state: run.state,
+      };
+      expect(store.runs.get(WAREHOUSE)).toEqual(interrupted);
+      expect(store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(store.release).toHaveBeenCalledTimes(1);
+
+      await advance(STORE_RETRY - 1);
+      expect(store.tryAcquire).toHaveBeenCalledTimes(1);
+      await advance(1);
+
+      expect(store.tryAcquire).toHaveBeenCalledTimes(2);
+      expect(store.get).toHaveBeenCalledTimes(2);
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(1);
+      expect(engineStep).not.toHaveBeenCalled();
+      expect(store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(store.runs.get(WAREHOUSE)).toEqual(interrupted);
+      expect(store.release).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each([true, false])(
+      'does not step or write after cancellation during a pending heartbeat check (%s)',
+      async (active) => {
+        const pending = deferred<boolean>();
+        store.hasActiveHeartbeat.mockReturnValueOnce(pending.promise);
+
+        runner.start(execution(run));
+        await advance(INTERVAL);
+
+        expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(1);
+
+        runner.stop(execution(run));
+
+        pending.resolve(active);
+        await advance(0);
+        await advance(INTERVAL * 2);
+
+        expect(engineStep).not.toHaveBeenCalled();
+        expect(store.compareAndSet).not.toHaveBeenCalled();
+        expect(store.runs.get(WAREHOUSE)).toEqual(run);
+        expect(store.release).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+      },
+    );
   });
 
   describe('stale executions and cancellation races', () => {
@@ -622,18 +854,21 @@ describe('SimulationRunner', () => {
       expect(store.release).toHaveBeenCalledTimes(2);
     });
 
-    it('terminates the local cycle after a CAS conflict', async () => {
+    it('terminates the local cycle after a CAS conflict with an active heartbeat', async () => {
       store.compareAndSet.mockResolvedValueOnce('conflict');
       runner.start(execution(run));
       await advance(INTERVAL * 3);
 
+      expect(store.hasActiveHeartbeat).toHaveBeenCalledTimes(2);
+      expect(store.tryAcquire).toHaveBeenCalledTimes(1);
+      expect(store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(engineStep).toHaveBeenCalledTimes(1);
       expect(store.runs.get(WAREHOUSE)).toEqual(run);
       expect(store.release).toHaveBeenCalledTimes(1);
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it.each(['acquire', 'read', 'write'] as const)(
+    it.each(['acquire', 'read', 'heartbeat', 'write'] as const)(
       'retries a temporary %s failure after 1000 ms',
       async (operation) => {
         const error = new SimulationStoreUnavailableError();
@@ -644,6 +879,9 @@ describe('SimulationRunner', () => {
           case 'read':
             store.get.mockRejectedValueOnce(error);
             break;
+          case 'heartbeat':
+            store.hasActiveHeartbeat.mockRejectedValueOnce(error);
+            break;
           case 'write':
             store.compareAndSet.mockRejectedValueOnce(error);
             break;
@@ -652,6 +890,10 @@ describe('SimulationRunner', () => {
         runner.start(execution(run));
         await advance(INTERVAL);
         expect(store.runs.get(WAREHOUSE)).toEqual(run);
+        if (operation === 'heartbeat') {
+          expect(engineStep).not.toHaveBeenCalled();
+          expect(store.compareAndSet).not.toHaveBeenCalled();
+        }
         expect(store.release).toHaveBeenCalledTimes(operation === 'acquire' ? 0 : 1);
         expect(recording.logs).toContainEqual(
           expect.objectContaining({

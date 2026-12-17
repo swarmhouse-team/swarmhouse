@@ -237,6 +237,8 @@ function setup(initial: SimulationRun | null = null) {
         return true;
       }),
 
+    hasActiveHeartbeat: vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true),
+
     compareAndSet: vi
       .fn<SimulationStateStore['compareAndSet']>()
       .mockImplementation(async (_warehouseId, token, expected, next) => {
@@ -306,6 +308,32 @@ describe('StartSimulation', () => {
     vi.useRealTimers();
   });
 
+  it('rejects start when the simulation is interrupted', async () => {
+    const interrupted = {
+      ...makePausedRun(),
+      status: 'interrupted' as const,
+    };
+
+    const ctx = setup(interrupted);
+
+    vi.mocked(createSimulation).mockClear();
+
+    await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+      name: 'SimulationInvalidTransitionError',
+      warehouseId: WAREHOUSE_ID,
+      command: 'start',
+      status: 'interrupted',
+    });
+
+    expect(ctx.getCurrent()).toBe(interrupted);
+    expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+    expect(ctx.runner.start).not.toHaveBeenCalled();
+    expect(ctx.runner.stop).not.toHaveBeenCalled();
+    expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+    expect(createSimulation).not.toHaveBeenCalled();
+    expect(ctx.store.release).toHaveBeenCalledTimes(1);
+  });
+
   describe('start from idle', () => {
     it('creates a new simulation using the current map and configuration', async () => {
       const ctx = setup();
@@ -354,6 +382,8 @@ describe('StartSimulation', () => {
 
       expect(run.state.tasks).toEqual([]);
       expect(run.state.routes).toEqual([]);
+
+      expect(ctx.store.hasActiveHeartbeat).not.toHaveBeenCalled();
 
       expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
         WAREHOUSE_ID,
@@ -438,6 +468,8 @@ describe('StartSimulation', () => {
         maxSearchTicks: 100,
       });
 
+      expect(ctx.store.hasActiveHeartbeat).not.toHaveBeenCalled();
+
       expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
         WAREHOUSE_ID,
         'id-1',
@@ -464,6 +496,10 @@ describe('StartSimulation', () => {
       const second = await ctx.useCase.execute(INPUT);
 
       expect(second).toEqual(first);
+      expect(ctx.store.hasActiveHeartbeat).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        ctx.getCurrent(),
+      );
 
       expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(2);
       expect(ctx.getWarehouseMap.execute).toHaveBeenCalledTimes(1);
@@ -491,6 +527,7 @@ describe('StartSimulation', () => {
       });
 
       expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.store.hasActiveHeartbeat).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, running);
 
       expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
       expect(createSimulation).not.toHaveBeenCalled();
@@ -521,6 +558,162 @@ describe('StartSimulation', () => {
       expect(ctx.runner.start).not.toHaveBeenCalled();
 
       expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('heartbeat lifecycle', () => {
+    it.each([OWNER_INSTANCE_ID, 'api-instance-2'])(
+      'interrupts an expired execution owned by %s before start',
+      async (ownerInstanceId) => {
+        const running = makeRunningRun(ownerInstanceId);
+        const ctx = setup(running);
+        ctx.store.hasActiveHeartbeat.mockResolvedValue(false);
+
+        const interrupted = {
+          id: running.id,
+          warehouseId: running.warehouseId,
+          status: 'interrupted',
+          state: running.state,
+        };
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+          name: 'SimulationInvalidTransitionError',
+          warehouseId: WAREHOUSE_ID,
+          command: 'start',
+          status: 'interrupted',
+        });
+
+        expect(ctx.getCurrent()).toEqual(interrupted);
+        expect(ctx.getCurrent()?.state).toBe(running.state);
+        expect(ctx.store.hasActiveHeartbeat).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, running);
+        expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+          WAREHOUSE_ID,
+          'id-1',
+          running,
+          interrupted,
+        );
+        expect(ctx.runner.start).not.toHaveBeenCalled();
+        expect(ctx.runner.stop).not.toHaveBeenCalled();
+        expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+        expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+
+        const calls = [
+          ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[0],
+          ctx.store.tryAcquire.mock.invocationCallOrder[0],
+          ctx.store.get.mock.invocationCallOrder[0],
+          ctx.store.hasActiveHeartbeat.mock.invocationCallOrder[0],
+          ctx.store.compareAndSet.mock.invocationCallOrder[0],
+          ctx.store.release.mock.invocationCallOrder[0],
+        ];
+        expect(calls.every((call) => call !== undefined)).toBe(true);
+        expect(calls).toEqual([...calls].sort((a, b) => (a ?? 0) - (b ?? 0)));
+        expect(new Set(calls).size).toBe(calls.length);
+      },
+    );
+
+    it('does not change the run when reading the heartbeat fails', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      const error = new Error('Redis heartbeat read failed');
+      ctx.store.hasActiveHeartbeat.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.start.store_failure', {
+        warehouseId: WAREHOUSE_ID,
+        operation: 'heartbeat',
+      });
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+    });
+
+    it.each(['conflict', 'lock-lost'] as const)(
+      'does not retry or report interruption when interruption CAS returns %s',
+      async (reason) => {
+        const running = makeRunningRun();
+        const ctx = setup(running);
+        ctx.store.hasActiveHeartbeat.mockResolvedValue(false);
+        ctx.store.compareAndSet.mockResolvedValue(reason);
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+          name: 'SimulationStateConflictError',
+          warehouseId: WAREHOUSE_ID,
+          reason,
+        });
+
+        expect(ctx.getCurrent()).toBe(running);
+        expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+          WAREHOUSE_ID,
+          'id-1',
+          running,
+          expect.objectContaining({ status: 'interrupted' }),
+        );
+        expect(ctx.runner.start).not.toHaveBeenCalled();
+        expect(ctx.runner.stop).not.toHaveBeenCalled();
+        expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+        expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('preserves a write failure when interruption was not committed', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      const error = new Error('Redis interruption write failed');
+      ctx.store.hasActiveHeartbeat.mockResolvedValue(false);
+      ctx.store.compareAndSet.mockRejectedValue(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('recognizes interruption on the next command after a lost CAS response', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      const error = new Error('Redis interruption response lost');
+      ctx.store.hasActiveHeartbeat.mockResolvedValue(false);
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+          throw error;
+        },
+      );
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+      expect(ctx.getCurrent()).toEqual({
+        id: running.id,
+        warehouseId: running.warehouseId,
+        status: 'interrupted',
+        state: running.state,
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationInvalidTransitionError',
+        command: 'start',
+        status: 'interrupted',
+      });
+      expect(ctx.store.hasActiveHeartbeat).toHaveBeenCalledTimes(1);
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -789,7 +982,7 @@ describe('StartSimulation', () => {
       },
     );
 
-    it('wraps a store write failure without retrying or starting the runner', async () => {
+    it('preserves the write error when CAS was not applied', async () => {
       const ctx = setup();
 
       const error = new Error('Redis write failed');
@@ -801,7 +994,12 @@ describe('StartSimulation', () => {
         originalError: error,
       });
 
+      expect(ctx.getCurrent()).toBeNull();
+
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(2);
+      expect(ctx.store.get).toHaveBeenCalledTimes(2);
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+
       expect(ctx.runner.start).not.toHaveBeenCalled();
 
       expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.start.store_failure', {
@@ -809,10 +1007,12 @@ describe('StartSimulation', () => {
         operation: 'write',
       });
 
-      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenNthCalledWith(1, WAREHOUSE_ID, 'id-1');
+
+      expect(ctx.store.release).toHaveBeenNthCalledWith(2, WAREHOUSE_ID, 'id-4');
     });
 
-    it('does not start the runner when CAS was applied but its response was lost', async () => {
+    it('recovers and starts the runner when CAS was applied but its response was lost', async () => {
       const ctx = setup();
 
       const error = new Error('Redis response timeout');
@@ -825,9 +1025,10 @@ describe('StartSimulation', () => {
         },
       );
 
-      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
-        name: 'SimulationStoreUnavailableError',
-        originalError: error,
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: 'id-2',
+        status: 'running',
       });
 
       expect(ctx.getCurrent()).toMatchObject({
@@ -837,10 +1038,203 @@ describe('StartSimulation', () => {
         ownerInstanceId: OWNER_INSTANCE_ID,
       });
 
-      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.start).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: 'id-2',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(2);
+      expect(ctx.store.get).toHaveBeenCalledTimes(2);
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
+
+      expect(ctx.store.compareAndSet).toHaveBeenNthCalledWith(
+        2,
+        WAREHOUSE_ID,
+        'id-4',
+        ctx.getCurrent(),
+        ctx.getCurrent(),
+      );
+    });
+    it('interrupts the attempted execution if its heartbeat expires before recovery', async () => {
+      const ctx = setup();
+      ctx.store.hasActiveHeartbeat.mockResolvedValue(false);
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+          throw new Error('Redis response timeout');
+        },
+      );
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationInvalidTransitionError',
+        command: 'start',
+        status: 'interrupted',
+      });
+
+      const attempted = ctx.store.compareAndSet.mock.calls[0]?.[3];
+      if (!attempted || attempted.status !== 'running') {
+        throw new Error('Expected attempted running simulation');
+      }
+      const interrupted = {
+        id: attempted.id,
+        warehouseId: attempted.warehouseId,
+        status: 'interrupted',
+        state: attempted.state,
+      };
+      expect(ctx.getCurrent()).toEqual(interrupted);
+      expect(ctx.store.hasActiveHeartbeat).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, attempted);
+      expect(ctx.store.compareAndSet).toHaveBeenNthCalledWith(
+        2,
+        WAREHOUSE_ID,
+        'id-4',
+        attempted,
+        interrupted,
+      );
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not recover a simulation stopped before recovery', async () => {
+      const ctx = setup();
+
+      const error = new Error('Redis response timeout');
+
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+
+          throw error;
+        },
+      );
+
+      ctx.store.get.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+        ctx.setCurrent(null);
+
+        return null;
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toBeNull();
 
       expect(ctx.runner.start).not.toHaveBeenCalled();
-      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+    });
+    it('does not recover a superseded execution', async () => {
+      const ctx = setup();
+
+      const error = new Error('Redis response timeout');
+
+      const replacement = makeRunningRun('api-instance-2');
+
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+
+          throw error;
+        },
+      );
+
+      ctx.store.get.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+        ctx.setCurrent(replacement);
+
+        return replacement;
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toEqual(replacement);
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+    });
+    it.each(['conflict', 'lock-lost'] as const)(
+      'does not start the runner when recovery CAS returns %s',
+      async (reason) => {
+        const ctx = setup();
+
+        ctx.store.compareAndSet
+          .mockImplementationOnce(async (_warehouseId, _token, _expected, next) => {
+            ctx.setCurrent(next);
+
+            throw new Error('Redis response timeout');
+          })
+          .mockResolvedValueOnce(reason);
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+          name: 'SimulationStateConflictError',
+          warehouseId: WAREHOUSE_ID,
+          reason,
+        });
+
+        expect(ctx.runner.start).not.toHaveBeenCalled();
+        expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
+        expect(ctx.store.release).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('recovers a local execution on repeated start after recovery failed', async () => {
+      const ctx = setup();
+
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+
+          throw new Error('Redis response timeout');
+        },
+      );
+
+      ctx.store.get
+        .mockResolvedValueOnce(null)
+        .mockRejectedValueOnce(new Error('Redis unavailable during recovery'));
+
+      // The initial Start fails.
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(
+        SimulationStoreUnavailableError,
+      );
+
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+
+      const committed = ctx.getCurrent();
+
+      expect(committed).toMatchObject({
+        id: 'id-2',
+        status: 'running',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      // Redis is available again. Repeat Start.
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: 'id-2',
+        status: 'running',
+      });
+
+      expect(ctx.runner.start).toHaveBeenCalledExactlyOnceWith({
+        warehouseId: WAREHOUSE_ID,
+        id: 'id-2',
+        executionId: 'id-3',
+        ownerInstanceId: OWNER_INSTANCE_ID,
+      });
+
+      expect(ctx.getCurrent()).toEqual(committed);
+
+      expect(ctx.getWarehouseMap.execute).toHaveBeenCalledTimes(1);
+      expect(createSimulation).toHaveBeenCalledTimes(1);
     });
   });
 

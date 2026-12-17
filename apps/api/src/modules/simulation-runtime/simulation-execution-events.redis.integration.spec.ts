@@ -25,6 +25,7 @@ import { SimulationRunner } from './infrastructure/runner/simulation-runner';
 
 const REDIS_URL = process.env.SIMULATION_TEST_REDIS_URL;
 const LOCK_TTL_MS = 10_000;
+const HEARTBEAT_TTL_MS = 15_000;
 const TICK_INTERVAL_MS = 1_000;
 const IO_TIMEOUT_MS = 4_000;
 const TEST_TIMEOUT_MS = 15_000;
@@ -109,7 +110,12 @@ function makeInstance(prefix: string, ownerInstanceId: string) {
   const redis = new Redis(REDIS_URL, simulationRedisClientOptions());
   const subscriberRedis = new Redis(REDIS_URL, simulationRedisSubscriberClientOptions());
   const connection = new SimulationRedisConnection(redis);
-  const store = new RedisSimulationStateStore(() => connection.getClient(), prefix, LOCK_TTL_MS);
+  const store = new RedisSimulationStateStore(
+    () => connection.getClient(),
+    prefix,
+    LOCK_TTL_MS,
+    HEARTBEAT_TTL_MS,
+  );
   const ids = { next: () => randomUUID() } satisfies IdGenerator;
   const logger = {
     debug: vi.fn<LoggerPort['debug']>(),

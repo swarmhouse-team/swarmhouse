@@ -1,5 +1,6 @@
 import type {
   ErrorSimulationRun,
+  InterruptedSimulationRun,
   PausedSimulationRun,
   RunningSimulationRun,
   SimulationRun,
@@ -8,12 +9,18 @@ import type {
 export type SimulationRunIdentity =
   | Pick<RunningSimulationRun, 'id' | 'status' | 'executionId' | 'ownerInstanceId'>
   | Pick<PausedSimulationRun, 'id' | 'status'>
-  | Pick<ErrorSimulationRun, 'id' | 'status'>;
+  | Pick<ErrorSimulationRun, 'id' | 'status'>
+  | Pick<InterruptedSimulationRun, 'id' | 'status'>;
 
 export type SimulationStateWriteResult = 'applied' | 'conflict' | 'lock-lost';
 
 export abstract class SimulationStateStore {
   abstract get(warehouseId: string): Promise<SimulationRun | null>;
+
+  abstract hasActiveHeartbeat(
+    warehouseId: string,
+    execution: Extract<SimulationRunIdentity, { status: 'running' }>,
+  ): Promise<boolean>;
 
   abstract tryAcquire(warehouseId: string, token: string): Promise<boolean>;
 

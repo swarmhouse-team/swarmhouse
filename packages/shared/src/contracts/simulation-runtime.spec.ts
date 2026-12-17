@@ -12,9 +12,12 @@ const runId = '01900000-0000-7000-8000-000000000002';
 
 describe('Simulation runtime contracts', () => {
   describe('simulationStatusSchema', () => {
-    it.each(['idle', 'running', 'paused', 'error'])('accepts %s status', (status) => {
-      expect(simulationStatusSchema.safeParse(status).success).toBe(true);
-    });
+    it.each(['idle', 'running', 'paused', 'error', 'interrupted'])(
+      'accepts %s status',
+      (status) => {
+        expect(simulationStatusSchema.safeParse(status).success).toBe(true);
+      },
+    );
 
     it('rejects an unknown status', () => {
       expect(simulationStatusSchema.safeParse('stopped').success).toBe(false);

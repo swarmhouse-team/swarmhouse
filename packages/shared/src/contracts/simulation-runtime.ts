@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { API_ERROR_CODES } from '../api-error';
 import { warehousePathParamsSchema } from './warehouse';
 
-export const simulationStatusSchema = z.enum(['idle', 'running', 'paused', 'error']);
+export const simulationStatusSchema = z.enum(['idle', 'running', 'paused', 'error', 'interrupted']);
 
 export type SimulationStatus = z.infer<typeof simulationStatusSchema>;
 

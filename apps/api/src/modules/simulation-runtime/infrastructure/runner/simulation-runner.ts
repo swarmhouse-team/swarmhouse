@@ -9,7 +9,11 @@ import type {
 } from '../../application/ports/simulation-runner.port';
 import type { SimulationStateStore } from '../../application/ports/simulation-state.store';
 
-import type { ErrorSimulationRun, RunningSimulationRun } from '../../domain/simulation-run';
+import type {
+  ErrorSimulationRun,
+  InterruptedSimulationRun,
+  RunningSimulationRun,
+} from '../../domain/simulation-run';
 
 const LOCK_RETRY_DELAY_MS = 100;
 const STORE_RETRY_DELAY_MS = 1_000;
@@ -208,7 +212,23 @@ export class SimulationRunner implements SimulationRunnerPort {
         return 'stop';
       }
 
-      const next = this.calculateNextRun(current);
+      operation = 'heartbeat';
+
+      const heartbeatActive = await this.store.hasActiveHeartbeat(warehouseId, current);
+
+      if (!this.isCurrentExecution(local)) {
+        return 'stop';
+      }
+
+      const next: RunningSimulationRun | ErrorSimulationRun | InterruptedSimulationRun =
+        heartbeatActive
+          ? this.calculateNextRun(current)
+          : {
+              id: current.id,
+              warehouseId: current.warehouseId,
+              status: 'interrupted',
+              state: current.state,
+            };
 
       if (!this.isCurrentExecution(local)) {
         return 'stop';
@@ -219,7 +239,21 @@ export class SimulationRunner implements SimulationRunnerPort {
       const result = await this.store.compareAndSet(warehouseId, token, current, next);
 
       if (result === 'conflict') {
-        return 'stop';
+        if (next.status === 'interrupted' || !this.isCurrentExecution(local)) {
+          return 'stop';
+        }
+
+        operation = 'heartbeat';
+
+        const heartbeatStillActive = await this.store.hasActiveHeartbeat(warehouseId, current);
+
+        if (!this.isCurrentExecution(local) || heartbeatStillActive) {
+          return 'stop';
+        }
+
+        // The rejected tick must never be replayed. Reacquire the lock and
+        // re-read the run before attempting an interruption.
+        return 'retry-lock';
       }
 
       if (result === 'lock-lost') {
@@ -228,6 +262,14 @@ export class SimulationRunner implements SimulationRunnerPort {
         });
 
         return 'retry-lock';
+      }
+
+      if (next.status === 'interrupted') {
+        this.logger.warn('simulation.runner.interrupted', {
+          ...local.identity,
+        });
+
+        return 'stop';
       }
 
       if (next.status === 'error') {

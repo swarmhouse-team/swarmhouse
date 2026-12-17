@@ -17,6 +17,7 @@ export class RedisSimulationStateStore extends SimulationStateStore {
     private readonly getRedis: () => Promise<Redis>,
     private readonly keyPrefix: string,
     private readonly lockTtlMs: number,
+    private readonly heartbeatTtlMs: number,
   ) {
     super();
   }
@@ -33,6 +34,10 @@ export class RedisSimulationStateStore extends SimulationStateStore {
 
   private lockKey(warehouseId: string): string {
     return `${this.warehouseKey(warehouseId)}:lock`;
+  }
+
+  private heartbeatKey(warehouseId: string): string {
+    return `${this.warehouseKey(warehouseId)}:heartbeat`;
   }
 
   async get(warehouseId: string): Promise<SimulationRun | null> {
@@ -65,6 +70,40 @@ export class RedisSimulationStateStore extends SimulationStateStore {
     }
 
     return result.data;
+  }
+
+  async hasActiveHeartbeat(
+    warehouseId: string,
+    execution: Extract<SimulationRunIdentity, { status: 'running' }>,
+  ): Promise<boolean> {
+    const redis = await this.getRedis();
+
+    const raw = await redis.get(this.heartbeatKey(warehouseId));
+
+    if (raw === null) {
+      return false;
+    }
+
+    let data: unknown;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return false;
+    }
+
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+      return false;
+    }
+
+    const heartbeat = data as Record<string, unknown>;
+
+    return (
+      heartbeat.id === execution.id &&
+      heartbeat.status === 'running' &&
+      heartbeat.executionId === execution.executionId &&
+      heartbeat.ownerInstanceId === execution.ownerInstanceId
+    );
   }
 
   async tryAcquire(warehouseId: string, token: string): Promise<boolean> {
@@ -110,12 +149,14 @@ export class RedisSimulationStateStore extends SimulationStateStore {
 
     const result: unknown = await redis.eval(
       COMPARE_AND_SET_SCRIPT,
-      2,
+      3,
       this.lockKey(warehouseId),
       this.runKey(warehouseId),
+      this.heartbeatKey(warehouseId),
       lockToken,
       expectedRaw,
       nextRaw,
+      this.heartbeatTtlMs,
     );
 
     if (result === 'applied' || result === 'conflict' || result === 'lock-lost') {

@@ -13,7 +13,11 @@ import type {
   SimulationStateStore,
 } from '../../ports';
 
-import { executeStoreOperation, type SimulationLockService } from '../../services';
+import {
+  executeStoreOperation,
+  resolveSimulationRunHeartbeat,
+  type SimulationLockService,
+} from '../../services';
 
 import type { PauseSimulationInput, PauseSimulationResult } from './pause-simulation.types';
 
@@ -38,8 +42,17 @@ export class PauseSimulation {
     await this.warehouseAccess.requireOwner(warehouseId, actorUserId);
 
     const outcome = await this.lock.withLock<PauseOutcome>(warehouseId, async (token) => {
-      const current = await executeStoreOperation(this.logger, warehouseId, 'pause', 'read', () =>
+      const stored = await executeStoreOperation(this.logger, warehouseId, 'pause', 'read', () =>
         this.store.get(warehouseId),
+      );
+
+      const current = await resolveSimulationRunHeartbeat(
+        this.store,
+        this.logger,
+        warehouseId,
+        token,
+        'pause',
+        stored,
       );
 
       if (!current) {
@@ -53,7 +66,7 @@ export class PauseSimulation {
         };
       }
 
-      if (current.status === 'error') {
+      if (current.status !== 'running') {
         throw new SimulationInvalidTransitionError(warehouseId, 'pause', current.status);
       }
 
@@ -67,6 +80,21 @@ export class PauseSimulation {
       const result = await executeStoreOperation(this.logger, warehouseId, 'pause', 'write', () =>
         this.store.compareAndSet(warehouseId, token, current, next),
       );
+
+      if (result === 'conflict') {
+        const resolved = await resolveSimulationRunHeartbeat(
+          this.store,
+          this.logger,
+          warehouseId,
+          token,
+          'pause',
+          current,
+        );
+
+        if (resolved?.status === 'interrupted') {
+          throw new SimulationInvalidTransitionError(warehouseId, 'pause', 'interrupted');
+        }
+      }
 
       if (result !== 'applied') {
         throw new SimulationStateConflictError(warehouseId, result);

@@ -98,6 +98,7 @@ describe('validateEnv simulation runtime', () => {
     expect(parsed.SIMULATION_REDIS_URL).toBeUndefined();
     expect(parsed.SIMULATION_KEY_PREFIX).toBe('simulation-runtime:');
     expect(parsed.SIMULATION_LOCK_TTL_MS).toBe(10_000);
+    expect(parsed.SIMULATION_HEARTBEAT_TTL_MS).toBe(15_000);
     expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(1_000);
     expect(parsed.SIMULATION_CARGO_HANDLING_TICKS).toBe(2);
     expect(parsed.SIMULATION_MAX_SEARCH_TICKS).toBe(100);
@@ -112,11 +113,13 @@ describe('validateEnv simulation runtime', () => {
       SIMULATION_TICK_INTERVAL_MS: '500',
       SIMULATION_CARGO_HANDLING_TICKS: '5',
       SIMULATION_MAX_SEARCH_TICKS: '200',
+      SIMULATION_HEARTBEAT_TTL_MS: '45000',
     });
 
     expect(parsed.SIMULATION_REDIS_URL).toBe('redis://localhost:6379/0');
     expect(parsed.SIMULATION_KEY_PREFIX).toBe('robots:simulation:');
     expect(parsed.SIMULATION_LOCK_TTL_MS).toBe(30_000);
+    expect(parsed.SIMULATION_HEARTBEAT_TTL_MS).toBe(45_000);
     expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(500);
     expect(parsed.SIMULATION_CARGO_HANDLING_TICKS).toBe(5);
     expect(parsed.SIMULATION_MAX_SEARCH_TICKS).toBe(200);
@@ -247,10 +250,33 @@ describe('validateEnv simulation runtime', () => {
     },
   );
 
+  it.each(['', '0', '-100', '1.5', 'abc', '1e5', '9007199254740992'])(
+    'rejects invalid simulation heartbeat ttl: %s',
+    (ttl) => {
+      expect(() =>
+        validateEnv({
+          ...MEMORY_ENV,
+          SIMULATION_HEARTBEAT_TTL_MS: ttl,
+        }),
+      ).toThrow('SIMULATION_HEARTBEAT_TTL_MS is invalid');
+    },
+  );
+
+  it.each(['999', '1000'])('rejects heartbeat ttl not greater than tick interval: %s', (ttl) => {
+    expect(() =>
+      validateEnv({
+        ...MEMORY_ENV,
+        SIMULATION_TICK_INTERVAL_MS: '1000',
+        SIMULATION_HEARTBEAT_TTL_MS: ttl,
+      }),
+    ).toThrow('SIMULATION_HEARTBEAT_TTL_MS must be greater than SIMULATION_TICK_INTERVAL_MS');
+  });
+
   it.each(['1', '2147483647'])('accepts simulation tick interval boundary: %s', (interval) => {
     const parsed = validateEnv({
       ...MEMORY_ENV,
       SIMULATION_TICK_INTERVAL_MS: interval,
+      SIMULATION_HEARTBEAT_TTL_MS: '2147483648',
     });
 
     expect(parsed.SIMULATION_TICK_INTERVAL_MS).toBe(Number(interval));

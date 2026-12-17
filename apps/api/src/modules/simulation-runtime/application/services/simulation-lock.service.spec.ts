@@ -30,6 +30,7 @@ function setup() {
     get: vi.fn<SimulationStateStore['get']>(),
     tryAcquire: vi.fn<SimulationStateStore['tryAcquire']>().mockResolvedValue(true),
     release: vi.fn<SimulationStateStore['release']>().mockResolvedValue(true),
+    hasActiveHeartbeat: vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true),
     compareAndSet: vi.fn<SimulationStateStore['compareAndSet']>(),
   } satisfies SimulationStateStore;
 

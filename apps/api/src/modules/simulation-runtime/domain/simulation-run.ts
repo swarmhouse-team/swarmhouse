@@ -30,6 +30,12 @@ export const pausedSimulationRunSchema = simulationRunBaseSchema.extend({
 
 export type PausedSimulationRun = Readonly<z.infer<typeof pausedSimulationRunSchema>>;
 
+export const interruptedSimulationRunSchema = simulationRunBaseSchema.extend({
+  status: z.literal('interrupted'),
+});
+
+export type InterruptedSimulationRun = Readonly<z.infer<typeof interruptedSimulationRunSchema>>;
+
 export const simulationRunErrorSchema = z.strictObject({
   code: z.string().min(1),
   message: z.string().min(1),
@@ -49,6 +55,7 @@ export const simulationRunSchema = z.discriminatedUnion('status', [
   runningSimulationRunSchema,
   pausedSimulationRunSchema,
   errorSimulationRunSchema,
+  interruptedSimulationRunSchema,
 ]);
 
 export type SimulationRun = Readonly<z.infer<typeof simulationRunSchema>>;
