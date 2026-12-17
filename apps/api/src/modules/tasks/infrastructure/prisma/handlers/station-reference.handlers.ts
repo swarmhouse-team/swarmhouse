@@ -1,3 +1,4 @@
+import { lockTaskOrder, compactTaskOrder } from '../task-order';
 import { createHash } from 'node:crypto';
 import {
   CommandHandler,
@@ -17,7 +18,7 @@ export class CountStationReferencesHandler implements IQueryHandler<CountStation
   constructor(private readonly tx: PrismaTransaction) {}
   async execute({ warehouseId, stationId }: CountStationReferencesQuery) {
     if (!this.tx.isActive) throw new Error('Station references require an active transaction');
-    // The map lock excludes inserts. Lock matching rows in stable order against manual deletes.
+    await lockTaskOrder(this.tx, warehouseId);
     const rows = await this.tx.db.$queryRaw<{ id: string }[]>`
  SELECT id FROM tasks WHERE warehouse_id = ${warehouseId}::uuid
  AND (from_station_id = ${stationId}::uuid OR to_station_id = ${stationId}::uuid)
@@ -36,10 +37,12 @@ export class ReleaseStationReferencesHandler implements ICommandHandler<ReleaseS
   ) {}
   async execute({ warehouseId, stationId }: ReleaseStationReferencesCommand) {
     if (!this.tx.isActive) throw new Error('Station release requires an active transaction');
+    await lockTaskOrder(this.tx, warehouseId);
     const rows = await this.tx.db.$queryRaw<{ id: string }[]>`
  DELETE FROM tasks WHERE warehouse_id = ${warehouseId}::uuid
  AND (from_station_id = ${stationId}::uuid OR to_station_id = ${stationId}::uuid)
  RETURNING id`;
+    if (rows.length) await compactTaskOrder(this.tx, warehouseId);
     for (const { id: taskId } of rows) {
       this.notifier.deleted({ warehouseId, taskId });
     }

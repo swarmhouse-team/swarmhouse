@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { apiErrorSchema } from '../api-error';
-import { taskSchema } from './task';
+import { reorderTasksRequestSchema, taskSchema } from './task';
 import { editWarehouseMapOperationSchema, editWarehouseMapResponseSchema } from './warehouse';
 
 /** Socket.IO namespace for warehouse commands. The client does not choose the room. */
@@ -21,6 +21,7 @@ export const WAREHOUSE_SOCKET_MAX_SUBSCRIPTIONS = 20;
  * `warehouse.map.edit` repeats the HTTP body: one `operation`, not a list.
  */
 export const WAREHOUSE_REALTIME_EVENTS = {
+  taskReordered: 'task.reordered',
   taskCreated: 'task.created',
   taskDeleted: 'task.deleted',
   subscribe: 'warehouse.subscribe',
@@ -86,3 +87,6 @@ export const taskCreatedEventSchema = taskSchema;
 export type TaskCreatedEvent = z.infer<typeof taskCreatedEventSchema>;
 export const taskDeletedEventSchema = z.strictObject({ warehouseId: z.uuid(), taskId: z.uuid() });
 export type TaskDeletedEvent = z.infer<typeof taskDeletedEventSchema>;
+
+export const taskReorderedEventSchema = reorderTasksRequestSchema.extend({ warehouseId: z.uuid() });
+export type TaskReorderedEvent = z.infer<typeof taskReorderedEventSchema>;

@@ -1,3 +1,4 @@
+import { ReorderTasks } from './application/commands/reorder-tasks/reorder-tasks.use-case';
 import { TaskNotifier } from './application/ports/system/task-notifier';
 import { SocketIoTaskNotifier } from './infrastructure/realtime/socket-io-task-notifier';
 import { TasksController } from './presentation/http/tasks.controller';
@@ -50,6 +51,16 @@ import { PrismaTaskRepository } from './infrastructure/prisma/repositories/prism
         ids: UuidV7IdGenerator,
         notifier: TaskNotifier,
       ) => new CreateTask(access, tx, tasks, queries, ids, notifier),
+    },
+    {
+      provide: ReorderTasks,
+      inject: [WarehouseAccess, Transaction, TaskRepository, TaskNotifier],
+      useFactory: (
+        access: WarehouseAccess,
+        tx: Transaction,
+        tasks: TaskRepository,
+        notifier: TaskNotifier,
+      ) => new ReorderTasks(access, tx, tasks, notifier),
     },
     {
       provide: DeleteTask,
