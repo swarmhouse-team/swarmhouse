@@ -10,7 +10,9 @@ vi.mock('react-konva', () => ({
   Layer: ({ children }: { children?: ReactNode }) => <div data-testid="layer">{children}</div>,
   Shape: () => null,
   Rect: () => <div data-testid="rect" />,
-  Circle: ({ onClick }: { onClick?: () => void }) => <div data-testid="circle" onClick={onClick} />,
+  Circle: ({ onClick }: { onClick?: (e: { evt: MouseEvent }) => void }) => (
+    <div data-testid="circle" onClick={(e) => onClick?.({ evt: e.nativeEvent })} />
+  ),
   Image: () => null,
   Text: ({ text }: { text: string }) => <span>{text}</span>,
 }));
@@ -52,5 +54,17 @@ describe('MapCanvas', () => {
     fireEvent.click(robotCircle);
 
     expect(onSelect).toHaveBeenCalledWith(robot.id);
+  });
+
+  it('не выделяет объект правой кнопкой мыши', () => {
+    const onSelect = vi.fn();
+    render(<MapCanvas map={validWarehouseMap} selectedId={null} onSelect={onSelect} />);
+
+    const robotLayer = screen.getAllByTestId('layer')[2];
+    const robotCircle = robotLayer && within(robotLayer).getAllByTestId('circle')[0];
+    if (!robotCircle) throw new Error('Слой роботов должен содержать круг робота');
+    fireEvent.click(robotCircle, { button: 2 });
+
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
