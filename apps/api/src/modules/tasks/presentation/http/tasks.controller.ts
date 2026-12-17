@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import {
 import type { Response } from 'express';
 import { createZodDto } from 'nestjs-zod';
 import {
+  reorderTasksRequestSchema,
   apiErrorSchema,
   createTaskRequestSchema,
   taskSchema,
@@ -39,10 +41,12 @@ import {
   type ListTasksResponse,
 } from '@robots/shared';
 import { ActorUserId } from '../../../../common/auth/actor-user-id.decorator';
+import { ReorderTasks } from '../../application/commands/reorder-tasks/reorder-tasks.use-case';
 import { CreateTask } from '../../application/commands/create-task/create-task.use-case';
 import { DeleteTask } from '../../application/commands/delete-task/delete-task.use-case';
 import { ListTasks } from '../../application/queries/list-tasks/list-tasks.use-case';
 
+class ReorderTasksDto extends createZodDto(reorderTasksRequestSchema) {}
 class TaskCollectionParamsDto extends createZodDto(taskCollectionParamsSchema) {}
 class TaskPathParamsDto extends createZodDto(taskPathParamsSchema) {}
 class CreateTaskDto extends createZodDto(createTaskRequestSchema) {}
@@ -57,6 +61,7 @@ class TaskApiErrorDto extends createZodDto(apiErrorSchema) {}
 @Controller('warehouses/:id/tasks')
 export class TasksController {
   constructor(
+    private readonly reorderTasks: ReorderTasks,
     private readonly createTask: CreateTask,
     private readonly deleteTask: DeleteTask,
     private readonly listTasks: ListTasks,
@@ -102,10 +107,35 @@ export class TasksController {
     return task;
   }
 
+  @Put('order')
+  @ApiOperation({
+    summary: 'Replace the complete task order',
+    description: 'Supply every task ID exactly once, in queue order. Positions start at zero.',
+  })
+  @ApiBody({ type: ReorderTasksDto })
+  @ApiOkResponse({ type: TaskListDto, description: 'Full ordered queue' })
+  @ApiBadRequestResponse({ type: TaskApiErrorDto, description: 'Invalid or duplicate task IDs' })
+  @ApiForbiddenResponse({ type: TaskApiErrorDto, description: 'Owner role required' })
+  @ApiNotFoundResponse({ type: TaskApiErrorDto, description: 'Warehouse not found' })
+  @ApiConflictResponse({
+    type: TaskApiErrorDto,
+    description: 'TASK_ORDER_CONFLICT: reload the queue and retry',
+  })
+  reorder(
+    @ActorUserId() actorUserId: string,
+    @Param() params: TaskCollectionParamsDto,
+    @Body() body: ReorderTasksDto,
+  ): Promise<ListTasksResponse> {
+    return this.reorderTasks.execute({
+      actorUserId,
+      warehouseId: params.id,
+      taskIds: body.taskIds,
+    });
+  }
   @Get()
   @ApiOperation({
     summary: 'List planned tasks',
-    description: 'Owners and observers. Newest first, ordered by createdAt and id descending.',
+    description: 'Owners and observers. Queue order, ascending by zero-based position.',
   })
   @ApiOkResponse({ type: TaskListDto, description: 'One page and the total number of tasks' })
   @ApiBadRequestResponse({

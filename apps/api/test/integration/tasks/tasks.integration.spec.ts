@@ -30,6 +30,7 @@ import { CachePort } from '../../../src/cache/application/ports/cache.port';
 import { MemoryCache } from '../../../src/cache/infrastructure/memory/memory-cache';
 import { PrismaService } from '../../../src/prisma/prisma.service';
 import { TasksModule } from '../../../src/modules/tasks/tasks.module';
+import { ReorderTasks } from '../../../src/modules/tasks/application/commands/reorder-tasks/reorder-tasks.use-case';
 import { CreateTask } from '../../../src/modules/tasks/application/commands/create-task/create-task.use-case';
 import { DeleteTask } from '../../../src/modules/tasks/application/commands/delete-task/delete-task.use-case';
 import { ListTasks } from '../../../src/modules/tasks/application/queries/list-tasks/list-tasks.use-case';
@@ -209,14 +210,32 @@ describe('Task use cases', () => {
     await expect(remove.execute(deletion)).rejects.toMatchObject({ code: 'TASK_NOT_FOUND' });
     expect((await create.execute(input)).task.id).not.toBe(task.id);
   });
-  it('orders ties by id and keeps total beyond the last page', async () => {
+  it('rolls back positions and suppresses the event when the transaction fails', async () => {
+    const x = await create.execute(input);
+    const y = await create.execute({ ...input, idempotencyKey: 'y' });
+    publish.mockClear();
+    await expect(
+      app.get(PrismaTransaction).run(async () => {
+        await app
+          .get(ReorderTasks)
+          .execute({ warehouseId, actorUserId: 'owner', taskIds: [y.task.id, x.task.id] });
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect(await list.execute({ ...page, limit: 10 })).toEqual({
+      items: [x.task, y.task],
+      total: 2,
+    });
+    expect(publish).not.toHaveBeenCalled();
+  });
+  it('orders by queue position and keeps total beyond the last page', async () => {
     const a = await create.execute(input),
       b = await create.execute({ ...input, idempotencyKey: 'second' });
     await getTestPrisma().taskRecord.updateMany({
       where: { warehouseId },
       data: { createdAt: new Date(0) },
     });
-    const ids = [a.task.id, b.task.id].sort().reverse();
+    const ids = [a.task.id, b.task.id];
     for (const offset of [0, 1]) {
       const result = await list.execute({ ...page, offset });
       expect(result.total).toBe(2);
@@ -244,7 +263,7 @@ describe('Task use cases', () => {
       expect(result.snapshot.stations.some((s) => s.id === fromStationId)).toBe(false);
       expect(publish).not.toHaveBeenCalled();
     });
-    expect(await list.execute(page)).toEqual({ items: [keep.task], total: 1 });
+    expect(await list.execute(page)).toEqual({ items: [{ ...keep.task, position: 0 }], total: 1 });
     expect(publish.mock.calls.map((c) => c[1])).toEqual([
       'task.deleted',
       'task.deleted',
@@ -472,6 +491,92 @@ describe('Task use cases', () => {
         app.get(JwtService).sign({ sub, email: sub + '@fixture.invalid' }, { expiresIn: 300 })
       );
     }
+    it('checks membership after an in-flight append commits', async () => {
+      const { task } = await create.execute(input);
+      const tx = app.get(PrismaTransaction);
+      let pending: Promise<number> | undefined;
+      await tx.run(async () => {
+        await create.execute({ ...input, idempotencyKey: 'another' });
+        const [holder] = await tx.db.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        pending = request(app.getHttpServer())
+          .put(url + '/order')
+          .set('Authorization', auth())
+          .send({ taskIds: [task.id] })
+          .then((r) => r.status);
+        await vi.waitFor(
+          async () => {
+            const blocked = await getTestPrisma().$queryRaw<
+              { pid: number }[]
+            >`SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int=ANY(pg_blocking_pids(pid))`;
+            expect(blocked.length).toBeGreaterThan(0);
+          },
+          { timeout: 2500 },
+        );
+      });
+      await expect(pending).resolves.toBe(409);
+    });
+    it('persists queue order, appends, compacts and publishes only actual changes', async () => {
+      const client = request(app.getHttpServer());
+      const put = (taskIds: string[]) =>
+        client
+          .put(url + '/order')
+          .set('Authorization', auth())
+          .send({ taskIds });
+      await put([]).expect(200, { items: [], total: 0 });
+      const { task: x } = await create.execute(input);
+      const { task: y } = await create.execute({ ...input, idempotencyKey: 'y' });
+      publish.mockClear();
+      const ids = [y.id, x.id];
+      const expected = {
+        items: [
+          { ...y, position: 0 },
+          { ...x, position: 1 },
+        ],
+        total: 2,
+      };
+      await put(ids).expect(200, expected);
+      await put(ids).expect(200, expected);
+      expect(publish.mock.calls).toEqual([
+        [warehouseId, events.taskReordered, { warehouseId, taskIds: ids }],
+      ]);
+      await client.get(url).set('Authorization', auth('observer')).expect(200, expected);
+      const { task: z } = await create.execute({ ...input, idempotencyKey: 'z' });
+      expect(z.position).toBe(2);
+      await client
+        .delete(url + '/' + x.id)
+        .set('Authorization', auth())
+        .expect(204);
+      expect(await list.execute({ ...page, offset: 1 })).toEqual({
+        items: [{ ...z, position: 1 }],
+        total: 2,
+      });
+    });
+    it('rejects unauthorized, duplicate, stale and foreign orders without changing tasks', async () => {
+      const client = request(app.getHttpServer());
+      const put = (taskIds: string[], role = 'owner') =>
+        client
+          .put(url + '/order')
+          .set('Authorization', auth(role))
+          .send({ taskIds });
+      const { task: x } = await create.execute(input);
+      const { task: y } = await create.execute({ ...input, idempotencyKey: 'y' });
+      const { task: foreign } = await create.execute({ ...input, warehouseId: other });
+      publish.mockClear();
+      await client
+        .put(url + '/order')
+        .send({ taskIds: [] })
+        .expect(401);
+      await put([y.id, x.id], 'observer').expect(403);
+      await put([x.id, x.id]).expect(400);
+      await put([x.id]).expect(409);
+      await put([foreign.id, x.id])
+        .expect(409)
+        .expect((r) => {
+          expect(r.body.code).toBe('TASK_ORDER_CONFLICT');
+        });
+      expect(await list.execute({ ...page, limit: 10 })).toEqual({ items: [x, y], total: 2 });
+      expect(publish).not.toHaveBeenCalled();
+    });
     it('cascades warehouse deletion without affecting an identical key in another warehouse', async () => {
       const client = request(app.getHttpServer());
       const owner = auth();
@@ -658,6 +763,7 @@ describe('Task use cases', () => {
         SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build()),
       );
       const path = '/api/warehouses/{id}/tasks';
+      expect(doc.paths[path + '/order']?.put?.responses['409']).toBeDefined();
       const routes = doc.paths[path];
       expect(routes?.post?.requestBody).toBeDefined();
       expect(Object.keys(routes?.post?.responses ?? {})).toEqual(

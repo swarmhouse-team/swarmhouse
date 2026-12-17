@@ -13,7 +13,7 @@ const fields = {
   toStationName: 'Shipping',
   createdBy: 'owner',
 };
-const row = { ...fields, fromStationId, toStationId, idempotencyKey: 'key' };
+const row = { position: 0, ...fields, fromStationId, toStationId, idempotencyKey: 'key' };
 
 describe('task mapper', () => {
   it('flattens the domain route for insertion', () => {
@@ -23,7 +23,7 @@ describe('task mapper', () => {
       idempotencyKey: 'key',
     });
 
-    expect(toTaskRow(task)).toEqual(row);
+    expect(toTaskRow(task, 0)).toEqual(row);
   });
 
   it('serializes the timestamp and keeps the idempotency key private', () => {
@@ -32,6 +32,7 @@ describe('task mapper', () => {
 
     expect(toTaskResponse(stored)).toEqual({
       ...fields,
+      position: 0,
       fromStationId,
       toStationId,
       createdAt: createdAt.toISOString(),
