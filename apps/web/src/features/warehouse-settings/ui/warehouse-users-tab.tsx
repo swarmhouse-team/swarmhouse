@@ -145,6 +145,7 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
     resolver: useZodResolver(inviteWarehouseMemberSchema),
     defaultValues: {
       email: '',
+      role: 'observer',
     },
   });
 
@@ -162,7 +163,7 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
 
   const pendingCount = members.filter((member) => member.status === 'pending').length;
 
-  const handleInvite = form.handleSubmit(({ email }) => {
+  const handleInvite = form.handleSubmit(({ email, role }) => {
     const normalizedEmail = email.trim().toLowerCase();
 
     const alreadyExists = members.some((member) => member.email.toLowerCase() === normalizedEmail);
@@ -179,18 +180,21 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
       id: crypto.randomUUID(),
       name: normalizedEmail,
       email: normalizedEmail,
-      role: inviteRole,
+      role,
       status: 'pending',
       isCurrentUser: false,
     };
 
     onMembersChange([...members, newMember]);
-    form.reset();
+    form.reset({ email: '', role: inviteRole });
   });
 
   const handleInviteRoleChange = useCallback(
-    (role: string) => setInviteRole(role as WarehouseMemberRole),
-    [],
+    (role: string) => {
+      setInviteRole(role as WarehouseMemberRole);
+      form.setValue('role', role as WarehouseMemberRole);
+    },
+    [form],
   );
 
   const handleRoleChange = useCallback(

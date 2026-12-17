@@ -4,6 +4,7 @@ import {
   STATION_MAP_READER,
 } from './application/queries/get-stations-for-task.handler';
 import { AuthModule } from '../../auth/auth.module';
+import { PrismaWarehouseInvitationRepository } from './infrastructure/prisma/repositories/prisma-warehouse-invitation.repository';
 import { PrismaWarehouseMemberRepository } from './infrastructure/prisma/repositories/prisma-warehouse-member.repository';
 import { WarehouseAccess } from './application/warehouse-access';
 import { Module } from '@nestjs/common';
@@ -17,7 +18,12 @@ import { TransactionModule } from '../../common/transaction.module';
 import { Transaction } from '../../common/application/transaction';
 import { PrismaTransaction } from '../../common/infrastructure/prisma-transaction';
 import { CreateWarehouse } from './application/commands/create-warehouse/create-warehouse.use-case';
+import { ChangeWarehouseMemberRole } from './application/commands/change-warehouse-member-role/change-warehouse-member-role.use-case';
 import { DeleteWarehouse } from './application/commands/delete-warehouse/delete-warehouse.use-case';
+import { InviteWarehouseMember } from './application/commands/invite-warehouse-member/invite-warehouse-member.use-case';
+import { RemoveWarehouseMember } from './application/commands/remove-warehouse-member/remove-warehouse-member.use-case';
+import { RevokeWarehouseInvitation } from './application/commands/revoke-warehouse-invitation/revoke-warehouse-invitation.use-case';
+import { ListWarehouseMembers } from './application/queries/list-warehouse-members/list-warehouse-members.use-case';
 import { EditWarehouseMap } from './application/commands/edit-warehouse-map/edit-warehouse-map.use-case';
 import { UpdateWarehouse } from './application/commands/update-warehouse/update-warehouse.use-case';
 import { GetWarehouseMap } from './application/queries/get-warehouse-map/get-warehouse-map.use-case';
@@ -28,13 +34,14 @@ import { PrismaWarehouseRepository } from './infrastructure/prisma/repositories/
 import { SocketIoWarehouseNotifier } from './infrastructure/realtime/socket-io-warehouse-notifier';
 import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtime.module';
 import { WarehouseMapsController } from './presentation/http/warehouse-maps.controller';
+import { WarehouseMembersController } from './presentation/http/warehouse-members.controller';
 import { WarehousesController } from './presentation/http/warehouses.controller';
 import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
 
 /** Warehouse HTTP, the `/warehouse` socket, and the use cases behind them. */
 @Module({
   imports: [AuthModule, TransactionModule, CacheModule, WarehouseRealtimeModule],
-  controllers: [WarehousesController, WarehouseMapsController],
+  controllers: [WarehousesController, WarehouseMapsController, WarehouseMembersController],
   exports: [WarehouseAccess],
   providers: [
     StationReferences,
@@ -44,6 +51,11 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
       provide: PrismaWarehouseMemberRepository,
       inject: [PrismaTransaction],
       useFactory: (tx: PrismaTransaction) => new PrismaWarehouseMemberRepository(tx),
+    },
+    {
+      provide: PrismaWarehouseInvitationRepository,
+      inject: [PrismaTransaction],
+      useFactory: (tx: PrismaTransaction) => new PrismaWarehouseInvitationRepository(tx),
     },
     {
       provide: WarehouseAccess,
@@ -175,6 +187,65 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         logger: NestjsLogger,
         notifier: SocketIoWarehouseNotifier,
       ) => new DeleteWarehouse(access, transaction, warehouses, maps, cache, logger, notifier),
+    },
+    {
+      provide: ListWarehouseMembers,
+      inject: [
+        WarehouseAccess,
+        PrismaWarehouseMemberRepository,
+        PrismaWarehouseInvitationRepository,
+      ],
+      useFactory: (
+        access: WarehouseAccess,
+        members: PrismaWarehouseMemberRepository,
+        invitations: PrismaWarehouseInvitationRepository,
+      ) => new ListWarehouseMembers(access, members, invitations),
+    },
+    {
+      provide: InviteWarehouseMember,
+      inject: [
+        WarehouseAccess,
+        Transaction,
+        PrismaWarehouseMemberRepository,
+        PrismaWarehouseInvitationRepository,
+        UuidV7IdGenerator,
+        SystemClock,
+      ],
+      useFactory: (
+        access: WarehouseAccess,
+        transaction: Transaction,
+        members: PrismaWarehouseMemberRepository,
+        invitations: PrismaWarehouseInvitationRepository,
+        ids: UuidV7IdGenerator,
+        clock: SystemClock,
+      ) => new InviteWarehouseMember(access, transaction, members, invitations, ids, clock),
+    },
+    {
+      provide: RevokeWarehouseInvitation,
+      inject: [WarehouseAccess, Transaction, PrismaWarehouseInvitationRepository],
+      useFactory: (
+        access: WarehouseAccess,
+        transaction: Transaction,
+        invitations: PrismaWarehouseInvitationRepository,
+      ) => new RevokeWarehouseInvitation(access, transaction, invitations),
+    },
+    {
+      provide: ChangeWarehouseMemberRole,
+      inject: [WarehouseAccess, Transaction, PrismaWarehouseMemberRepository],
+      useFactory: (
+        access: WarehouseAccess,
+        transaction: Transaction,
+        members: PrismaWarehouseMemberRepository,
+      ) => new ChangeWarehouseMemberRole(access, transaction, members),
+    },
+    {
+      provide: RemoveWarehouseMember,
+      inject: [WarehouseAccess, Transaction, PrismaWarehouseMemberRepository],
+      useFactory: (
+        access: WarehouseAccess,
+        transaction: Transaction,
+        members: PrismaWarehouseMemberRepository,
+      ) => new RemoveWarehouseMember(access, transaction, members),
     },
     SocketIoWarehouseNotifier,
     WarehouseGateway,
