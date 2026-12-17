@@ -9,6 +9,9 @@ import { useMapIcons } from '../../model/use-map-icons';
 import { COLOR, LABEL_FONT_SIZE, ROBOT_RADIUS, STATION_INSET } from './map-palette';
 
 const ARM = 4;
+
+/** Код основной (левой) кнопки мыши по стандарту DOM. */
+const BUTTON_LEFT = 0;
 /** Радиус скругления внешних углов препятствий, px. */
 const OBSTACLE_RADIUS = 5;
 /** Наложение препятствий на соседей, чтобы не было швов между клетками. */
@@ -84,6 +87,11 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
   const hasObstacle = (x: number, y: number) => obstacleSet.has(`${x},${y}`);
   const icons = useMapIcons();
 
+  // Выбор только левой кнопкой: правый отпуск над объектом после перетаскивания карты не выделяет его.
+  const handleSelect = (id: string) => (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (e.evt.button === BUTTON_LEFT) onSelect(id);
+  };
+
   // Станции первыми, затем роботы: тот же приоритет, что и у [...stations, ...robots].find.
   const selected =
     map.stations.find((station) => station.id === selectedId) ??
@@ -140,7 +148,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                 width={CELL}
                 height={CELL}
                 image={icons.station}
-                onClick={() => onSelect(station.id)}
+                onClick={handleSelect(station.id)}
               />
             ) : (
               <Rect
@@ -150,7 +158,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                 height={CELL - STATION_INSET * 2}
                 cornerRadius={2}
                 fill={COLOR.station}
-                onClick={() => onSelect(station.id)}
+                onClick={handleSelect(station.id)}
               />
             )}
             <Text
@@ -196,7 +204,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                   width={CELL}
                   height={CELL}
                   image={icons.robot}
-                  onClick={() => onSelect(robot.id)}
+                  onClick={handleSelect(robot.id)}
                 />
               ) : (
                 <Circle
@@ -204,7 +212,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                   y={cy}
                   radius={ROBOT_RADIUS}
                   fill={COLOR.robot}
-                  onClick={() => onSelect(robot.id)}
+                  onClick={handleSelect(robot.id)}
                 />
               )}
               <Text

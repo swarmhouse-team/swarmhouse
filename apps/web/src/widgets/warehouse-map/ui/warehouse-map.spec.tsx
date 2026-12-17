@@ -53,13 +53,22 @@ const wheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) =>
 
 /** Событие мыши из Konva: `button` 0 — левая, 2 — правая. */
 const mouse = (
-  handler: 'onMouseDown' | 'onMouseMove' | 'onMouseUp' | 'onClick',
+  handler: 'onMouseDown' | 'onClick',
   init: { button: number; clientX?: number; clientY?: number; target?: unknown },
 ) => {
   const evt = { button: init.button, clientX: init.clientX ?? 0, clientY: init.clientY ?? 0 };
   const props = lastStageProps() as Record<string, (e: unknown) => void>;
   act(() => {
     props[handler]?.({ evt: { ...evt, preventDefault: vi.fn() }, target: init.target });
+  });
+};
+
+/** Перетаскивание правой кнопкой слушает `window`, поэтому движение и отпускание шлём туда же. */
+const windowMouse = (type: 'mousemove' | 'mouseup', init: { clientX?: number; clientY?: number }) => {
+  act(() => {
+    window.dispatchEvent(
+      new MouseEvent(type, { clientX: init.clientX ?? 0, clientY: init.clientY ?? 0 }),
+    );
   });
 };
 
@@ -136,7 +145,7 @@ describe('WarehouseMap mouse', () => {
     const start = lastStageProps() as { x: number; y: number };
 
     mouse('onMouseDown', { button: 2, clientX: 100, clientY: 100 });
-    mouse('onMouseMove', { button: 2, clientX: 130, clientY: 90 });
+    windowMouse('mousemove', { clientX: 130, clientY: 90 });
 
     const moved = lastStageProps() as { x: number; y: number };
     expect(moved.x).toBe(start.x + 30);
@@ -147,9 +156,9 @@ describe('WarehouseMap mouse', () => {
     renderMap();
 
     mouse('onMouseDown', { button: 2, clientX: 100, clientY: 100 });
-    mouse('onMouseUp', { button: 2 });
+    windowMouse('mouseup', {});
     const afterUp = lastStageProps() as { x: number; y: number };
-    mouse('onMouseMove', { button: 2, clientX: 200, clientY: 200 });
+    windowMouse('mousemove', { clientX: 200, clientY: 200 });
 
     const later = lastStageProps() as { x: number; y: number };
     expect(later.x).toBe(afterUp.x);
@@ -161,7 +170,7 @@ describe('WarehouseMap mouse', () => {
     const start = lastStageProps() as { x: number; y: number };
 
     mouse('onMouseDown', { button: 0, clientX: 100, clientY: 100 });
-    mouse('onMouseMove', { button: 0, clientX: 200, clientY: 200 });
+    windowMouse('mousemove', { clientX: 200, clientY: 200 });
 
     const after = lastStageProps() as { x: number; y: number };
     expect(after.x).toBe(start.x);

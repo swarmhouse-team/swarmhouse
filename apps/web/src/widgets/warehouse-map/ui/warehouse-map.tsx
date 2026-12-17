@@ -41,12 +41,20 @@ const ToolHint = () => {
   );
 };
 
+interface DragListeners {
+  move: (event: MouseEvent) => void;
+  up: () => void;
+}
+
 /**
  * Холст карты склада. Стор создаёт `WarehouseMapProvider` выше по дереву, поэтому тулбар,
  * сводка и зум лежат на странице и читают тот же стор.
  *
  * Управление: левая кнопка выделяет объекты и карту не двигает; правая кнопка тянет карту;
  * двухпальцевый свайп (wheel без ctrlKey) панорамирует; щипок (ctrlKey) зумит.
+ *
+ * Перетаскивание правой кнопкой слушает `window`, а не Stage: указатель может уйти на тулбар или
+ * панель поверх холста, и drag не должен обрываться. Заканчивается он только при отпускании кнопки.
  */
 export const WarehouseMap = (props: WarehouseMapProps) => {
   const { map } = props;
@@ -64,13 +72,34 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
 
   const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
   const stageRef = useRef<Konva.Stage | null>(null);
-  // Точка, с которой начато перетаскивание правой кнопкой; null, когда перетаскивания нет.
+  // Последняя точка указателя во время перетаскивания правой кнопкой; null, когда перетаскивания нет.
   const dragFrom = useRef<{ x: number; y: number } | null>(null);
+  const dragListeners = useRef<DragListeners | null>(null);
 
   // Размер холста попадает в стор, там же первый раз центрируется карта.
   useEffect(() => {
     store.getState().setViewport(slotSize);
   }, [slotSize, store]);
+
+  // При размонтировании снимаем слушатели, если перетаскивание не закончилось.
+  useEffect(() => {
+    return () => {
+      const listeners = dragListeners.current;
+      if (!listeners) return;
+      window.removeEventListener('mousemove', listeners.move);
+      window.removeEventListener('mouseup', listeners.up);
+      dragListeners.current = null;
+    };
+  }, []);
+
+  const stopDrag = () => {
+    dragFrom.current = null;
+    const listeners = dragListeners.current;
+    if (!listeners) return;
+    window.removeEventListener('mousemove', listeners.move);
+    window.removeEventListener('mouseup', listeners.up);
+    dragListeners.current = null;
+  };
 
   const handleContextMenu = (e: Konva.KonvaEventObject<PointerEvent>) => {
     // Правая кнопка тянет карту, поэтому системное меню не нужно.
@@ -79,20 +108,20 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
 
   const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (e.evt.button !== BUTTON_RIGHT) return;
+    stopDrag();
     dragFrom.current = { x: e.evt.clientX, y: e.evt.clientY };
-  };
 
-  const handleMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    const from = dragFrom.current;
-    if (!from) return;
-    const dx = e.evt.clientX - from.x;
-    const dy = e.evt.clientY - from.y;
-    dragFrom.current = { x: e.evt.clientX, y: e.evt.clientY };
-    store.getState().pan(dx, dy);
-  };
+    const move = (event: MouseEvent) => {
+      const from = dragFrom.current;
+      if (!from) return;
+      store.getState().pan(event.clientX - from.x, event.clientY - from.y);
+      dragFrom.current = { x: event.clientX, y: event.clientY };
+    };
+    const up = () => stopDrag();
 
-  const stopDrag = () => {
-    dragFrom.current = null;
+    dragListeners.current = { move, up };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
   };
 
   return (
@@ -111,9 +140,6 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             draggable={false}
             onContextMenu={handleContextMenu}
             onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={stopDrag}
-            onMouseLeave={stopDrag}
             onWheel={(e) => {
               e.evt.preventDefault();
               // Щипок на трекпаде приходит с ctrlKey и зумит. Прокрутка двумя пальцами панорамирует.
