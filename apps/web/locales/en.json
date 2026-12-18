@@ -305,22 +305,24 @@
         "save": "Save"
       },
       "users": {
-        "description": "Manage warehouse access",
+        "description": "Access to the warehouse and roles",
+        "inviteLabel": "Invite by email",
+        "inviteRoleLabel": "Invitation role",
         "emailPlaceholder": "name@company.com",
         "observerRole": "Observer",
         "ownerRole": "Owner",
         "invite": "Invite",
-        "observerDescription": "Observers can view the map and simulation in real time.",
+        "roleDescription": "Observers can view the map and simulation in real time. Owners also edit the map, create tasks and manage the simulation.",
         "participants": "Members",
         "participantsCount": "{active} active · {pending} pending",
         "currentUser": "(you)",
-        "invitationSent": "Invitation sent",
+        "invitationSentAs": "Invitation sent · {role}",
         "pending": "Pending",
+        "roleChangeHint": "Role changes apply immediately",
         "roleLabel": "Role for user {name}",
         "removeLabel": "Remove user {name}",
         "alreadyInvited": "This user has already been invited",
-        "done": "Done",
-        "unavailable": "Participant data is not available yet."
+        "done": "Done"
       }
     }
   },

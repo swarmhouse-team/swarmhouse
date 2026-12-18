@@ -24,14 +24,16 @@ import {
   Text,
 } from '@robots/ui';
 import { useTranslations } from 'next-intl';
-import { useCallback } from 'react';
-import { useForm } from 'react-hook-form';
+import { useCallback, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 
 type WarehouseUsersTabProps = {
   members: readonly WarehouseMember[];
   onMembersChange: (members: readonly WarehouseMember[]) => void;
   onDone: () => void;
 };
+
+type RoleLabels = Record<WarehouseMemberRole, string>;
 
 function getInitials(name: string): string {
   return name
@@ -43,12 +45,19 @@ function getInitials(name: string): string {
 
 type WarehouseMemberRowProps = {
   member: WarehouseMember;
+  roleLabels: RoleLabels;
   onRoleChange: (memberId: string, role: WarehouseMemberRole) => void;
   onRemove: (memberId: string) => void;
 };
 
-function WarehouseMemberRow({ member, onRoleChange, onRemove }: WarehouseMemberRowProps) {
+function WarehouseMemberRow({
+  member,
+  roleLabels,
+  onRoleChange,
+  onRemove,
+}: WarehouseMemberRowProps) {
   const t = useTranslations('warehouses.settings.users');
+  const isPending = member.status === 'pending';
 
   const handleRoleChange = useCallback(
     (role: string) => onRoleChange(member.id, role as WarehouseMemberRole),
@@ -60,36 +69,32 @@ function WarehouseMemberRow({ member, onRoleChange, onRemove }: WarehouseMemberR
   return (
     <li className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <Avatar variant={member.status === 'pending' ? 'dashed' : 'default'}>
-          {member.status === 'pending' ? '@' : getInitials(member.name)}
+        <Avatar variant={isPending ? 'dashed' : 'default'}>
+          {isPending ? '@' : getInitials(member.name)}
         </Avatar>
 
         <div className="min-w-0">
           <Text size="sm" weight="medium" className="truncate">
-            {member.name}
+            {isPending ? member.email : member.name}
             {member.isCurrentUser ? ` ${t('currentUser')}` : ''}
           </Text>
 
           <Text variant="muted" size="xs" className="truncate">
-            {member.status === 'pending' ? t('invitationSent') : member.email}
+            {isPending ? t('invitationSentAs', { role: roleLabels[member.role] }) : member.email}
           </Text>
         </div>
       </div>
 
       <div className="flex items-center gap-2 sm:justify-end">
-        {member.status === 'pending' ? (
-          <Text
-            as="span"
-            size="xs"
-            className="rounded-full bg-warning/15 px-2 py-1 text-warning-foreground"
-          >
-            {t('pending')}
+        {member.isCurrentUser ? (
+          <Text as="span" size="sm" variant="muted">
+            {roleLabels[member.role]}
           </Text>
         ) : (
           <Select
             size="sm"
             value={member.role}
-            disabled={member.isCurrentUser}
+            disabled={isPending}
             onValueChange={handleRoleChange}
           >
             <SelectTrigger aria-label={t('roleLabel', { name: member.name })} className="min-w-28">
@@ -97,11 +102,21 @@ function WarehouseMemberRow({ member, onRoleChange, onRemove }: WarehouseMemberR
             </SelectTrigger>
 
             <SelectContent>
-              <SelectItem value="owner">{t('ownerRole')}</SelectItem>
-              <SelectItem value="observer">{t('observerRole')}</SelectItem>
+              <SelectItem value="owner">{roleLabels.owner}</SelectItem>
+              <SelectItem value="observer">{roleLabels.observer}</SelectItem>
             </SelectContent>
           </Select>
         )}
+
+        {isPending ? (
+          <Text
+            as="span"
+            size="xs"
+            className="rounded-full bg-warning/15 px-2 py-1 text-warning-foreground"
+          >
+            {t('pending')}
+          </Text>
+        ) : null}
 
         {!member.isCurrentUser ? (
           <>
@@ -111,7 +126,7 @@ function WarehouseMemberRow({ member, onRoleChange, onRemove }: WarehouseMemberR
               type="button"
               variant="ghost-destructive"
               size="icon-sm"
-              aria-label={t('removeLabel', { name: member.name })}
+              aria-label={t('removeLabel', { name: isPending ? member.email : member.name })}
               onClick={handleRemove}
             >
               <Icon name="x" />
@@ -125,18 +140,30 @@ function WarehouseMemberRow({ member, onRoleChange, onRemove }: WarehouseMemberR
 
 export function WarehouseUsersTab({ members, onMembersChange, onDone }: WarehouseUsersTabProps) {
   const t = useTranslations('warehouses.settings.users');
+  const [inviteRole, setInviteRole] = useState<WarehouseMemberRole>('observer');
   const form = useForm<InviteWarehouseMember>({
     resolver: useZodResolver(inviteWarehouseMemberSchema),
     defaultValues: {
       email: '',
+      role: 'observer',
     },
   });
+
+  const emailValue = useWatch({
+    control: form.control,
+    name: 'email',
+  });
+
+  const roleLabels: RoleLabels = {
+    owner: t('ownerRole'),
+    observer: t('observerRole'),
+  };
 
   const activeCount = members.filter((member) => member.status === 'active').length;
 
   const pendingCount = members.filter((member) => member.status === 'pending').length;
 
-  const handleInvite = form.handleSubmit(({ email }) => {
+  const handleInvite = form.handleSubmit(({ email, role }) => {
     const normalizedEmail = email.trim().toLowerCase();
 
     const alreadyExists = members.some((member) => member.email.toLowerCase() === normalizedEmail);
@@ -153,14 +180,22 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
       id: crypto.randomUUID(),
       name: normalizedEmail,
       email: normalizedEmail,
-      role: 'observer',
+      role,
       status: 'pending',
       isCurrentUser: false,
     };
 
     onMembersChange([...members, newMember]);
-    form.reset();
+    form.reset({ email: '', role: inviteRole });
   });
+
+  const handleInviteRoleChange = useCallback(
+    (role: string) => {
+      setInviteRole(role as WarehouseMemberRole);
+      form.setValue('role', role as WarehouseMemberRole);
+    },
+    [form],
+  );
 
   const handleRoleChange = useCallback(
     (memberId: string, role: WarehouseMemberRole) => {
@@ -181,45 +216,58 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DialogBody className="flex-1 space-y-6">
-        <Form {...form}>
-          <form onSubmit={handleInvite} className="flex flex-col gap-3 sm:flex-row sm:items-start">
-            <FormField
-              control={form.control}
-              name="email"
-              render={({ field }) => (
-                <FormItem className="flex-1">
-                  <FormControl>
-                    <Input
-                      {...field}
-                      type="email"
-                      placeholder={t('emailPlaceholder')}
-                      autoComplete="email"
-                    />
-                  </FormControl>
+        <div>
+          <Heading level={3} size="xs" className="mb-3">
+            {t('inviteLabel')}
+          </Heading>
 
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+          <Form {...form}>
+            <form
+              onSubmit={handleInvite}
+              className="flex flex-col gap-3 sm:flex-row sm:items-start"
+            >
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem className="flex-1">
+                    <FormControl>
+                      <Input
+                        {...field}
+                        type="email"
+                        placeholder={t('emailPlaceholder')}
+                        autoComplete="email"
+                      />
+                    </FormControl>
 
-            <div className="flex gap-2">
-              <Text
-                as="div"
-                variant="muted"
-                size="sm"
-                className="flex h-9 items-center rounded-md border bg-muted/30 px-3"
-              >
-                {t('observerRole')}
-              </Text>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-              <Button type="submit">{t('invite')}</Button>
-            </div>
-          </form>
-        </Form>
+              <div className="flex gap-2">
+                <Select value={inviteRole} onValueChange={handleInviteRoleChange}>
+                  <SelectTrigger aria-label={t('inviteRoleLabel')} className="min-w-32">
+                    <SelectValue />
+                  </SelectTrigger>
 
-        <Text variant="muted" size="xs">
-          {t('observerDescription')}
-        </Text>
+                  <SelectContent>
+                    <SelectItem value="owner">{roleLabels.owner}</SelectItem>
+                    <SelectItem value="observer">{roleLabels.observer}</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Button type="submit" disabled={!emailValue.trim()}>
+                  {t('invite')}
+                </Button>
+              </div>
+            </form>
+          </Form>
+
+          <Text variant="muted" size="xs" className="mt-2">
+            {t('roleDescription')}
+          </Text>
+        </div>
 
         <div>
           <div className="mb-3 flex items-center justify-between gap-4">
@@ -237,6 +285,7 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
               <WarehouseMemberRow
                 key={member.id}
                 member={member}
+                roleLabels={roleLabels}
                 onRoleChange={handleRoleChange}
                 onRemove={handleRemove}
               />
@@ -245,7 +294,11 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
         </div>
       </DialogBody>
 
-      <DialogFooter className="gap-0">
+      <DialogFooter className="items-center justify-between gap-3">
+        <Text variant="muted" size="xs">
+          {t('roleChangeHint')}
+        </Text>
+
         <Button type="button" onClick={onDone}>
           {t('done')}
         </Button>

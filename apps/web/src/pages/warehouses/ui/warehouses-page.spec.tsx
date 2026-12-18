@@ -22,7 +22,17 @@ const mapId = '33333333-3333-4333-8333-333333333333';
 const collectionUrl = '*/api/warehouses';
 const warehouseUrl = `${collectionUrl}/${warehouse.warehouseId}`;
 const initialList = { items: [warehouse], total: 1 };
-const server = setupServer(http.get(collectionUrl, () => HttpResponse.json(initialList)));
+const currentUserUrl = '*/api/auth/me';
+const currentUser = {
+  id: 'user-1',
+  name: 'Анна Иванова',
+  email: 'anna@example.com',
+  createdAt: null,
+};
+const server = setupServer(
+  http.get(collectionUrl, () => HttpResponse.json(initialList)),
+  http.get(currentUserUrl, () => HttpResponse.json(currentUser)),
+);
 
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -220,4 +230,21 @@ it('renames a warehouse and updates the server-backed list', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByText('Переименованный склад')).toBeInTheDocument();
   expect(screen.queryByText(warehouse.name)).not.toBeInTheDocument();
+});
+
+it('shows the signed-in user as the only warehouse member with the warehouse role', async () => {
+  renderWithProviders(<WarehousesPage />);
+  const menu = await screen.findByRole('button', { name: /Открыть меню склада/ });
+  fireEvent.keyDown(menu, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Настройки склада' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('tab', { name: 'Пользователи' }));
+
+  expect(
+    await within(dialog).findByText(new RegExp(`${currentUser.name}.*(вы)`)),
+  ).toBeInTheDocument();
+  expect(within(dialog).getByText(currentUser.email)).toBeInTheDocument();
+  expect(within(dialog).getAllByText('Владелец').length).toBeGreaterThan(0);
+  expect(within(dialog).queryByText('Dmitry')).not.toBeInTheDocument();
+  expect(within(dialog).queryByText('dmitry@example.com')).not.toBeInTheDocument();
 });
