@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { describe, it, expect } from 'vitest';
 
 import { applyCommand, tick } from './core';
@@ -66,18 +68,22 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
       stations: [
         {
           id: 'pickup-1',
+          position: { x: 2, y: 0 },
           serviceCells: [{ x: 2, y: 1 }],
         },
         {
           id: 'delivery-1',
+          position: { x: 5, y: 0 },
           serviceCells: [{ x: 5, y: 1 }],
         },
         {
           id: 'pickup-2',
+          position: { x: 5, y: 2 },
           serviceCells: [{ x: 5, y: 3 }],
         },
         {
           id: 'delivery-2',
+          position: { x: 2, y: 2 },
           serviceCells: [{ x: 2, y: 3 }],
         },
       ],
@@ -506,10 +512,12 @@ describe('simulation integration', () => {
         stations: [
           {
             id: task.pickupStationId,
+            position: { x: 3, y: 0 },
             serviceCells: [{ x: 3, y: 1 }],
           },
           {
             id: task.deliveryStationId,
+            position: { x: 5, y: 0 },
             serviceCells: [{ x: 5, y: 1 }],
           },
         ],
@@ -630,18 +638,22 @@ describe('simulation integration', () => {
         stations: [
           {
             id: 'pickup-1',
+            position: { x: 4, y: 1 },
             serviceCells: [{ x: 4, y: 2 }],
           },
           {
             id: 'delivery-1',
+            position: { x: 4, y: 3 },
             serviceCells: [{ x: 4, y: 4 }],
           },
           {
             id: 'pickup-2',
+            position: { x: 2, y: 3 },
             serviceCells: [{ x: 2, y: 4 }],
           },
           {
             id: 'delivery-2',
+            position: { x: 0, y: 3 },
             serviceCells: [{ x: 0, y: 4 }],
           },
         ],

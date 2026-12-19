@@ -12,7 +12,7 @@ const warehouseNameSchema = z
   .min(MIN_WAREHOUSE_NAME_LENGTH)
   .max(MAX_WAREHOUSE_NAME_LENGTH);
 
-const uuidSchema = z.uuid();
+const uuidSchema = z.uuid().toLowerCase();
 
 const nonnegativeIntegerSchema = z.int().nonnegative();
 const positiveIntegerSchema = z.int().positive();
@@ -139,7 +139,7 @@ export const editWarehouseMapRequestSchema = z.strictObject({
 
 export type EditWarehouseMapRequest = z.infer<typeof editWarehouseMapRequestSchema>;
 
-const warehouseMapCellSchema = z.strictObject({
+export const warehouseMapCellSchema = z.strictObject({
   x: nonnegativeIntegerSchema,
   y: nonnegativeIntegerSchema,
 });
