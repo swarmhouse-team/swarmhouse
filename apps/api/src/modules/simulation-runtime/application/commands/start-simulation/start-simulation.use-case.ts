@@ -6,7 +6,11 @@ import type { LoggerPort } from '../../../../../common/application/logger.port';
 import type { WarehouseAccess } from '../../../../warehouse/application/warehouse-access';
 import type { GetWarehouseMap } from '../../../../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
 
-import type { RunningSimulationRun } from '../../../domain/simulation-run';
+import type {
+  ErrorSimulationRun,
+  PausedSimulationRun,
+  RunningSimulationRun,
+} from '../../../domain/simulation-run';
 
 import {
   SimulationInitializationError,
@@ -36,6 +40,7 @@ type StartAttempt =
   | {
       kind: 'uncertain';
       run: RunningSimulationRun;
+      previous: PausedSimulationRun | null;
       error: SimulationStoreUnavailableError;
     };
 export class StartSimulation {
@@ -71,6 +76,8 @@ export class StartSimulation {
       );
 
       if (current?.status === 'running') {
+        await this.ensureRunner(current, token);
+
         return { kind: 'started', run: current };
       }
 
@@ -103,6 +110,7 @@ export class StartSimulation {
           return {
             kind: 'uncertain',
             run: next,
+            previous: current,
             error,
           };
         }
@@ -110,7 +118,7 @@ export class StartSimulation {
         throw error;
       }
 
-      this.startRunner(next);
+      await this.startRunner(next, token, current);
 
       return { kind: 'started', run: next };
     });
@@ -119,10 +127,117 @@ export class StartSimulation {
       return this.toResult(attempt.run);
     }
 
-    return this.recoverStart(attempt.run, attempt.error);
+    return this.recoverStart(attempt.run, attempt.previous, attempt.error);
   }
+
+  private async compensateRunnerStart(
+    run: RunningSimulationRun,
+    token: string,
+    previous: PausedSimulationRun | null | undefined,
+  ): Promise<void> {
+    const { warehouseId } = run;
+
+    const execution = {
+      warehouseId,
+      id: run.id,
+      executionId: run.executionId,
+      ownerInstanceId: run.ownerInstanceId,
+    };
+
+    try {
+      this.runner.stop(execution);
+    } catch {
+      this.logger.error('simulation.start.runner_cleanup_failed', {
+        warehouseId,
+        runId: run.id,
+        executionId: run.executionId,
+        ownerInstanceId: run.ownerInstanceId,
+      });
+    }
+
+    const fallback: ErrorSimulationRun = {
+      id: run.id,
+      warehouseId,
+      status: 'error',
+      state: run.state,
+      error: {
+        code: 'RUNNER_START_FAILED',
+        message: 'Failed to start simulation runner',
+        tick: run.state.tick + 1,
+      },
+    };
+
+    const next = previous === undefined ? fallback : previous;
+
+    try {
+      const result = await executeStoreOperation(this.logger, warehouseId, 'start', 'write', () =>
+        this.store.compareAndSet(warehouseId, token, run, next),
+      );
+
+      if (result !== 'applied') {
+        throw new SimulationStateConflictError(warehouseId, result);
+      }
+    } catch {
+      this.logger.error('simulation.start.compensation_failed', {
+        warehouseId,
+        runId: run.id,
+        executionId: run.executionId,
+        ownerInstanceId: run.ownerInstanceId,
+      });
+
+      return;
+    }
+
+    this.logger.info('simulation.start.compensated', {
+      warehouseId,
+      runId: run.id,
+      executionId: run.executionId,
+      ownerInstanceId: run.ownerInstanceId,
+      status: next?.status ?? 'idle',
+    });
+  }
+
+  private async ensureRunner(
+    run: RunningSimulationRun,
+    token: string,
+    previous?: PausedSimulationRun | null,
+  ): Promise<void> {
+    if (run.ownerInstanceId !== this.ownerInstanceId) {
+      return;
+    }
+
+    const execution = {
+      warehouseId: run.warehouseId,
+      id: run.id,
+      executionId: run.executionId,
+      ownerInstanceId: run.ownerInstanceId,
+    };
+
+    if (this.runner.isRunning(execution)) {
+      return;
+    }
+
+    const result = await executeStoreOperation(this.logger, run.warehouseId, 'start', 'write', () =>
+      this.store.compareAndSet(run.warehouseId, token, run, run),
+    );
+
+    if (result !== 'applied') {
+      throw new SimulationStateConflictError(run.warehouseId, result);
+    }
+
+    await this.startRunner(run, token, previous);
+
+    this.logger.info('simulation.start.recovered', {
+      warehouseId: run.warehouseId,
+      runId: run.id,
+      executionId: run.executionId,
+      ownerInstanceId: run.ownerInstanceId,
+    });
+  }
+
   private async recoverStart(
     attempted: RunningSimulationRun,
+    previous: PausedSimulationRun | null,
     originalError: SimulationStoreUnavailableError,
   ): Promise<StartSimulationResult> {
     const { warehouseId } = attempted;
@@ -157,25 +272,11 @@ export class StartSimulation {
           resolved?.status ?? 'idle',
         );
       }
+      const rollbackState = resolved.state.tick === attempted.state.tick ? previous : undefined;
 
-      const result = await executeStoreOperation(this.logger, warehouseId, 'start', 'write', () =>
-        this.store.compareAndSet(warehouseId, token, current, current),
-      );
+      await this.ensureRunner(resolved, token, rollbackState);
 
-      if (result !== 'applied') {
-        throw new SimulationStateConflictError(warehouseId, result);
-      }
-
-      this.startRunner(current);
-
-      this.logger.info('simulation.start.recovered', {
-        warehouseId,
-        runId: current.id,
-        executionId: current.executionId,
-        ownerInstanceId: current.ownerInstanceId,
-      });
-
-      return this.toResult(current);
+      return this.toResult(resolved);
     });
   }
 
@@ -217,7 +318,11 @@ export class StartSimulation {
       status: 'running',
     };
   }
-  private startRunner(run: RunningSimulationRun): void {
+  private async startRunner(
+    run: RunningSimulationRun,
+    token: string,
+    previous: PausedSimulationRun | null | undefined,
+  ): Promise<void> {
     try {
       this.runner.start({
         warehouseId: run.warehouseId,
@@ -232,6 +337,8 @@ export class StartSimulation {
         executionId: run.executionId,
         ownerInstanceId: run.ownerInstanceId,
       });
+
+      await this.compensateRunnerStart(run, token, previous);
 
       throw new SimulationRunnerStartError(run.warehouseId);
     }

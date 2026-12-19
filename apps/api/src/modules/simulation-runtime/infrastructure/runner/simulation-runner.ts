@@ -91,6 +91,16 @@ export class SimulationRunner implements SimulationRunnerPort {
     this.cancelExecution(local);
   }
 
+  isRunning(execution: SimulationExecution): boolean {
+    const local = this.executions.get(execution.warehouseId);
+
+    return (
+      local !== undefined &&
+      this.isCurrentExecution(local) &&
+      this.matchesExecution(local.identity, execution)
+    );
+  }
+
   onModuleDestroy(): void {
     this.destroyed = true;
 

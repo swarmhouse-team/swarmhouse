@@ -1229,6 +1229,120 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
       await expect(storeB.get(WAREHOUSE_ID)).rejects.toThrow(SimulationStateCorruptError);
     });
   });
+  describe('runner start compensation', () => {
+    function compensationTarget(run: RunningSimulationRun, kind: 'idle' | 'paused' | 'error') {
+      if (kind === 'idle') return null;
+      if (kind === 'paused') return makePausedRun(run);
+      return {
+        ...makeErrorRun(run),
+        error: {
+          code: 'RUNNER_START_FAILED',
+          message: 'Failed to start simulation runner',
+          tick: run.state.tick + 1,
+        },
+      };
+    }
+
+    it.each(['idle', 'paused', 'error'] as const)(
+      'compensates a failed runner start to %s and fences the old execution',
+      async (kind) => {
+        const initial = makeRunningRun();
+        const advanced = step(initial.state);
+        if (!advanced.success) throw new Error('Simulation step failed');
+        const run = { ...initial, state: advanced.state };
+        const target = compensationTarget(run, kind);
+        const previous = kind === 'paused' ? makePausedRun(run) : null;
+
+        expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+        if (previous) {
+          expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, null, previous)).toBe('applied');
+        }
+        expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, previous, run)).toBe('applied');
+        expect(await storeA.hasActiveHeartbeat(WAREHOUSE_ID, run)).toBe(true);
+        expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, target)).toBe('applied');
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(target);
+        expect(await redisB.get(heartbeatKey())).toBeNull();
+        expect(await redisB.pttl(runKey())).toBe(target === null ? -2 : -1);
+        expect(await storeA.release(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+
+        expect(await storeB.tryAcquire(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+        expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, run, run)).toBe('conflict');
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(target);
+        expect(await redisB.get(heartbeatKey())).toBeNull();
+      },
+    );
+
+    it.each(['idle', 'paused', 'error'] as const)(
+      'rejects compensation to %s after lock loss',
+      async (kind) => {
+        const run = await seedRunningRun();
+        expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+        await expireLock();
+        expect(await storeB.tryAcquire(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+        const heartbeat = await redisB.get(heartbeatKey());
+        expect(heartbeat).not.toBeNull();
+        expect(
+          await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, compensationTarget(run, kind)),
+        ).toBe('lock-lost');
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(run);
+        expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+        expect(await redisB.get(lockKey())).toBe(TOKEN_B);
+      },
+    );
+
+    it.each(['idle', 'paused', 'error'] as const)(
+      'rejects compensation to %s for a superseded execution even with a valid lock',
+      async (kind) => {
+        const run = await seedRunningRun();
+        const paused = makePausedRun(run);
+        expect(await storeB.tryAcquire(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+        expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, run, paused)).toBe('applied');
+        const replacement = {
+          ...run,
+          executionId: 'replacement-execution',
+          ownerInstanceId: 'instance-b',
+        };
+        expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, paused, replacement)).toBe(
+          'applied',
+        );
+        expect(await storeB.release(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+        expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+        const heartbeat = await redisB.get(heartbeatKey());
+        expect(heartbeat).not.toBeNull();
+        expect(
+          await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, compensationTarget(run, kind)),
+        ).toBe('conflict');
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(replacement);
+        expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+      },
+    );
+
+    it.each(['idle', 'paused', 'error'] as const)(
+      'enforces heartbeat guards for compensation to %s after lease expiration',
+      async (kind) => {
+        const run = await seedRunningRun();
+        expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+        expect(await redisA.pexpire(heartbeatKey(), 1)).toBe(1);
+        await expect
+          .poll(() => redisA.get(heartbeatKey()), { timeout: 2_000, interval: 20 })
+          .toBeNull();
+        expect(
+          await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, compensationTarget(run, kind)),
+        ).toBe(kind === 'idle' ? 'applied' : 'conflict');
+        expect(await storeB.get(WAREHOUSE_ID)).toEqual(kind === 'idle' ? null : run);
+        expect(await redisB.get(heartbeatKey())).toBeNull();
+        if (kind !== 'idle') {
+          const interrupted = { ...makePausedRun(run), status: 'interrupted' as const };
+          expect(await storeA.compareAndSet(WAREHOUSE_ID, TOKEN_A, run, interrupted)).toBe(
+            'applied',
+          );
+          expect(await storeB.get(WAREHOUSE_ID)).toEqual(interrupted);
+          expect(await redisB.get(heartbeatKey())).toBeNull();
+        }
+      },
+    );
+  });
+
   describe('warehouse isolation', () => {
     it('stores independent simulations for different warehouses', async () => {
       const first = await seedRunningRun();

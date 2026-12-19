@@ -180,9 +180,26 @@ function makeErrorRun(): ErrorSimulationRun {
 }
 
 function makeRunner() {
+  type Execution = Parameters<SimulationRunnerPort['start']>[0];
+  const executions = new Map<string, Execution>();
+  const matches = (execution: Execution): boolean => {
+    const local = executions.get(execution.warehouseId);
+    return (
+      local !== undefined &&
+      local.id === execution.id &&
+      local.executionId === execution.executionId &&
+      local.ownerInstanceId === execution.ownerInstanceId
+    );
+  };
+
   return {
-    start: vi.fn<SimulationRunnerPort['start']>(),
-    stop: vi.fn<SimulationRunnerPort['stop']>(),
+    start: vi.fn<SimulationRunnerPort['start']>((execution) => {
+      executions.set(execution.warehouseId, { ...execution });
+    }),
+    stop: vi.fn<SimulationRunnerPort['stop']>((execution) => {
+      if (matches(execution)) executions.delete(execution.warehouseId);
+    }),
+    isRunning: vi.fn<SimulationRunnerPort['isRunning']>(matches),
   } satisfies SimulationRunnerPort;
 }
 
@@ -511,6 +528,89 @@ describe('StartSimulation', () => {
       expect(ctx.store.release).toHaveBeenCalledTimes(2);
 
       expect(ctx.ids.next).toHaveBeenCalledTimes(4);
+    });
+
+    it('recovers a missing local runner without replacing the persisted execution', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      vi.mocked(createSimulation).mockClear();
+      const identity = {
+        warehouseId: running.warehouseId,
+        id: running.id,
+        executionId: running.executionId,
+        ownerInstanceId: running.ownerInstanceId,
+      };
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: running.id,
+        status: 'running',
+      });
+      expect(ctx.runner.isRunning).toHaveBeenCalledExactlyOnceWith(identity);
+      expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        'id-1',
+        running,
+        running,
+      );
+      expect(ctx.runner.start).toHaveBeenCalledExactlyOnceWith(identity);
+      expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(createSimulation).not.toHaveBeenCalled();
+      expect(ctx.ids.next).toHaveBeenCalledTimes(1);
+      const calls = [
+        ctx.store.hasActiveHeartbeat.mock.invocationCallOrder[0],
+        ctx.runner.isRunning.mock.invocationCallOrder[0],
+        ctx.store.compareAndSet.mock.invocationCallOrder[0],
+        ctx.runner.start.mock.invocationCallOrder[0],
+        ctx.store.release.mock.invocationCallOrder[0],
+      ];
+      expect(calls.every((call) => call !== undefined)).toBe(true);
+      expect(calls).toEqual([...calls].sort((a, b) => (a ?? 0) - (b ?? 0)));
+    });
+
+    it.each(['conflict', 'lock-lost'] as const)(
+      'does not launch a missing local runner when repeated start CAS returns %s',
+      async (reason) => {
+        const running = makeRunningRun();
+        const ctx = setup(running);
+        ctx.store.compareAndSet.mockResolvedValue(reason);
+        await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+          name: 'SimulationStateConflictError',
+          warehouseId: WAREHOUSE_ID,
+          reason,
+        });
+        expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+          WAREHOUSE_ID,
+          'id-1',
+          running,
+          running,
+        );
+        expect(ctx.runner.start).not.toHaveBeenCalled();
+        expect(ctx.getCurrent()).toBe(running);
+        expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+        expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('does not launch a missing local runner when recovery CAS fails', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      const error = new Error('Redis unavailable during repeated start');
+      ctx.store.compareAndSet.mockRejectedValue(error);
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+      expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        'id-1',
+        running,
+        running,
+      );
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.store.release).toHaveBeenCalledTimes(1);
     });
 
     it('does not take over a simulation owned by another instance', async () => {
@@ -1058,6 +1158,37 @@ describe('StartSimulation', () => {
         ctx.getCurrent(),
       );
     });
+    it('does not restart an execution already recovered before ambiguous CAS recovery', async () => {
+      const ctx = setup();
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+          throw new Error('Redis response timeout');
+        },
+      );
+      ctx.store.get.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+        const current = ctx.getCurrent();
+        if (!current || current.status !== 'running')
+          throw new Error('Expected running simulation');
+        // Model another local request having recovered the execution before this read.
+        ctx.runner.start({
+          warehouseId: current.warehouseId,
+          id: current.id,
+          executionId: current.executionId,
+          ownerInstanceId: current.ownerInstanceId,
+        });
+        return current;
+      });
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        runId: 'id-2',
+        status: 'running',
+      });
+      expect(ctx.runner.start).toHaveBeenCalledTimes(1);
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+    });
+
     it('interrupts the attempted execution if its heartbeat expires before recovery', async () => {
       const ctx = setup();
       ctx.store.hasActiveHeartbeat.mockResolvedValue(false);
@@ -1239,34 +1370,190 @@ describe('StartSimulation', () => {
   });
 
   describe('runner and release failures', () => {
-    it('preserves the committed state when runner start fails', async () => {
-      const ctx = setup();
+    it.each(['idle', 'paused'] as const)(
+      'rolls back a failed start from %s and allows retry',
+      async (status) => {
+        const previous = status === 'paused' ? makePausedRun() : null;
+        const ctx = setup(previous);
+        ctx.runner.start.mockImplementationOnce(() => {
+          throw new Error('Runner start failed');
+        });
 
+        await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
+        const attempted = ctx.store.compareAndSet.mock.calls[0]?.[3];
+        if (!attempted || attempted.status !== 'running')
+          throw new Error('Expected running attempt');
+        const identity = {
+          warehouseId: attempted.warehouseId,
+          id: attempted.id,
+          executionId: attempted.executionId,
+          ownerInstanceId: attempted.ownerInstanceId,
+        };
+        expect(ctx.runner.stop).toHaveBeenCalledExactlyOnceWith(identity);
+        expect(ctx.store.compareAndSet).toHaveBeenNthCalledWith(
+          2,
+          WAREHOUSE_ID,
+          'id-1',
+          attempted,
+          previous,
+        );
+        expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
+        expect(ctx.getCurrent()).toEqual(previous);
+        expect(ctx.logger.error).toHaveBeenCalledWith('simulation.start.runner_failed', {
+          warehouseId: WAREHOUSE_ID,
+          runId: attempted.id,
+          executionId: attempted.executionId,
+          ownerInstanceId: OWNER_INSTANCE_ID,
+        });
+        expect(ctx.runner.stop.mock.invocationCallOrder[0]).toBeLessThan(
+          ctx.store.compareAndSet.mock.invocationCallOrder[1]!,
+        );
+        expect(ctx.store.compareAndSet.mock.invocationCallOrder[1]).toBeLessThan(
+          ctx.store.release.mock.invocationCallOrder[0]!,
+        );
+        expect(ctx.store.release).toHaveBeenCalledTimes(1);
+        await expect(ctx.useCase.execute(INPUT)).resolves.toMatchObject({ status: 'running' });
+        expect(ctx.getCurrent()).toMatchObject({
+          status: 'running',
+          executionId: expect.not.stringMatching(new RegExp(`^${attempted.executionId}$`)),
+        });
+        if (previous) expect(ctx.getCurrent()?.state).toEqual(previous.state);
+      },
+    );
+
+    it.each(['idle', 'paused'] as const)(
+      'rolls back an ambiguous start from %s when recovered runner fails',
+      async (status) => {
+        const previous = status === 'paused' ? makePausedRun() : null;
+        const ctx = setup(previous);
+        ctx.store.compareAndSet.mockImplementationOnce(
+          async (_warehouseId, _token, _expected, next) => {
+            ctx.setCurrent(next);
+            throw new Error('Redis response lost');
+          },
+        );
+        ctx.runner.start.mockImplementationOnce(() => {
+          throw new Error('Runner start failed');
+        });
+        await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
+        const attempted = ctx.store.compareAndSet.mock.calls[0]?.[3];
+        expect(ctx.getCurrent()).toEqual(previous);
+        expect(ctx.store.compareAndSet).toHaveBeenNthCalledWith(
+          3,
+          WAREHOUSE_ID,
+          status === 'paused' ? 'id-3' : 'id-4',
+          attempted,
+          previous,
+        );
+        expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(3);
+        expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+        expect(ctx.store.release).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('preserves the last state in error when a missing runner fails to start', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
       ctx.runner.start.mockImplementationOnce(() => {
         throw new Error('Runner start failed');
       });
-
       await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
-
-      expect(ctx.getCurrent()).toMatchObject({
-        id: 'id-2',
-        status: 'running',
-        executionId: 'id-3',
-        ownerInstanceId: OWNER_INSTANCE_ID,
-      });
-
-      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
-      expect(ctx.runner.start).toHaveBeenCalledTimes(1);
-
-      expect(ctx.logger.error).toHaveBeenCalledWith('simulation.start.runner_failed', {
+      const failed = ctx.getCurrent();
+      expect(failed).toEqual({
+        id: running.id,
         warehouseId: WAREHOUSE_ID,
-        runId: 'id-2',
-        executionId: 'id-3',
-        ownerInstanceId: OWNER_INSTANCE_ID,
+        status: 'error',
+        state: running.state,
+        error: {
+          code: 'RUNNER_START_FAILED',
+          message: expect.any(String),
+          tick: running.state.tick + 1,
+        },
       });
-
+      expect(ctx.store.compareAndSet).toHaveBeenNthCalledWith(
+        2,
+        WAREHOUSE_ID,
+        'id-1',
+        running,
+        failed,
+      );
+      expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
       expect(ctx.store.release).toHaveBeenCalledTimes(1);
     });
+
+    it('does not roll back progress made before ambiguous recovery', async () => {
+      const ctx = setup();
+      ctx.store.compareAndSet.mockImplementationOnce(
+        async (_warehouseId, _token, _expected, next) => {
+          ctx.setCurrent(next);
+          throw new Error('Redis response lost');
+        },
+      );
+      let advanced: RunningSimulationRun | undefined;
+      ctx.store.get.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+        const run = ctx.getCurrent();
+        if (!run || run.status !== 'running') throw new Error('Expected running attempt');
+        const result = step(run.state);
+        if (!result.success) throw new Error('Expected successful tick');
+        advanced = { ...run, state: result.state };
+        ctx.setCurrent(advanced);
+        return advanced;
+      });
+      ctx.runner.start.mockImplementationOnce(() => {
+        throw new Error('Runner start failed');
+      });
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
+      expect(advanced).toBeDefined();
+      expect(ctx.getCurrent()).toMatchObject({
+        status: 'error',
+        state: advanced?.state,
+        error: { code: 'RUNNER_START_FAILED' },
+      });
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(3);
+    });
+
+    it.each(['conflict', 'lock-lost'] as const)(
+      'does not retry compensation after %s',
+      async (reason) => {
+        const ctx = setup();
+        ctx.runner.start.mockImplementationOnce(() => {
+          throw new Error('Runner start failed');
+        });
+        ctx.store.compareAndSet
+          .mockImplementationOnce(ctx.store.compareAndSet.getMockImplementation()!)
+          .mockResolvedValueOnce(reason);
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
+        expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
+        expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+        expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+        expect(ctx.getCurrent()).toMatchObject({ status: 'running' });
+        expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([false, true])(
+      'does not retry compensation after a Redis failure (applied=%s)',
+      async (applied) => {
+        const ctx = setup();
+        ctx.runner.start.mockImplementationOnce(() => {
+          throw new Error('Runner start failed');
+        });
+        const original = ctx.store.compareAndSet.getMockImplementation()!;
+        ctx.store.compareAndSet
+          .mockImplementationOnce(original)
+          .mockImplementationOnce(async (_warehouseId, _token, _expected, next) => {
+            if (applied) ctx.setCurrent(next);
+            throw new Error('Redis compensation response lost');
+          });
+        await expect(ctx.useCase.execute(INPUT)).rejects.toBeInstanceOf(SimulationRunnerStartError);
+        expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(2);
+        expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
+        expect(ctx.store.release).toHaveBeenCalledTimes(1);
+        if (applied) expect(ctx.getCurrent()).toBeNull();
+        else expect(ctx.getCurrent()).toMatchObject({ status: 'running' });
+      },
+    );
 
     it('preserves a successful start when lock release fails', async () => {
       const ctx = setup();

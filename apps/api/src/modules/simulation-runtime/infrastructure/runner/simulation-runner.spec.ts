@@ -209,6 +209,77 @@ describe('SimulationRunner', () => {
     vi.useRealTimers();
   });
 
+  describe('local execution presence', () => {
+    it('returns false before start', () => {
+      expect(runner.isRunning(execution(run))).toBe(false);
+    });
+
+    it('returns true for a matching local execution without side effects', () => {
+      runner.start(execution(run));
+      expect(runner.isRunning(execution(run))).toBe(true);
+      expect(runner.isRunning(execution(run))).toBe(true);
+      expect(vi.getTimerCount()).toBe(1);
+      expect(store.get).not.toHaveBeenCalled();
+      expect(store.tryAcquire).not.toHaveBeenCalled();
+      expect(store.hasActiveHeartbeat).not.toHaveBeenCalled();
+      expect(store.compareAndSet).not.toHaveBeenCalled();
+      expect(store.release).not.toHaveBeenCalled();
+      expect(engineStep).not.toHaveBeenCalled();
+    });
+
+    it.each(['warehouseId', 'id', 'executionId', 'ownerInstanceId'] as const)(
+      'returns false when %s differs',
+      (field) => {
+        runner.start(execution(run));
+        expect(runner.isRunning({ ...execution(run), [field]: 'different' })).toBe(false);
+        expect(runner.isRunning(execution(run))).toBe(true);
+      },
+    );
+
+    it('returns false after stop', () => {
+      runner.start(execution(run));
+      runner.stop(execution(run));
+      expect(runner.isRunning(execution(run))).toBe(false);
+    });
+
+    it('recognizes only the replacement execution', () => {
+      const resumed = makeRun({ executionId: 'execution-2' });
+      runner.start(execution(run));
+      runner.start(execution(resumed));
+      expect(runner.isRunning(execution(run))).toBe(false);
+      expect(runner.isRunning(execution(resumed))).toBe(true);
+    });
+
+    it('returns true while a tick is in flight without a scheduled timer', async () => {
+      const pending = deferred<SimulationRun | null>();
+      store.get.mockReturnValueOnce(pending.promise);
+      runner.start(execution(run));
+      await advance(INTERVAL);
+      expect(store.get).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+      try {
+        expect(runner.isRunning(execution(run))).toBe(true);
+      } finally {
+        pending.resolve(run);
+        await advance(0);
+      }
+    });
+
+    it('returns false after module destruction', () => {
+      runner.start(execution(run));
+      runner.onModuleDestroy();
+      expect(runner.isRunning(execution(run))).toBe(false);
+    });
+
+    it('returns false after interruption caused by expired heartbeat', async () => {
+      store.hasActiveHeartbeat.mockResolvedValue(false);
+      runner.start(execution(run));
+      await advance(INTERVAL);
+      expect(store.runs.get(WAREHOUSE)?.status).toBe('interrupted');
+      expect(runner.isRunning(execution(run))).toBe(false);
+    });
+  });
+
   describe('timers and local executions', () => {
     it('does not execute without start', async () => {
       await advance(5_000);

@@ -38,6 +38,7 @@ function setup(redisConfigured = true) {
   const runner = {
     start: vi.fn<(execution: SimulationExecution) => void>(),
     stop: vi.fn<(execution: SimulationExecution) => void>(),
+    isRunning: vi.fn().mockReturnValue(false),
   };
 
   const logger = {
@@ -286,6 +287,7 @@ describe('RedisSimulationExecutionEventsSubscriber retry', () => {
     const runner = {
       start: vi.fn(),
       stop: vi.fn(),
+      isRunning: vi.fn().mockReturnValue(false),
     };
 
     const logger = {

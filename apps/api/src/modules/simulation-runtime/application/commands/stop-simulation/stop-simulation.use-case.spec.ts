@@ -228,6 +228,7 @@ function setup(initial: SimulationRun | null = makeRunningRun()) {
   const runner = {
     start: vi.fn<SimulationRunnerPort['start']>(),
     stop: vi.fn<SimulationRunnerPort['stop']>(),
+    isRunning: vi.fn<SimulationRunnerPort['isRunning']>().mockReturnValue(false),
   } satisfies SimulationRunnerPort;
 
   const publisher = {

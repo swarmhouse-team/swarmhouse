@@ -6,6 +6,6 @@ export type SimulationExecution = Readonly<
 
 export abstract class SimulationRunnerPort {
   abstract start(execution: SimulationExecution): void;
-
   abstract stop(execution: SimulationExecution): void;
+  abstract isRunning(execution: SimulationExecution): boolean;
 }
