@@ -2,7 +2,9 @@ import type { LoggerPort } from '../../../../../common/application/logger.port';
 
 import type { WarehouseAccess } from '../../../../warehouse/application/warehouse-access';
 
-import { SimulationStateConflictError } from '../../errors';
+import type { SimulationRun } from '../../../domain/simulation-run';
+
+import { SimulationStateConflictError, SimulationStateCorruptError } from '../../errors';
 
 import type {
   SimulationExecution,
@@ -33,9 +35,36 @@ export class StopSimulation {
     const stoppedExecution = await this.lock.withLock<SimulationExecution | null>(
       warehouseId,
       async (token) => {
-        const current = await executeStoreOperation(this.logger, warehouseId, 'stop', 'read', () =>
-          this.store.get(warehouseId),
-        );
+        let current: SimulationRun | null;
+
+        try {
+          current = await executeStoreOperation(this.logger, warehouseId, 'stop', 'read', () =>
+            this.store.get(warehouseId),
+          );
+        } catch (error) {
+          if (!(error instanceof SimulationStateCorruptError)) {
+            throw error;
+          }
+
+          const result = await executeStoreOperation(
+            this.logger,
+            warehouseId,
+            'stop',
+            'write',
+            () => this.store.resetCorruptState(warehouseId, token),
+          );
+
+          if (result !== 'applied') {
+            throw new SimulationStateConflictError(warehouseId, result);
+          }
+
+          this.logger.warn('simulation.stop.corrupt_state_reset', {
+            warehouseId,
+            reason: error.message,
+          });
+
+          return null;
+        }
 
         if (!current) {
           return null;

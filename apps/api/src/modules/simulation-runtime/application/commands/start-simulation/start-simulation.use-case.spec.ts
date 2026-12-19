@@ -256,6 +256,10 @@ function setup(initial: SimulationRun | null = null) {
 
     hasActiveHeartbeat: vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true),
 
+    resetCorruptState: vi
+      .fn<SimulationStateStore['resetCorruptState']>()
+      .mockResolvedValue('conflict'),
+
     compareAndSet: vi
       .fn<SimulationStateStore['compareAndSet']>()
       .mockImplementation(async (_warehouseId, token, expected, next) => {

@@ -117,6 +117,10 @@ class FakeStore extends SimulationStateStore {
 
   hasActiveHeartbeat = vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true);
 
+  resetCorruptState = vi
+    .fn<SimulationStateStore['resetCorruptState']>()
+    .mockResolvedValue('conflict');
+
   readonly tryAcquire = vi.fn((warehouseId: string, token: string): Promise<boolean> => {
     if (this.locks.has(warehouseId)) {
       return Promise.resolve(false);

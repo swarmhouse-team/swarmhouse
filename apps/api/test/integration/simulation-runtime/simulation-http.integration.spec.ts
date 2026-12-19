@@ -649,6 +649,120 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
     },
   );
 
+  it('allows only the owner to reset corrupt simulation state through Stop', async () => {
+    const { warehouseId } = await createWarehouse();
+
+    await getTestPrisma().warehouseMember.create({
+      data: {
+        warehouseId,
+        userId: 'observer',
+        role: 'OBSERVER',
+      },
+    });
+
+    const owner = authenticated();
+    const observer = authenticated('observer');
+    const visitor = authenticated('visitor');
+    const guest = request(app.getHttpServer());
+
+    const started = startSimulationResponseSchema.parse(
+      (await owner.post(path(warehouseId, 'start')).expect(200)).body,
+    );
+
+    const running = await waitForTick(warehouseId, 0);
+
+    const redis = new Redis(REDIS_URL!, {
+      lazyConnect: true,
+      connectTimeout: 2000,
+      commandTimeout: 2000,
+      retryStrategy: () => null,
+    });
+
+    const runKey = `${REDIS_PREFIX}warehouse:${warehouseId}:run`;
+    const heartbeatKey = `${REDIS_PREFIX}warehouse:${warehouseId}:heartbeat`;
+    const corruptRaw = '{invalid-json';
+
+    try {
+      await redis.connect();
+
+      // Corrupt the persisted run under the warehouse lock.
+      const heartbeat = await withWarehouseLock(warehouseId, async () => {
+        expect(await redis.get(runKey)).not.toBeNull();
+
+        const currentHeartbeat = await redis.get(heartbeatKey);
+
+        expect(currentHeartbeat).not.toBeNull();
+
+        expect(await redis.set(runKey, corruptRaw)).toBe('OK');
+
+        return currentHeartbeat;
+      });
+
+      // Start and Pause must reject corrupt state without deleting it.
+      for (const command of ['start', 'pause'] as const) {
+        const response = await owner.post(path(warehouseId, command)).expect(500);
+
+        const error = apiErrorSchema.parse(response.body);
+
+        expect(error.code).not.toBe('SIMULATION_STATE_CORRUPT');
+
+        expect(await redis.get(runKey)).toBe(corruptRaw);
+        expect(await redis.get(heartbeatKey)).toBe(heartbeat);
+      }
+
+      // Unauthorized Stop must not reset corrupt state.
+      await observer.post(path(warehouseId, 'stop')).expect(403);
+
+      expect(await redis.get(runKey)).toBe(corruptRaw);
+      expect(await redis.get(heartbeatKey)).toBe(heartbeat);
+
+      await visitor.post(path(warehouseId, 'stop')).expect(404);
+
+      expect(await redis.get(runKey)).toBe(corruptRaw);
+      expect(await redis.get(heartbeatKey)).toBe(heartbeat);
+
+      await guest.post(path(warehouseId, 'stop')).expect(401);
+
+      expect(await redis.get(runKey)).toBe(corruptRaw);
+      expect(await redis.get(heartbeatKey)).toBe(heartbeat);
+
+      // Only the owner can reset corrupt state through Stop.
+      const stopped = stopSimulationResponseSchema.parse(
+        (await owner.post(path(warehouseId, 'stop')).expect(200)).body,
+      );
+
+      expect(stopped).toEqual({
+        warehouseId,
+        status: 'idle',
+      });
+
+      expect(await store.get(warehouseId)).toBeNull();
+      expect(await redis.get(runKey)).toBeNull();
+      expect(await redis.get(heartbeatKey)).toBeNull();
+
+      // The old Runner must not restore the deleted state.
+      await wait(TICK_INTERVAL_MS * 3);
+
+      expect(await redis.get(runKey)).toBeNull();
+      expect(await redis.get(heartbeatKey)).toBeNull();
+
+      // Start a new simulation after the reset.
+      const restarted = startSimulationResponseSchema.parse(
+        (await owner.post(path(warehouseId, 'start')).expect(200)).body,
+      );
+
+      expect(restarted.runId).not.toBe(started.runId);
+
+      const newRun = await waitForTick(warehouseId, 0);
+
+      expect(newRun.id).toBe(restarted.runId);
+      expect(newRun.executionId).not.toBe(running.executionId);
+      expect(await store.hasActiveHeartbeat(warehouseId, newRun)).toBe(true);
+    } finally {
+      redis.disconnect();
+    }
+  });
+
   it('allows only the warehouse owner to control the simulation', async () => {
     const { warehouseId } = await createWarehouse();
 

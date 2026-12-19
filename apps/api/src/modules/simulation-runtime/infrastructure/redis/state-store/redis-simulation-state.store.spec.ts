@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import Redis from 'ioredis';
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSimulation, step, type SimulationState } from '@robots/simulation';
 
@@ -1341,6 +1341,173 @@ describe.skipIf(!REDIS_URL)('RedisSimulationStateStore', () => {
         }
       },
     );
+  });
+
+  describe('resetCorruptState', () => {
+    it.each([
+      ['invalid JSON', (): string => '{invalid-json'],
+      ['invalid structure', () => JSON.stringify({ status: 'running' })],
+      [
+        'invalid nested state',
+        () => {
+          const run = makeRunningRun();
+          return JSON.stringify({ ...run, state: { ...run.state, tick: -1 } });
+        },
+      ],
+      [
+        'warehouse mismatch',
+        () => JSON.stringify(makeRunningRun({ warehouseId: OTHER_WAREHOUSE_ID })),
+      ],
+    ] as const)('removes corrupt state with %s and its heartbeat', async (_kind, makeRaw) => {
+      await seedRunningRun();
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+      await redisA.set(runKey(), makeRaw());
+      expect(await redisA.get(heartbeatKey())).not.toBeNull();
+      expect(await storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).toBe('applied');
+      expect(await redisB.get(runKey())).toBeNull();
+      expect(await redisB.get(heartbeatKey())).toBeNull();
+      expect(await redisB.get(lockKey())).toBe(TOKEN_A);
+    });
+
+    it.each(['running', 'paused', 'error', 'interrupted'] as const)(
+      'preserves valid %s state',
+      async (status) => {
+        const running = await seedRunningRun();
+        const run =
+          status === 'running'
+            ? running
+            : status === 'error'
+              ? makeErrorRun(running)
+              : { ...makePausedRun(running), status };
+        expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+        if (status !== 'running') {
+          await redisA.set(runKey(), JSON.stringify(run));
+          await redisA.del(heartbeatKey());
+        }
+        const raw = await redisA.get(runKey());
+        const heartbeat = await redisA.get(heartbeatKey());
+        expect(await storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).toBe('conflict');
+        expect(await redisB.get(runKey())).toBe(raw);
+        expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+      },
+    );
+
+    it('rejects reset when the run is absent without deleting heartbeat', async () => {
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+      await redisA.set(heartbeatKey(), 'orphan', 'PX', HEARTBEAT_TTL_MS);
+      expect(await storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).toBe('conflict');
+      expect(await redisB.get(heartbeatKey())).toBe('orphan');
+    });
+
+    it.each(['missing', 'foreign', 'expired'] as const)(
+      'preserves corrupt state when the lock is %s',
+      async (kind) => {
+        await seedRunningRun();
+        await redisA.set(runKey(), '{invalid-json');
+        if (kind !== 'missing') {
+          expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+          if (kind === 'expired') await expireLock();
+        }
+        const heartbeat = await redisA.get(heartbeatKey());
+        expect(
+          await storeB.resetCorruptState(WAREHOUSE_ID, kind === 'expired' ? TOKEN_A : TOKEN_B),
+        ).toBe('lock-lost');
+        expect(await redisB.get(runKey())).toBe('{invalid-json');
+        expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+      },
+    );
+
+    it.each(['valid', 'corrupt', 'missing', 'replacement-lock'] as const)(
+      'rejects reset when state or lock changes before Lua: %s',
+      async (kind) => {
+        await seedRunningRun();
+        await redisA.set(runKey(), '{invalid-json');
+        expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+        const replacement = JSON.stringify(makeRunningRun({ id: 'replacement' }));
+        const originalEval = redisA.eval.bind(redisA);
+        const spy = vi.spyOn(redisA, 'eval');
+        spy.mockImplementationOnce(async (...args) => {
+          if (kind === 'replacement-lock') {
+            await redisB.set(lockKey(), TOKEN_B, 'PX', LOCK_TTL_MS);
+          } else if (kind === 'missing') {
+            await redisB.del(runKey());
+          } else {
+            await redisB.set(runKey(), kind === 'valid' ? replacement : '{other-corruption');
+          }
+          return Reflect.apply(originalEval, redisA, args);
+        });
+        const heartbeat = await redisB.get(heartbeatKey());
+        try {
+          expect(await storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).toBe(
+            kind === 'replacement-lock' ? 'lock-lost' : 'conflict',
+          );
+          expect(spy).toHaveBeenCalledTimes(1);
+          expect(await redisB.get(runKey())).toBe(
+            kind === 'valid'
+              ? replacement
+              : kind === 'missing'
+                ? null
+                : kind === 'corrupt'
+                  ? '{other-corruption'
+                  : '{invalid-json',
+          );
+          expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+          expect(await redisB.get(lockKey())).toBe(kind === 'replacement-lock' ? TOKEN_B : TOKEN_A);
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
+
+    it('preserves another warehouse and fences the old execution after reset', async () => {
+      const old = await seedRunningRun();
+      const other = await seedRunningRun(makeRunningRun({ warehouseId: OTHER_WAREHOUSE_ID }));
+      const otherHeartbeat = await redisA.get(heartbeatKey(OTHER_WAREHOUSE_ID));
+      await redisA.set(runKey(), '{invalid-json');
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+      expect(await storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).toBe('applied');
+      expect(await storeA.release(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+      expect(await storeB.tryAcquire(WAREHOUSE_ID, TOKEN_B)).toBe(true);
+      const replacement = makeRunningRun({ id: 'replacement', executionId: 'new-execution' });
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, null, replacement)).toBe('applied');
+      expect(await storeB.compareAndSet(WAREHOUSE_ID, TOKEN_B, old, old)).toBe('conflict');
+      expect(await storeA.get(WAREHOUSE_ID)).toEqual(replacement);
+      expect(await storeA.get(OTHER_WAREHOUSE_ID)).toEqual(other);
+      expect(await redisA.get(heartbeatKey(OTHER_WAREHOUSE_ID))).toBe(otherHeartbeat);
+    });
+
+    it('does not delete data when Redis read fails', async () => {
+      await seedRunningRun();
+      await redisA.set(runKey(), '{invalid-json');
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+      const heartbeat = await redisB.get(heartbeatKey());
+      const error = new Error('Redis read failed');
+      const spy = vi.spyOn(redisA, 'get').mockRejectedValueOnce(error);
+      try {
+        await expect(storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).rejects.toBe(error);
+        expect(await redisB.get(runKey())).toBe('{invalid-json');
+        expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('propagates a failed reset write without retrying', async () => {
+      await seedRunningRun();
+      await redisA.set(runKey(), '{invalid-json');
+      expect(await storeA.tryAcquire(WAREHOUSE_ID, TOKEN_A)).toBe(true);
+      const heartbeat = await redisB.get(heartbeatKey());
+      const error = new Error('Redis write failed');
+      const spy = vi.spyOn(redisA, 'eval').mockRejectedValueOnce(error);
+      try {
+        await expect(storeA.resetCorruptState(WAREHOUSE_ID, TOKEN_A)).rejects.toBe(error);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(await redisB.get(runKey())).toBe('{invalid-json');
+        expect(await redisB.get(heartbeatKey())).toBe(heartbeat);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 
   describe('warehouse isolation', () => {

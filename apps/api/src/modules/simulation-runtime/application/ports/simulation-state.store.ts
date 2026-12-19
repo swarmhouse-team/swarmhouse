@@ -32,4 +32,9 @@ export abstract class SimulationStateStore {
     expected: SimulationRunIdentity | null,
     next: SimulationRun | null,
   ): Promise<SimulationStateWriteResult>;
+
+  abstract resetCorruptState(
+    warehouseId: string,
+    lockToken: string,
+  ): Promise<SimulationStateWriteResult>;
 }

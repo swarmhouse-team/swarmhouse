@@ -4,13 +4,17 @@ import {
   SimulationStateStore,
   type SimulationRunIdentity,
   type SimulationStateWriteResult,
-} from '../../../application/ports/simulation-state.store';
+} from '../../../application/ports';
 
-import { SimulationStateCorruptError } from '../../../application/errors/simulation-state-corrupt.error';
+import { SimulationStateCorruptError } from '../../../application/errors';
 
 import { simulationRunSchema, type SimulationRun } from '../../../domain/simulation-run';
 
-import { COMPARE_AND_SET_SCRIPT, RELEASE_LOCK_SCRIPT } from './simulation-state.scripts';
+import {
+  COMPARE_AND_SET_SCRIPT,
+  RELEASE_LOCK_SCRIPT,
+  RESET_CORRUPT_STATE_SCRIPT,
+} from './simulation-state.scripts';
 
 export class RedisSimulationStateStore extends SimulationStateStore {
   constructor(
@@ -42,34 +46,13 @@ export class RedisSimulationStateStore extends SimulationStateStore {
 
   async get(warehouseId: string): Promise<SimulationRun | null> {
     const redis = await this.getRedis();
-
     const raw = await redis.get(this.runKey(warehouseId));
 
     if (raw === null) {
       return null;
     }
 
-    let data: unknown;
-
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      throw new SimulationStateCorruptError(
-        `Invalid simulation run JSON for warehouse ${warehouseId}`,
-      );
-    }
-
-    const result = simulationRunSchema.safeParse(data);
-
-    if (!result.success) {
-      throw new SimulationStateCorruptError(`Invalid simulation run for warehouse ${warehouseId}`);
-    }
-
-    if (result.data.warehouseId !== warehouseId) {
-      throw new SimulationStateCorruptError(`Simulation warehouse ID mismatch: ${warehouseId}`);
-    }
-
-    return result.data;
+    return this.parseRun(warehouseId, raw);
   }
 
   async hasActiveHeartbeat(
@@ -164,6 +147,67 @@ export class RedisSimulationStateStore extends SimulationStateStore {
     }
 
     throw new Error('Unexpected simulation state write result');
+  }
+
+  async resetCorruptState(
+    warehouseId: string,
+    lockToken: string,
+  ): Promise<SimulationStateWriteResult> {
+    const redis = await this.getRedis();
+    const raw = await redis.get(this.runKey(warehouseId));
+
+    if (raw === null) {
+      return 'conflict';
+    }
+
+    try {
+      this.parseRun(warehouseId, raw);
+      return 'conflict';
+    } catch (error) {
+      if (!(error instanceof SimulationStateCorruptError)) {
+        throw error;
+      }
+    }
+
+    const result: unknown = await redis.eval(
+      RESET_CORRUPT_STATE_SCRIPT,
+      3,
+      this.lockKey(warehouseId),
+      this.runKey(warehouseId),
+      this.heartbeatKey(warehouseId),
+      lockToken,
+      raw,
+    );
+
+    if (result === 'applied' || result === 'conflict' || result === 'lock-lost') {
+      return result;
+    }
+
+    throw new Error('Unexpected simulation state reset result');
+  }
+
+  private parseRun(warehouseId: string, raw: string): SimulationRun {
+    let data: unknown;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new SimulationStateCorruptError(
+        `Invalid simulation run JSON for warehouse ${warehouseId}`,
+      );
+    }
+
+    const result = simulationRunSchema.safeParse(data);
+
+    if (!result.success) {
+      throw new SimulationStateCorruptError(`Invalid simulation run for warehouse ${warehouseId}`);
+    }
+
+    if (result.data.warehouseId !== warehouseId) {
+      throw new SimulationStateCorruptError(`Simulation warehouse ID mismatch: ${warehouseId}`);
+    }
+
+    return result.data;
   }
 
   private serializeIdentity(identity: SimulationRunIdentity | null): string {

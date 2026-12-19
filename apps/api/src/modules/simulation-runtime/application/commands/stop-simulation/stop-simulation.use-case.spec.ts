@@ -189,6 +189,10 @@ function setup(initial: SimulationRun | null = makeRunningRun()) {
 
     hasActiveHeartbeat: vi.fn<SimulationStateStore['hasActiveHeartbeat']>().mockResolvedValue(true),
 
+    resetCorruptState: vi
+      .fn<SimulationStateStore['resetCorruptState']>()
+      .mockResolvedValue('conflict'),
+
     compareAndSet: vi
       .fn<SimulationStateStore['compareAndSet']>()
       .mockImplementation(async (_warehouseId, token, expected, next) => {
@@ -285,6 +289,7 @@ describe('StopSimulation', () => {
         ACTOR_USER_ID,
       );
 
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
         WAREHOUSE_ID,
         expect.any(String),
@@ -332,6 +337,7 @@ describe('StopSimulation', () => {
 
       expect(ctx.getCurrent()).toBeNull();
 
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).toHaveBeenCalledExactlyOnceWith(
         WAREHOUSE_ID,
         expect.any(String),
@@ -359,6 +365,7 @@ describe('StopSimulation', () => {
 
       expect(ctx.getCurrent()).toBeNull();
 
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
 
       expect(ctx.runner.start).not.toHaveBeenCalled();
@@ -379,6 +386,7 @@ describe('StopSimulation', () => {
       expect(ctx.getCurrent()).toBeNull();
 
       expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(2);
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.runner.stop).toHaveBeenCalledTimes(1);
 
@@ -408,6 +416,7 @@ describe('StopSimulation', () => {
 
       await vi.advanceTimersByTimeAsync(0);
 
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
       expect(ctx.getCurrent()).toBeNull();
 
@@ -448,6 +457,7 @@ describe('StopSimulation', () => {
 
         expect(ctx.store.tryAcquire).not.toHaveBeenCalled();
         expect(ctx.store.get).not.toHaveBeenCalled();
+        expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
         expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
         expect(ctx.store.release).not.toHaveBeenCalled();
 
@@ -476,6 +486,7 @@ describe('StopSimulation', () => {
       expect(ctx.getCurrent()).toBe(running);
 
       expect(ctx.store.get).not.toHaveBeenCalled();
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.store.release).not.toHaveBeenCalled();
 
@@ -500,6 +511,7 @@ describe('StopSimulation', () => {
       expect(ctx.getCurrent()).toBe(running);
 
       expect(ctx.store.get).not.toHaveBeenCalled();
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.store.release).not.toHaveBeenCalled();
 
@@ -523,6 +535,7 @@ describe('StopSimulation', () => {
 
       expect(ctx.getCurrent()).toBe(running);
 
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
       expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
@@ -534,26 +547,180 @@ describe('StopSimulation', () => {
         operation: 'read',
       });
     });
+  });
 
-    it('does not forcibly delete a corrupt stored state', async () => {
+  describe('corrupt state reset', () => {
+    it('resets corrupt state under the warehouse lock and returns idle', async () => {
       const ctx = setup();
-
       const error = new SimulationStateCorruptError();
 
-      ctx.store.get.mockRejectedValue(error);
+      ctx.store.get.mockRejectedValueOnce(error);
+      ctx.store.resetCorruptState.mockImplementationOnce(async () => {
+        ctx.setCurrent(null);
 
-      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+        return 'applied';
+      });
 
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        status: 'idle',
+      });
+
+      expect(ctx.getCurrent()).toBeNull();
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledExactlyOnceWith(
+        WAREHOUSE_ID,
+        ACTOR_USER_ID,
+      );
+      expect(ctx.store.resetCorruptState).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
       expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
       expect(ctx.runner.stop).not.toHaveBeenCalled();
       expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
 
-      expect(ctx.store.release).toHaveBeenCalledTimes(1);
+      const calls = [
+        ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[0],
+        ctx.store.tryAcquire.mock.invocationCallOrder[0],
+        ctx.store.get.mock.invocationCallOrder[0],
+        ctx.store.resetCorruptState.mock.invocationCallOrder[0],
+        ctx.store.release.mock.invocationCallOrder[0],
+      ];
+
+      expect(calls.every((call) => call !== undefined)).toBe(true);
+      expect(calls).toEqual([...calls].sort((a, b) => (a ?? 0) - (b ?? 0)));
+      expect(new Set(calls).size).toBe(calls.length);
 
       expect(ctx.logger.error).toHaveBeenCalledWith('simulation.stop.state_corrupt', {
         warehouseId: WAREHOUSE_ID,
         operation: 'read',
       });
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.stop.corrupt_state_reset', {
+        warehouseId: WAREHOUSE_ID,
+        reason: error.message,
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        status: 'idle',
+      });
+
+      expect(ctx.store.resetCorruptState).toHaveBeenCalledTimes(1);
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['conflict', 'lock-lost'] as const)(
+      'rejects stop without retrying when corrupt state reset returns %s',
+      async (reason) => {
+        const running = makeRunningRun();
+        const ctx = setup(running);
+
+        ctx.store.get.mockRejectedValueOnce(new SimulationStateCorruptError());
+        ctx.store.resetCorruptState.mockResolvedValueOnce(reason);
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+          name: 'SimulationStateConflictError',
+          warehouseId: WAREHOUSE_ID,
+          reason,
+        });
+
+        expect(ctx.getCurrent()).toBe(running);
+        expect(ctx.store.resetCorruptState).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+        expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+        expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+        expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+        expect(ctx.runner.stop).not.toHaveBeenCalled();
+        expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+        expect(ctx.logger.warn).not.toHaveBeenCalledWith(
+          'simulation.stop.corrupt_state_reset',
+          expect.anything(),
+        );
+      },
+    );
+
+    it('returns a store unavailable error when corrupt state reset fails', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      const error = new Error('Redis reset failed');
+
+      ctx.store.get.mockRejectedValueOnce(new SimulationStateCorruptError());
+      ctx.store.resetCorruptState.mockRejectedValueOnce(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.store.resetCorruptState).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+      expect(ctx.logger.warn).toHaveBeenCalledWith('simulation.stop.store_failure', {
+        warehouseId: WAREHOUSE_ID,
+        operation: 'write',
+      });
+      expect(ctx.logger.warn).not.toHaveBeenCalledWith(
+        'simulation.stop.corrupt_state_reset',
+        expect.anything(),
+      );
+    });
+
+    it('does not retry or report success when the reset response is lost', async () => {
+      const ctx = setup();
+      const error = new Error('Redis reset response timeout');
+
+      ctx.store.get.mockRejectedValueOnce(new SimulationStateCorruptError());
+      ctx.store.resetCorruptState.mockImplementationOnce(async () => {
+        ctx.setCurrent(null);
+
+        throw error;
+      });
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toMatchObject({
+        name: 'SimulationStoreUnavailableError',
+        originalError: error,
+      });
+
+      expect(ctx.getCurrent()).toBeNull();
+      expect(ctx.store.resetCorruptState).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+      expect(ctx.store.tryAcquire).toHaveBeenCalledTimes(1);
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+      expect(ctx.logger.warn).not.toHaveBeenCalledWith(
+        'simulation.stop.corrupt_state_reset',
+        expect.anything(),
+      );
+
+      await expect(ctx.useCase.execute(INPUT)).resolves.toEqual({
+        warehouseId: WAREHOUSE_ID,
+        status: 'idle',
+      });
+
+      expect(ctx.store.resetCorruptState).toHaveBeenCalledTimes(1);
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not reset state when corruption is reported during the normal CAS write', async () => {
+      const running = makeRunningRun();
+      const ctx = setup(running);
+      const error = new SimulationStateCorruptError();
+
+      ctx.store.compareAndSet.mockRejectedValueOnce(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.getCurrent()).toBe(running);
+      expect(ctx.store.resetCorruptState).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).toHaveBeenCalledTimes(1);
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+      expect(ctx.publisher.publishStopped).not.toHaveBeenCalled();
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
     });
   });
 

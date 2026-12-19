@@ -134,3 +134,21 @@ end
 
 return 'applied'
 `;
+
+export const RESET_CORRUPT_STATE_SCRIPT = `
+local lockToken = redis.call('GET', KEYS[1])
+
+if lockToken ~= ARGV[1] then
+  return 'lock-lost'
+end
+
+local currentRaw = redis.call('GET', KEYS[2])
+
+if not currentRaw or currentRaw ~= ARGV[2] then
+  return 'conflict'
+end
+
+redis.call('DEL', KEYS[2], KEYS[3])
+
+return 'applied'
+`;
