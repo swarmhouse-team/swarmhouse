@@ -36,19 +36,21 @@ packages/
 
 ## Скрипты (из корня)
 
-| Скрипт             | Что делает                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`         | Поднимает Postgres и применяет миграции (`predev`), собирает `shared`, запускает `shared` (watch), `api` и `web` |
-| `pnpm docker:up`   | `docker compose up -d --wait`: поднять Postgres и дождаться healthy                                              |
-| `pnpm docker:down` | `docker compose down`: остановить инфраструктуру                                                                 |
-| `pnpm build`       | Продакшн-сборка всех пакетов                                                                                     |
-| `pnpm lint`        | ESLint по всему репозиторию + Steiger (правила FSD) для `apps/web`                                               |
-| `pnpm typecheck`   | `tsc --noEmit` во всех пакетах                                                                                   |
-| `pnpm test`        | Vitest во всех пакетах                                                                                           |
-| `pnpm format`      | Prettier: исправить форматирование (`format:check` — только проверка)                                            |
-| `pnpm db:migrate`  | `prisma migrate dev`: применить миграции, создать новую после правок схемы                                       |
-| `pnpm db:generate` | Перегенерировать Prisma Client                                                                                   |
-| `pnpm db:studio`   | Prisma Studio                                                                                                    |
+| Скрипт                 | Что делает                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`             | Поднимает Postgres и применяет миграции (`predev`), собирает `shared`, запускает `shared` (watch), `api` и `web` |
+| `pnpm docker:up`       | `docker compose up -d --wait`: поднять Postgres и дождаться healthy                                              |
+| `pnpm docker:down`     | `docker compose down`: остановить инфраструктуру                                                                 |
+| `pnpm build`           | Продакшн-сборка всех пакетов                                                                                     |
+| `pnpm lint`            | ESLint по всему репозиторию + Steiger (правила FSD) для `apps/web`                                               |
+| `pnpm typecheck`       | `tsc --noEmit` во всех пакетах                                                                                   |
+| `pnpm test`            | Vitest во всех пакетах                                                                                           |
+| `pnpm format`          | Prettier: исправить форматирование (`format:check` — только проверка)                                            |
+| `pnpm storybook`       | Storybook на http://localhost:6006: компоненты UI kit и приложения, см. [Storybook](#storybook)                  |
+| `pnpm build-storybook` | Статическая сборка Storybook в `apps/web/storybook-static` (запускается в CI)                                    |
+| `pnpm db:migrate`      | `prisma migrate dev`: применить миграции, создать новую после правок схемы                                       |
+| `pnpm db:generate`     | Перегенерировать Prisma Client                                                                                   |
+| `pnpm db:studio`       | Prisma Studio                                                                                                    |
 
 Запуск в одном пакете: `pnpm --filter @robots/api test`, `pnpm --filter @robots/web dev` и т. д.
 
@@ -82,7 +84,7 @@ packages/
 - **Контракты — в `packages/shared`.** Zod-схема описывает запрос или ответ один раз: `api` валидирует по ней, `web` выводит из неё типы и проверяет формы. Версия zod одна на весь репозиторий (`catalog:` в [pnpm-workspace.yaml](pnpm-workspace.yaml)).
 - **`shared` импортируется собранным** (`dist/`). В `pnpm dev` правки в `packages/shared/src` (включая новые файлы) пересобирают `dist`, после чего `api` перезапускается (nodemon следит за `packages/shared/dist`), а `web` подхватывает изменения сам. `typecheck` и `test` собирают `shared` перед запуском.
 - **Ошибки API — всегда `ApiError`** `{ code, message, details? }` из `shared`. `details` — массив `{ path, message }` для ошибок валидации.
-- Git: trunk-based, в `main` только через PR с ревью. На pre-commit работает lint-staged (ESLint + Prettier), на PR — CI: lint → typecheck → test → build.
+- Git: trunk-based, в `main` только через PR с ревью. На pre-commit работает lint-staged (ESLint + Prettier), на PR — CI: lint → typecheck → test → build → build-storybook.
 
 ### Бэкенд
 
@@ -98,6 +100,31 @@ packages/
 - **Запросы — только через `http` из `@/shared/api`**, путь без префикса: `http('/health')`. Браузер ходит на `/api/*`, Next проксирует в бэкенд. При ошибке клиент бросает `HttpError` с `ApiError` внутри.
 - **Ошибки мутаций показываются тостом автоматически.** Если компонент обрабатывает ошибку сам: `useMutation({ meta: { silent: true } })`.
 - **Компоненты — из `@robots/ui`**, минимум стилей по месту. Тема (CSS-переменные) — в [packages/ui/src/styles/theme.css](packages/ui/src/styles/theme.css).
+
+## Storybook
+
+Один Storybook на весь фронтенд: он живёт в `apps/web` (фреймворк `@storybook/nextjs`) и собирает истории и UI kit, и приложения. Стили те же, что в приложении: `apps/web/src/app/styles/globals.css` (Tailwind + тема shadcn из `@robots/ui/theme.css`).
+
+```bash
+pnpm storybook         # dev-сервер, http://localhost:6006
+pnpm build-storybook   # статическая сборка, её же проверяет CI
+```
+
+**Где писать истории — рядом с компонентом, файл `*.stories.tsx`:**
+
+- UI kit: `packages/ui/src/components/button.stories.tsx`. Типы — из `@storybook/react` (кит не зависит от Next), в сайдбаре — раздел **UI Kit**.
+- Приложение: в слайсе FSD рядом с компонентом, например `apps/web/src/entities/warehouse/ui/warehouse-card.stories.tsx`. Типы — из `@storybook/nextjs`, `title` повторяет слой: `Entities/…`, `Features/…`, `Widgets/…`, `Pages/…`.
+
+Истории проходят ESLint (с `eslint-plugin-storybook`), Prettier и Steiger (правила FSD), как обычный код. Тексты в историях можно писать литералами — правило i18n на них не действует.
+
+Что уже настроено в [apps/web/.storybook/preview.tsx](apps/web/.storybook/preview.tsx):
+
+- провайдеры приложения: next-intl, тексты UI kit, свой TanStack Query на каждую историю, `Toaster`;
+- тулбар: язык (`ru`/`en`) и тема (светлая/тёмная — класс `.dark`);
+- аддоны: Docs (страница **Docs** для каждого компонента), Controls, Actions, Interactions (`play`-функции и `storybook/test`), Accessibility;
+- сессия: `parameters: { session: 'authenticated' }` (по умолчанию — гость);
+- моки API через MSW: `parameters: { msw: [http.get('*/api/warehouses', () => HttpResponse.json(...))] }`. Запрос к `/api/*` без обработчика получает 501 — истории не ходят в настоящий бэкенд;
+- `next/navigation` мокается Storybook: адрес и query — через `parameters.nextjs.navigation`.
 
 ## Права на склад
 

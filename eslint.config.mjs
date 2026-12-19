@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import prettier from 'eslint-config-prettier';
 import i18next from 'eslint-plugin-i18next';
+import storybook from 'eslint-plugin-storybook';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -16,6 +17,9 @@ export default defineConfig(
     '**/coverage/**',
     '**/next-env.d.ts',
     'apps/api/src/generated/**',
+    '**/storybook-static/**',
+    // Генерирует msw (`msw init`), не редактируется руками.
+    'apps/web/.storybook/public/mockServiceWorker.js',
   ]),
   js.configs.recommended,
   ...[
@@ -123,6 +127,24 @@ export default defineConfig(
         },
       ],
     },
+  },
+  // Истории (*.stories.tsx) лежат рядом с компонентами и проходят те же правила, что и код,
+  // плюс правила Storybook. Слои FSD для них проверяет Steiger (apps/web/steiger.config.mjs).
+  storybook.configs['flat/recommended'],
+  {
+    files: ['apps/web/.storybook/main.ts'],
+    rules: {
+      'storybook/no-uninstalled-addons': [
+        'error',
+        { packageJsonLocation: './apps/web/package.json' },
+      ],
+    },
+  },
+  {
+    // UI kit не зависит от Next: его истории типизируются через рендерер @storybook/react,
+    // а собираются Storybook-ом apps/web (фреймворк @storybook/nextjs).
+    files: ['packages/ui/**/*.stories.{ts,tsx}'],
+    rules: { 'storybook/no-renderer-packages': 'off' },
   },
   prettier,
 );
