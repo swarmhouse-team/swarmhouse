@@ -8,7 +8,9 @@
     "start": "next start",
     "lint:fsd": "steiger ./src",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build -o storybook-static"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.5",
@@ -27,6 +29,10 @@
   },
   "devDependencies": {
     "@feature-sliced/steiger-plugin": "^0.8.2",
+    "@storybook/addon-a11y": "^11.0.7",
+    "@storybook/addon-docs": "^11.0.7",
+    "@storybook/addon-themes": "^11.0.7",
+    "@storybook/nextjs": "^11.0.7",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",
@@ -37,6 +43,7 @@
     "jsdom": "catalog:",
     "msw": "catalog:",
     "steiger": "^0.10.0",
+    "storybook": "^11.0.7",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
     "vitest": "catalog:"

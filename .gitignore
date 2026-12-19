@@ -34,3 +34,7 @@ apps/api/local/
 
 # Claude Code: локальный конфиг превью dev-сервера
 .claude/launch.json
+
+# Storybook
+storybook-static/
+*storybook.log

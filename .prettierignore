@@ -6,3 +6,5 @@ pnpm-lock.yaml
 apps/api/src/generated
 apps/api/prisma/migrations
 next-env.d.ts
+storybook-static
+apps/web/.storybook/public/mockServiceWorker.js
