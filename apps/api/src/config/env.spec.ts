@@ -9,7 +9,7 @@ const BASE = {
 };
 
 describe('validateEnv cache', () => {
-  it('requires an explicit memory limit and ignores a redis url', () => {
+  it('requires an explicit memory limit and preserves an optional redis url for Pub/Sub', () => {
     expect(
       validateEnv({ ...BASE, CACHE_DRIVER: 'memory', CACHE_MEMORY_MAX_ENTRIES: '25' }),
     ).toEqual(expect.objectContaining({ CACHE_DRIVER: 'memory', CACHE_MEMORY_MAX_ENTRIES: 25 }));
@@ -22,7 +22,7 @@ describe('validateEnv cache', () => {
       REDIS_URL: secret,
     });
     expect(parsed.CACHE_DRIVER).toBe('memory');
-    expect(parsed.REDIS_URL).toBeUndefined();
+    expect(parsed.REDIS_URL).toBe(secret);
   });
 
   it('requires a redis url and prefix only for the redis driver', () => {
