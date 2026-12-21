@@ -9,6 +9,7 @@ import { ExampleModule } from './example/example.module';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
+import { SimulationRuntimeModule } from './modules/simulation-runtime/simulation-runtime.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 
 @Module({
@@ -23,6 +24,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
     }),
     PrismaModule,
     WarehouseModule,
+    SimulationRuntimeModule,
     TasksModule,
     HealthModule,
     AuthModule,

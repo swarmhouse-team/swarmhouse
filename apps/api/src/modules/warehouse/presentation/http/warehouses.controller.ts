@@ -23,14 +23,21 @@ import {
   ApiOperation,
   ApiTags,
   ApiUnprocessableEntityResponse,
+  ApiConflictResponse,
+  ApiServiceUnavailableResponse,
 } from '@nestjs/swagger';
-import type {
-  CreateWarehouseResponse,
-  GetWarehouseMapResponse,
-  GetWarehouseResponse,
-  ListWarehousesResponse,
-  RenameWarehouseResponse,
+
+import {
+  apiErrorSchema,
+  API_ERROR_CODES,
+  type CreateWarehouseResponse,
+  type GetWarehouseMapResponse,
+  type GetWarehouseResponse,
+  type ListWarehousesResponse,
+  type RenameWarehouseResponse,
 } from '@robots/shared';
+
+import { createZodDto } from 'nestjs-zod';
 
 import { CreateWarehouse } from '../../application/commands/create-warehouse/create-warehouse.use-case';
 import { DeleteWarehouse } from '../../application/commands/delete-warehouse/delete-warehouse.use-case';
@@ -45,8 +52,13 @@ import {
 } from './warehouse-http.dto';
 import { toWarehouseMapBody } from './warehouse-map.body';
 
+class WarehouseApiErrorDto extends createZodDto(apiErrorSchema) {}
+
 @ApiBearerAuth()
-@ApiUnauthorizedResponse({ description: 'A valid access JWT is required' })
+@ApiUnauthorizedResponse({
+  type: WarehouseApiErrorDto,
+  description: 'A valid access JWT is required',
+})
 @ApiTags('warehouses')
 @Controller('warehouses')
 export class WarehousesController {
@@ -111,18 +123,55 @@ export class WarehousesController {
     });
   }
 
-  @ApiForbiddenResponse({ description: 'Owner role required' })
+  @ApiForbiddenResponse({
+    type: WarehouseApiErrorDto,
+    description: 'Owner role required',
+  })
   @Delete(':warehouseId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a warehouse' })
-  @ApiNoContentResponse({ description: 'The warehouse was deleted; there is no body' })
-  @ApiBadRequestResponse({ description: 'Invalid path' })
-  @ApiNotFoundResponse({ description: 'Warehouse was not found' })
+  @ApiOperation({
+    summary: 'Delete a warehouse',
+    description: [
+      'Deletes the warehouse and its map only when the simulation is idle.',
+      'Deletion is forbidden when the simulation is running, paused, in error, or interrupted.',
+      'Call Stop to return the simulation to idle before deleting the warehouse.',
+      'Deletion is also rejected when the simulation state is corrupt or cannot be read.',
+    ].join('\n'),
+  })
+  @ApiNoContentResponse({
+    description: 'The warehouse was deleted; there is no body',
+  })
+  @ApiBadRequestResponse({
+    type: WarehouseApiErrorDto,
+    description: 'Invalid warehouse UUID',
+  })
+  @ApiNotFoundResponse({
+    type: WarehouseApiErrorDto,
+    description: 'WAREHOUSE_NOT_FOUND: Warehouse was not found',
+  })
+  @ApiConflictResponse({
+    type: WarehouseApiErrorDto,
+    description: [
+      'WAREHOUSE_SIMULATION_ACTIVE: The simulation is not idle. Stop the simulation before deleting the warehouse.',
+      'SIMULATION_BUSY: The warehouse lock could not be acquired within the allowed time.',
+    ].join('\n\n'),
+  })
+  @ApiServiceUnavailableResponse({
+    type: WarehouseApiErrorDto,
+    description: 'SERVICE_UNAVAILABLE: Simulation state store is unavailable.',
+  })
+  @ApiInternalServerErrorResponse({
+    type: WarehouseApiErrorDto,
+    description: `${API_ERROR_CODES.INTERNAL_ERROR}: Corrupt simulation state or another internal error.`,
+  })
   async remove(
     @ActorUserId() actorUserId: string,
     @Param() params: WarehousePathParamsDto,
   ): Promise<void> {
-    await this.deleteWarehouse.execute({ actorUserId, warehouseId: params.warehouseId });
+    await this.deleteWarehouse.execute({
+      actorUserId,
+      warehouseId: params.warehouseId,
+    });
   }
 
   @Get(':warehouseId/map')

@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { describe, it, expect } from 'vitest';
 
 import type { Grid, Station } from '../contracts';
@@ -34,6 +36,7 @@ describe('getDeliverablePickupCells', () => {
 
     const pickup: Station = {
       id: 'pickup',
+      position: { x: 1, y: 0 },
       serviceCells: [
         { x: 1, y: 1 },
         { x: 2, y: 2 },
@@ -44,6 +47,7 @@ describe('getDeliverablePickupCells', () => {
 
     const delivery: Station = {
       id: 'delivery',
+      position: { x: 5, y: 0 },
       serviceCells: [
         { x: 5, y: 1 },
         { x: 6, y: 2 },
@@ -65,6 +69,7 @@ describe('getDeliverablePickupCells', () => {
 
     const pickup: Station = {
       id: 'pickup',
+      position: { x: 1, y: 0 },
       serviceCells: [
         { x: 1, y: 1 },
         { x: 2, y: 2 },
@@ -75,6 +80,7 @@ describe('getDeliverablePickupCells', () => {
 
     const delivery: Station = {
       id: 'delivery',
+      position: { x: 5, y: 0 },
       serviceCells: [
         { x: 5, y: 1 },
         { x: 6, y: 2 },
@@ -96,6 +102,7 @@ describe('getDeliverablePickupCells', () => {
 
     const pickup: Station = {
       id: 'pickup',
+      position: { x: 2, y: 1 },
       serviceCells: [
         { x: 2, y: 2 },
         { x: 4, y: 2 },
@@ -104,6 +111,7 @@ describe('getDeliverablePickupCells', () => {
 
     const delivery: Station = {
       id: 'delivery',
+      position: { x: 5, y: 0 },
       serviceCells: [
         { x: 5, y: 1 },
         { x: 6, y: 2 },
@@ -125,6 +133,7 @@ describe('getDeliverablePickupCells', () => {
 
     const pickup: Station = {
       id: 'pickup',
+      position: { x: 1, y: 1 },
       serviceCells: [
         { x: 1, y: 0 },
         { x: 2, y: 1 },
@@ -135,6 +144,7 @@ describe('getDeliverablePickupCells', () => {
 
     const delivery: Station = {
       id: 'delivery',
+      position: { x: 2, y: 2 },
       serviceCells: [
         { x: 2, y: 3 },
         { x: 4, y: 3 },
@@ -149,6 +159,7 @@ describe('getDeliverablePickupCells', () => {
 
     const pickup: Station = {
       id: 'pickup',
+      position: { x: 2, y: 0 },
       serviceCells: [
         { x: 2, y: 1 },
         { x: 4, y: 1 },
@@ -157,6 +168,7 @@ describe('getDeliverablePickupCells', () => {
 
     const delivery: Station = {
       id: 'delivery',
+      position: { x: 2, y: 2 },
       serviceCells: [
         { x: 2, y: 3 },
         { x: 4, y: 3 },
@@ -171,6 +183,7 @@ describe('getDeliverablePickupCells', () => {
 
     const pickup: Station = {
       id: 'pickup',
+      position: { x: 2, y: 0 },
       serviceCells: [
         { x: 2, y: 1 },
         { x: 4, y: 1 },
@@ -179,6 +192,7 @@ describe('getDeliverablePickupCells', () => {
 
     const delivery: Station = {
       id: 'delivery',
+      position: { x: 2, y: 2 },
       serviceCells: [
         { x: 2, y: 3 },
         { x: 4, y: 3 },
