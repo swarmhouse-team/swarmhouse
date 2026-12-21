@@ -4,6 +4,7 @@ import type { IdGenerator } from '../../../../../common/application/id-generator
 import type { LoggerPort } from '../../../../../common/application/logger.port';
 
 import type { WarehouseAccess } from '../../../../warehouse/application/warehouse-access';
+import type { WarehouseLifecycleLock } from '../../../../warehouse/application/ports/system/warehouse-lifecycle-lock';
 import type { GetWarehouseMap } from '../../../../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
 
 import type {
@@ -54,6 +55,7 @@ export class StartSimulation {
     private readonly logger: LoggerPort,
     private readonly ownerInstanceId: string,
     private readonly config: SimulationConfig,
+    private readonly warehouseLock: WarehouseLifecycleLock,
   ) {}
 
   async execute(input: StartSimulationInput): Promise<StartSimulationResult> {
@@ -61,67 +63,75 @@ export class StartSimulation {
 
     await this.warehouseAccess.requireOwner(warehouseId, actorUserId);
 
-    const attempt = await this.lock.withLock<StartAttempt>(warehouseId, async (token) => {
-      const stored = await executeStoreOperation(this.logger, warehouseId, 'start', 'read', () =>
-        this.store.get(warehouseId),
-      );
+    const attempt = await this.lock.withLock<StartAttempt>(warehouseId, (token) =>
+      this.warehouseLock.withLock<StartAttempt>(warehouseId, async () => {
+        await this.warehouseAccess.requireOwner(warehouseId, actorUserId);
 
-      const current = await resolveSimulationRunHeartbeat(
-        this.store,
-        this.logger,
-        warehouseId,
-        token,
-        'start',
-        stored,
-      );
-
-      if (current?.status === 'running') {
-        await this.ensureRunner(current, token);
-
-        return { kind: 'started', run: current };
-      }
-
-      if (current && current.status !== 'paused') {
-        throw new SimulationInvalidTransitionError(warehouseId, 'start', current.status);
-      }
-
-      const next: RunningSimulationRun =
-        current?.status === 'paused'
-          ? {
-              id: current.id,
-              warehouseId: current.warehouseId,
-              status: 'running',
-              state: current.state,
-              executionId: this.ids.next(),
-              ownerInstanceId: this.ownerInstanceId,
-            }
-          : await this.createNewRun(input);
-
-      try {
-        const result = await executeStoreOperation(this.logger, warehouseId, 'start', 'write', () =>
-          this.store.compareAndSet(warehouseId, token, current, next),
+        const stored = await executeStoreOperation(this.logger, warehouseId, 'start', 'read', () =>
+          this.store.get(warehouseId),
         );
 
-        if (result !== 'applied') {
-          throw new SimulationStateConflictError(warehouseId, result);
+        const current = await resolveSimulationRunHeartbeat(
+          this.store,
+          this.logger,
+          warehouseId,
+          token,
+          'start',
+          stored,
+        );
+
+        if (current?.status === 'running') {
+          await this.ensureRunner(current, token);
+
+          return { kind: 'started', run: current };
         }
-      } catch (error: unknown) {
-        if (error instanceof SimulationStoreUnavailableError) {
-          return {
-            kind: 'uncertain',
-            run: next,
-            previous: current,
-            error,
-          };
+
+        if (current && current.status !== 'paused') {
+          throw new SimulationInvalidTransitionError(warehouseId, 'start', current.status);
         }
 
-        throw error;
-      }
+        const next: RunningSimulationRun =
+          current?.status === 'paused'
+            ? {
+                id: current.id,
+                warehouseId: current.warehouseId,
+                status: 'running',
+                state: current.state,
+                executionId: this.ids.next(),
+                ownerInstanceId: this.ownerInstanceId,
+              }
+            : await this.createNewRun(input);
 
-      await this.startRunner(next, token, current);
+        try {
+          const result = await executeStoreOperation(
+            this.logger,
+            warehouseId,
+            'start',
+            'write',
+            () => this.store.compareAndSet(warehouseId, token, current, next),
+          );
 
-      return { kind: 'started', run: next };
-    });
+          if (result !== 'applied') {
+            throw new SimulationStateConflictError(warehouseId, result);
+          }
+        } catch (error: unknown) {
+          if (error instanceof SimulationStoreUnavailableError) {
+            return {
+              kind: 'uncertain',
+              run: next,
+              previous: current,
+              error,
+            };
+          }
+
+          throw error;
+        }
+
+        await this.startRunner(next, token, current);
+
+        return { kind: 'started', run: next };
+      }),
+    );
 
     if (attempt.kind === 'started') {
       return this.toResult(attempt.run);

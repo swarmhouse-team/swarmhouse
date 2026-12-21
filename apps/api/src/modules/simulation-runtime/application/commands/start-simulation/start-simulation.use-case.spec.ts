@@ -6,6 +6,7 @@ import type { IdGenerator } from '../../../../../common/application/id-generator
 import type { LoggerPort } from '../../../../../common/application/logger.port';
 
 import type { WarehouseAccess } from '../../../../warehouse/application/warehouse-access';
+import type { WarehouseLifecycleLock } from '../../../../warehouse/application/ports/system/warehouse-lifecycle-lock';
 import type { GetWarehouseMap } from '../../../../warehouse/application/queries/get-warehouse-map/get-warehouse-map.use-case';
 import type { GetWarehouseMapResult } from '../../../../warehouse/application/queries/get-warehouse-map/get-warehouse-map.types';
 
@@ -22,18 +23,18 @@ import type {
   SimulationRun,
 } from '../../../domain/simulation-run';
 
-import { SimulationBusyError } from '../../errors/simulation-busy.error';
-import { SimulationInitializationError } from '../../errors/simulation-initialization.error';
-import { SimulationRunnerStartError } from '../../errors/simulation-runner-start.error';
-import { SimulationStateCorruptError } from '../../errors/simulation-state-corrupt.error';
-import { SimulationStoreUnavailableError } from '../../errors/simulation-store-unavailable.error';
+import {
+  SimulationBusyError,
+  SimulationInitializationError,
+  SimulationRunnerStartError,
+  SimulationStateCorruptError,
+  SimulationStoreUnavailableError,
+} from '../../errors';
 
+import type { SimulationRunnerPort, SimulationStateStore } from '../../ports';
+
+import { SimulationLockService } from '../../services';
 import { toSimulationInitConfig } from '../../mapping/warehouse-map.mapper';
-
-import type { SimulationRunnerPort } from '../../ports/simulation-runner.port';
-import type { SimulationStateStore } from '../../ports/simulation-state.store';
-
-import { SimulationLockService } from '../../services/simulation-lock.service';
 
 import { StartSimulation } from './start-simulation.use-case';
 
@@ -278,7 +279,23 @@ function setup(initial: SimulationRun | null = null) {
   } satisfies SimulationStateStore;
 
   const lock = new SimulationLockService(store, ids, logger);
+  const warehouseLockEnter = vi
+    .fn<(warehouseId: string) => Promise<void>>()
+    .mockResolvedValue(undefined);
 
+  const warehouseLockExit = vi.fn<(warehouseId: string) => void>();
+
+  const warehouseLock: WarehouseLifecycleLock = {
+    async withLock<T>(warehouseId: string, operation: () => Promise<T>): Promise<T> {
+      await warehouseLockEnter(warehouseId);
+
+      try {
+        return await operation();
+      } finally {
+        warehouseLockExit(warehouseId);
+      }
+    },
+  };
   const runner = makeRunner();
 
   function createUseCase(
@@ -295,6 +312,7 @@ function setup(initial: SimulationRun | null = null) {
       logger,
       ownerInstanceId,
       CONFIG,
+      warehouseLock,
     );
   }
 
@@ -304,6 +322,8 @@ function setup(initial: SimulationRun | null = null) {
     useCase,
     createUseCase,
     warehouseAccess,
+    warehouseLockEnter,
+    warehouseLockExit,
     getWarehouseMap,
     store,
     runner,
@@ -367,7 +387,16 @@ describe('StartSimulation', () => {
         status: 'running',
       });
 
-      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledExactlyOnceWith(
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(2);
+
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenNthCalledWith(
+        1,
+        WAREHOUSE_ID,
+        ACTOR_USER_ID,
+      );
+
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenNthCalledWith(
+        2,
         WAREHOUSE_ID,
         ACTOR_USER_ID,
       );
@@ -431,11 +460,14 @@ describe('StartSimulation', () => {
       const calls = [
         ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[0],
         ctx.store.tryAcquire.mock.invocationCallOrder[0],
+        ctx.warehouseLockEnter.mock.invocationCallOrder[0],
+        ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[1],
         ctx.store.get.mock.invocationCallOrder[0],
         ctx.getWarehouseMap.execute.mock.invocationCallOrder[0],
         vi.mocked(createSimulation).mock.invocationCallOrder[0],
         ctx.store.compareAndSet.mock.invocationCallOrder[0],
         ctx.runner.start.mock.invocationCallOrder[0],
+        ctx.warehouseLockExit.mock.invocationCallOrder[0],
         ctx.store.release.mock.invocationCallOrder[0],
       ];
 
@@ -522,7 +554,7 @@ describe('StartSimulation', () => {
         ctx.getCurrent(),
       );
 
-      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(2);
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(4);
       expect(ctx.getWarehouseMap.execute).toHaveBeenCalledTimes(1);
 
       expect(createSimulation).toHaveBeenCalledTimes(1);
@@ -704,9 +736,12 @@ describe('StartSimulation', () => {
         const calls = [
           ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[0],
           ctx.store.tryAcquire.mock.invocationCallOrder[0],
+          ctx.warehouseLockEnter.mock.invocationCallOrder[0],
+          ctx.warehouseAccess.requireOwner.mock.invocationCallOrder[1],
           ctx.store.get.mock.invocationCallOrder[0],
           ctx.store.hasActiveHeartbeat.mock.invocationCallOrder[0],
           ctx.store.compareAndSet.mock.invocationCallOrder[0],
+          ctx.warehouseLockExit.mock.invocationCallOrder[0],
           ctx.store.release.mock.invocationCallOrder[0],
         ];
         expect(calls.every((call) => call !== undefined)).toBe(true);
@@ -860,6 +895,77 @@ describe('StartSimulation', () => {
       expect(ctx.store.get).not.toHaveBeenCalled();
       expect(ctx.runner.start).not.toHaveBeenCalled();
       expect(ctx.store.release).not.toHaveBeenCalled();
+    });
+
+    it.each(['idle', 'paused', 'running'] as const)(
+      'rejects start from %s when the warehouse disappears before the PostgreSQL lock',
+      async (status) => {
+        const initial =
+          status === 'idle' ? null : status === 'paused' ? makePausedRun() : makeRunningRun();
+
+        const ctx = setup(initial);
+
+        vi.mocked(createSimulation).mockClear();
+
+        const error = new WarehouseNotFoundError({
+          warehouseId: WAREHOUSE_ID,
+        });
+
+        ctx.warehouseLockEnter.mockRejectedValueOnce(error);
+
+        await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+        expect(ctx.getCurrent()).toBe(initial);
+
+        expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(1);
+
+        expect(ctx.store.tryAcquire).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+
+        expect(ctx.warehouseLockEnter).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID);
+
+        expect(ctx.warehouseLockExit).not.toHaveBeenCalled();
+
+        expect(ctx.store.get).not.toHaveBeenCalled();
+        expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+        expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+        expect(createSimulation).not.toHaveBeenCalled();
+        expect(ctx.runner.start).not.toHaveBeenCalled();
+        expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+        expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
+      },
+    );
+
+    it('rechecks ownership after acquiring both locks', async () => {
+      const paused = makePausedRun();
+      const ctx = setup(paused);
+
+      vi.mocked(createSimulation).mockClear();
+
+      const error = new WarehouseForbiddenError();
+
+      ctx.warehouseAccess.requireOwner
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(error);
+
+      await expect(ctx.useCase.execute(INPUT)).rejects.toBe(error);
+
+      expect(ctx.getCurrent()).toBe(paused);
+
+      expect(ctx.warehouseAccess.requireOwner).toHaveBeenCalledTimes(2);
+
+      expect(ctx.warehouseLockEnter).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID);
+
+      expect(ctx.warehouseLockExit).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID);
+
+      expect(ctx.store.get).not.toHaveBeenCalled();
+      expect(ctx.store.compareAndSet).not.toHaveBeenCalled();
+      expect(ctx.getWarehouseMap.execute).not.toHaveBeenCalled();
+      expect(createSimulation).not.toHaveBeenCalled();
+      expect(ctx.runner.start).not.toHaveBeenCalled();
+      expect(ctx.runner.stop).not.toHaveBeenCalled();
+
+      expect(ctx.store.release).toHaveBeenCalledExactlyOnceWith(WAREHOUSE_ID, 'id-1');
     });
   });
 

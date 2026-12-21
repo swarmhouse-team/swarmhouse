@@ -27,6 +27,7 @@ import { SimulationStateStore } from '../../../src/modules/simulation-runtime/ap
 import { disconnectTestPrisma, getTestPrisma } from '../support/test-database';
 import { cleanWarehouseTables } from '../warehouse/clean-warehouse-tables';
 import { CqrsModule } from '@nestjs/cqrs';
+import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
 
 const REDIS_URL = process.env.SIMULATION_TEST_REDIS_URL;
 const REDIS_PREFIX = `simulation-http-test:${randomUUID()}:`;
@@ -104,7 +105,14 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
   afterEach(async () => {
     try {
       for (const warehouseId of warehouseIds) {
-        await authenticated().post(path(warehouseId, 'stop')).expect(200);
+        const warehouse = await getTestPrisma().warehouseRecord.findUnique({
+          where: { id: warehouseId },
+          select: { id: true },
+        });
+
+        if (warehouse) {
+          await authenticated().post(path(warehouseId, 'stop')).expect(200);
+        }
 
         expect(await store.get(warehouseId)).toBeNull();
       }
@@ -264,6 +272,134 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
     } finally {
       redis.disconnect();
     }
+  }
+
+  function warehousePath(warehouseId: string): string {
+    return `/api/warehouses/${warehouseId}`;
+  }
+
+  async function expectWarehousePresent(warehouseId: string): Promise<void> {
+    const warehouse = await getTestPrisma().warehouseRecord.findUnique({
+      where: { id: warehouseId },
+    });
+
+    const map = await getTestPrisma().warehouseMapRecord.findUnique({
+      where: { warehouseId },
+    });
+
+    expect(warehouse).not.toBeNull();
+    expect(map).not.toBeNull();
+  }
+
+  async function expectWarehouseDeleted(warehouseId: string): Promise<void> {
+    const warehouse = await getTestPrisma().warehouseRecord.findUnique({
+      where: { id: warehouseId },
+    });
+
+    const map = await getTestPrisma().warehouseMapRecord.findUnique({
+      where: { warehouseId },
+    });
+
+    expect(warehouse).toBeNull();
+    expect(map).toBeNull();
+    expect(await store.get(warehouseId)).toBeNull();
+  }
+
+  function createRedisClient(): Redis {
+    return new Redis(REDIS_URL!, {
+      lazyConnect: true,
+      connectTimeout: 2000,
+      commandTimeout: 2000,
+      retryStrategy: () => null,
+    });
+  }
+
+  function sendStartOrDelete(warehouseId: string, command: 'start' | 'delete') {
+    const owner = authenticated();
+
+    const pending =
+      command === 'start'
+        ? owner.post(path(warehouseId, 'start'))
+        : owner.delete(warehousePath(warehouseId));
+
+    return pending.then((response) => response);
+  }
+
+  function holdFirstSimulationRead(warehouseId: string) {
+    const read = store.get.bind(store);
+    const transaction = app.get(PrismaTransaction);
+
+    let entered = false;
+    let blockerPid: number | undefined;
+    let release!: () => void;
+
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const spy = vi.spyOn(store, 'get').mockImplementation(async (id) => {
+      const current = await read(id);
+
+      if (id === warehouseId && !entered) {
+        expect(transaction.isActive).toBe(true);
+
+        const rows = await transaction.db.$queryRaw<{ pid: number }[]>`
+        SELECT pg_backend_pid() AS pid
+      `;
+
+        blockerPid = rows[0]?.pid;
+        entered = true;
+
+        await gate;
+      }
+
+      return current;
+    });
+
+    return {
+      async waitUntilEntered(): Promise<void> {
+        await vi.waitFor(
+          () => {
+            expect(entered).toBe(true);
+          },
+          { timeout: 2_000, interval: 20 },
+        );
+      },
+
+      getBlockerPid(): number {
+        if (blockerPid === undefined) {
+          throw new Error('Expected PostgreSQL transaction PID');
+        }
+
+        return blockerPid;
+      },
+
+      release,
+
+      restore(): void {
+        spy.mockRestore();
+      },
+    };
+  }
+
+  async function waitForPostgresLockWait(blockerPid: number): Promise<void> {
+    await vi.waitFor(
+      async () => {
+        const rows = await getTestPrisma().$queryRaw<{ waiting: boolean }[]>`
+        SELECT EXISTS (
+          SELECT 1
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR UPDATE%'
+            AND ${blockerPid}::integer = ANY(pg_blocking_pids(pid))
+        ) AS waiting
+      `;
+
+        expect(rows[0]?.waiting).toBe(true);
+      },
+      { timeout: 2_000, interval: 25 },
+    );
   }
 
   it('starts, pauses, resumes, stops and starts a new simulation', async () => {
@@ -762,6 +898,295 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
       redis.disconnect();
     }
   });
+
+  it('deletes an idle warehouse and its map', async () => {
+    const { warehouseId } = await createWarehouse();
+    const owner = authenticated();
+
+    expect(await store.get(warehouseId)).toBeNull();
+
+    await owner.delete(warehousePath(warehouseId)).expect(204);
+
+    await expectWarehouseDeleted(warehouseId);
+
+    await owner.post(path(warehouseId, 'start')).expect(404);
+
+    expect(await store.get(warehouseId)).toBeNull();
+  });
+
+  it.each(['running', 'paused', 'error', 'interrupted'] as const)(
+    'rejects deleting a warehouse with a %s simulation until Stop',
+    async (status) => {
+      const { warehouseId } = await createWarehouse();
+      const owner = authenticated();
+
+      await owner.post(path(warehouseId, 'start')).expect(200);
+
+      if (status === 'paused') {
+        await owner.post(path(warehouseId, 'pause')).expect(200);
+      }
+
+      if (status === 'error' || status === 'interrupted') {
+        await withWarehouseLock(warehouseId, async (token) => {
+          const running = await readRunning(warehouseId);
+
+          if (status === 'interrupted') {
+            await expireHeartbeat(warehouseId);
+          }
+
+          const next =
+            status === 'error'
+              ? {
+                  id: running.id,
+                  warehouseId,
+                  status: 'error' as const,
+                  state: running.state,
+                  error: {
+                    code: 'ENGINE_EXCEPTION',
+                    message: 'Test engine error',
+                    tick: running.state.tick + 1,
+                  },
+                }
+              : {
+                  id: running.id,
+                  warehouseId,
+                  status: 'interrupted' as const,
+                  state: running.state,
+                };
+
+          expect(await store.compareAndSet(warehouseId, token, running, next)).toBe('applied');
+        });
+      }
+
+      const before = await store.get(warehouseId);
+
+      if (before?.status !== status) {
+        throw new Error(`Expected ${status} simulation`);
+      }
+
+      const rejected = await owner.delete(warehousePath(warehouseId)).expect(409);
+
+      expect(apiErrorSchema.parse(rejected.body)).toMatchObject({
+        code: 'WAREHOUSE_SIMULATION_ACTIVE',
+        message: 'Stop the simulation before deleting the warehouse',
+      });
+
+      await expectWarehousePresent(warehouseId);
+
+      if (before.status === 'running') {
+        const after = await readRunning(warehouseId);
+
+        expect(after.id).toBe(before.id);
+        expect(after.executionId).toBe(before.executionId);
+
+        await waitForTick(warehouseId, after.state.tick);
+      } else {
+        expect(await store.get(warehouseId)).toEqual(before);
+      }
+
+      await owner.post(path(warehouseId, 'stop')).expect(200);
+
+      expect(await store.get(warehouseId)).toBeNull();
+
+      await owner.delete(warehousePath(warehouseId)).expect(204);
+
+      await expectWarehouseDeleted(warehouseId);
+
+      await owner.post(path(warehouseId, 'start')).expect(404);
+    },
+  );
+
+  it('does not delete a warehouse with corrupt simulation state until Stop', async () => {
+    const { warehouseId } = await createWarehouse();
+    const owner = authenticated();
+
+    const redis = createRedisClient();
+    const runKey = `${REDIS_PREFIX}warehouse:${warehouseId}:run`;
+    const corruptRaw = '{invalid-json';
+
+    try {
+      await redis.connect();
+
+      await withWarehouseLock(warehouseId, async () => {
+        expect(await redis.set(runKey, corruptRaw)).toBe('OK');
+      });
+
+      const rejected = await owner.delete(warehousePath(warehouseId)).expect(500);
+
+      expect(apiErrorSchema.parse(rejected.body).code).not.toBe('SIMULATION_STATE_CORRUPT');
+
+      expect(await redis.get(runKey)).toBe(corruptRaw);
+
+      await expectWarehousePresent(warehouseId);
+
+      await owner.post(path(warehouseId, 'stop')).expect(200);
+
+      expect(await redis.get(runKey)).toBeNull();
+
+      await owner.delete(warehousePath(warehouseId)).expect(204);
+
+      await expectWarehouseDeleted(warehouseId);
+    } finally {
+      redis.disconnect();
+    }
+  });
+
+  it.each(['start', 'delete'] as const)(
+    'serializes concurrent Start and Delete when %s acquires the lock first',
+    async (firstCommand) => {
+      const { warehouseId } = await createWarehouse();
+
+      const secondCommand = firstCommand === 'start' ? 'delete' : 'start';
+
+      const gate = holdFirstSimulationRead(warehouseId);
+
+      const acquire = store.tryAcquire.bind(store);
+
+      let contended = false;
+
+      const acquireSpy = vi.spyOn(store, 'tryAcquire').mockImplementation(async (id, token) => {
+        const acquired = await acquire(id, token);
+
+        if (id === warehouseId && !acquired) {
+          contended = true;
+        }
+
+        return acquired;
+      });
+
+      const first = sendStartOrDelete(warehouseId, firstCommand);
+
+      let second: ReturnType<typeof sendStartOrDelete> | undefined;
+
+      try {
+        await gate.waitUntilEntered();
+
+        second = sendStartOrDelete(warehouseId, secondCommand);
+
+        // Ensure the second request has passed its initial access check
+        // and attempted to acquire the Redis lock.
+        await vi.waitFor(
+          () => {
+            expect(contended).toBe(true);
+          },
+          { timeout: 2_000, interval: 20 },
+        );
+
+        gate.release();
+
+        const [firstResponse, secondResponse] = await Promise.all([first, second]);
+
+        if (firstCommand === 'start') {
+          expect(firstResponse.status).toBe(200);
+          expect(secondResponse.status).toBe(409);
+
+          expect(apiErrorSchema.parse(secondResponse.body).code).toBe(
+            'WAREHOUSE_SIMULATION_ACTIVE',
+          );
+
+          const started = startSimulationResponseSchema.parse(firstResponse.body);
+
+          const running = await readRunning(warehouseId);
+
+          expect(running.id).toBe(started.runId);
+
+          await expectWarehousePresent(warehouseId);
+
+          await waitForTick(warehouseId, running.state.tick);
+        } else {
+          expect(firstResponse.status).toBe(204);
+          expect(secondResponse.status).toBe(404);
+
+          expect(apiErrorSchema.parse(secondResponse.body).code).toBe('WAREHOUSE_NOT_FOUND');
+
+          await expectWarehouseDeleted(warehouseId);
+
+          await wait(TICK_INTERVAL_MS * 3);
+
+          expect(await store.get(warehouseId)).toBeNull();
+        }
+      } finally {
+        gate.release();
+
+        await Promise.allSettled(second ? [first, second] : [first]);
+
+        acquireSpy.mockRestore();
+        gate.restore();
+      }
+    },
+    10_000,
+  );
+
+  it('prevents Start from creating a simulation when the Delete Redis lock expires before commit', async () => {
+    const { warehouseId } = await createWarehouse();
+
+    const redis = createRedisClient();
+
+    await redis.connect();
+
+    const lockKey = `${REDIS_PREFIX}warehouse:${warehouseId}:lock`;
+
+    const gate = holdFirstSimulationRead(warehouseId);
+
+    const deletion = sendStartOrDelete(warehouseId, 'delete');
+
+    let starting: ReturnType<typeof sendStartOrDelete> | undefined;
+
+    try {
+      await gate.waitUntilEntered();
+
+      const originalToken = await redis.get(lockKey);
+
+      expect(originalToken).not.toBeNull();
+
+      // Expire only this test warehouse's Redis lock while Delete
+      // still holds the PostgreSQL row lock.
+      expect(await redis.pexpire(lockKey, 1)).toBe(1);
+
+      await vi.waitFor(
+        async () => {
+          expect(await redis.get(lockKey)).toBeNull();
+        },
+        { timeout: 2_000, interval: 20 },
+      );
+
+      starting = sendStartOrDelete(warehouseId, 'start');
+
+      // Start can acquire Redis, but must wait for Delete in PostgreSQL.
+      await waitForPostgresLockWait(gate.getBlockerPid());
+
+      const newToken = await redis.get(lockKey);
+
+      expect(newToken).not.toBeNull();
+      expect(newToken).not.toBe(originalToken);
+
+      expect(await store.get(warehouseId)).toBeNull();
+
+      gate.release();
+
+      const [deleteResponse, startResponse] = await Promise.all([deletion, starting]);
+
+      expect(deleteResponse.status).toBe(204);
+      expect(startResponse.status).toBe(404);
+
+      expect(apiErrorSchema.parse(startResponse.body).code).toBe('WAREHOUSE_NOT_FOUND');
+
+      await expectWarehouseDeleted(warehouseId);
+
+      await wait(TICK_INTERVAL_MS * 3);
+
+      expect(await store.get(warehouseId)).toBeNull();
+      expect(await redis.get(lockKey)).toBeNull();
+      expect(await redis.get(`${REDIS_PREFIX}warehouse:${warehouseId}:heartbeat`)).toBeNull();
+    } finally {
+      gate.release();
+
+      await Promise.allSettled(starting ? [deletion, starting] : [deletion]);
+
+      gate.restore();
+      redis.disconnect();
+    }
+  }, 10_000);
 
   it('allows only the warehouse owner to control the simulation', async () => {
     const { warehouseId } = await createWarehouse();

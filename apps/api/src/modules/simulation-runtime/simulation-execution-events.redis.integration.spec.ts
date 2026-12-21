@@ -166,6 +166,11 @@ function makeInstance(prefix: string, ownerInstanceId: string) {
     logger,
     ownerInstanceId,
     ENGINE_CONFIG,
+    {
+      async withLock<T>(_warehouseId: string, operation: () => Promise<T>): Promise<T> {
+        return operation();
+      },
+    },
   );
 
   return {

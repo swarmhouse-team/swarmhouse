@@ -8,7 +8,7 @@ import type { SimulationLifecycleCommand } from '../errors/simulation-invalid-tr
 export async function executeStoreOperation<T>(
   logger: LoggerPort,
   warehouseId: string,
-  command: SimulationLifecycleCommand,
+  command: SimulationLifecycleCommand | 'delete',
   operation: 'read' | 'heartbeat' | 'write',
   execute: () => Promise<T>,
 ): Promise<T> {
