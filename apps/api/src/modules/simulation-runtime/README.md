@@ -41,7 +41,29 @@ Swagger: <http://localhost:3001/api/docs> (при стандартном `API_PO
 | `POST /pause`   | Приостановить с сохранением состояния | `{ warehouseId, runId, status: 'paused' }`  |
 | `POST /stop`    | Остановить и удалить состояние        | `{ warehouseId, status: 'idle' }`           |
 
-Повторный Start в `running`, Pause в `paused` и Stop в `idle` не изменяют жизненный цикл. Start после Pause сохраняет `runId`; Start после Stop создаёт новый запуск на актуальной карте. Недопустимые переходы возвращают `409`. Недоступный Redis — `503`. Полные переходы и коды ошибок приведены в [ARCHITECTURE.md](./ARCHITECTURE.md#http-api-и-ошибки).
+Повторный Start в `running` при активном heartbeat,
+Pause в `paused` и Stop в `idle` не изменяют жизненный цикл.
+Start после Pause сохраняет `runId`; Start после Stop
+создаёт новый запуск на актуальной карте.
+
+При обнаружении отсутствующего heartbeat исполнение
+переходит в `interrupted`. Для выхода из `error` или
+`interrupted` необходимо выполнить Stop, затем Start.
+Stop также позволяет владельцу безопасно сбросить
+подтверждённо повреждённое состояние.
+
+Недопустимые переходы возвращают `409`.
+Недоступный Redis — `503`.
+
+Удаление склада (`DELETE /api/warehouses/:warehouseId`)
+разрешено только в `idle`. При незавершённой симуляции
+возвращается `409 WAREHOUSE_SIMULATION_ACTIVE`.
+Если состояние нельзя достоверно прочитать, удаление
+также запрещено. Успешное удаление возвращает `204`.
+
+Полные переходы и коды ошибок приведены в
+[ARCHITECTURE.md](./ARCHITECTURE.md#http-api-и-ошибки)
+и Swagger.
 
 ## Тестирование
 

@@ -28,6 +28,8 @@ import { disconnectTestPrisma, getTestPrisma } from '../support/test-database';
 import { cleanWarehouseTables } from '../warehouse/clean-warehouse-tables';
 import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { cleanupOpenApiDoc } from 'nestjs-zod';
 
 const REDIS_URL = process.env.SIMULATION_TEST_REDIS_URL;
 const REDIS_PREFIX = `simulation-http-test:${randomUUID()}:`;
@@ -401,6 +403,166 @@ describe.skipIf(!REDIS_URL)('simulation HTTP integration', () => {
       { timeout: 2_000, interval: 25 },
     );
   }
+
+  it('documents lifecycle transitions and warehouse deletion errors in OpenAPI', () => {
+    const doc = cleanupOpenApiDoc(
+      SwaggerModule.createDocument(app, new DocumentBuilder().addBearerAuth().build()),
+    );
+
+    const warehousePath = '/api/warehouses/{warehouseId}';
+    const simulationPath = `${warehousePath}/simulation`;
+
+    const start = doc.paths[`${simulationPath}/start`]?.post;
+    const pause = doc.paths[`${simulationPath}/pause`]?.post;
+    const stop = doc.paths[`${simulationPath}/stop`]?.post;
+    const remove = doc.paths[warehousePath]?.delete;
+
+    expect(start).toBeDefined();
+    expect(pause).toBeDefined();
+    expect(stop).toBeDefined();
+    expect(remove).toBeDefined();
+
+    const commonErrors = ['400', '401', '403', '404', '409', '500', '503'];
+
+    for (const operation of [start, pause, stop]) {
+      expect(operation?.responses['200']).toBeDefined();
+
+      for (const status of commonErrors) {
+        expect(operation?.responses[status]).toMatchObject({
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/SimulationApiErrorDto',
+              },
+            },
+          },
+        });
+      }
+    }
+
+    expect(start?.responses['422']).toMatchObject({
+      description: expect.stringContaining('SIMULATION_INITIALIZATION_FAILED'),
+      content: {
+        'application/json': {
+          schema: {
+            $ref: '#/components/schemas/SimulationApiErrorDto',
+          },
+        },
+      },
+    });
+
+    expect(remove?.responses['204']).toBeDefined();
+
+    for (const status of commonErrors) {
+      expect(remove?.responses[status]).toMatchObject({
+        content: {
+          'application/json': {
+            schema: {
+              $ref: '#/components/schemas/WarehouseApiErrorDto',
+            },
+          },
+        },
+      });
+    }
+
+    expect(doc.components?.schemas?.SimulationApiErrorDto).toMatchObject({
+      properties: {
+        code: expect.any(Object),
+        message: expect.any(Object),
+      },
+    });
+
+    expect(doc.components?.schemas?.WarehouseApiErrorDto).toMatchObject({
+      properties: {
+        code: expect.any(Object),
+        message: expect.any(Object),
+      },
+    });
+
+    // Start transitions.
+
+    for (const transition of [
+      'idle → running',
+      'paused → running',
+      'running → running',
+      'error → running',
+      'interrupted → running',
+    ]) {
+      expect(start?.description).toContain(transition);
+    }
+
+    expect(start?.description).toContain('Forbidden transitions');
+    expect(start?.description).toContain('first call Stop');
+    expect(start?.description).toContain('active heartbeat');
+
+    // Pause transitions.
+
+    for (const transition of [
+      'running → paused',
+      'paused → paused',
+      'idle → paused',
+      'error → paused',
+      'interrupted → paused',
+    ]) {
+      expect(pause?.description).toContain(transition);
+    }
+
+    expect(pause?.description).toContain('Forbidden transitions');
+
+    // Stop transitions.
+
+    for (const transition of [
+      'running → idle',
+      'paused → idle',
+      'error → idle',
+      'interrupted → idle',
+      'idle → idle',
+    ]) {
+      expect(stop?.description).toContain(transition);
+    }
+
+    expect(stop?.description).toContain('safely resets confirmed corrupt simulation state');
+
+    // Simulation conflict codes.
+
+    for (const operation of [start, pause, stop]) {
+      for (const code of ['SIMULATION_BUSY', 'SIMULATION_STATE_CONFLICT']) {
+        expect(operation?.responses['409']).toMatchObject({
+          description: expect.stringContaining(code),
+        });
+      }
+
+      expect(operation?.responses['503']).toMatchObject({
+        description: expect.stringContaining('SERVICE_UNAVAILABLE'),
+      });
+    }
+
+    for (const operation of [start, pause]) {
+      expect(operation?.responses['409']).toMatchObject({
+        description: expect.stringContaining('SIMULATION_INVALID_TRANSITION'),
+      });
+    }
+
+    expect(stop?.responses['409']).not.toMatchObject({
+      description: expect.stringContaining('SIMULATION_INVALID_TRANSITION'),
+    });
+
+    // Warehouse deletion.
+
+    expect(remove?.description).toContain('only when the simulation is idle');
+
+    expect(remove?.description).toContain('running, paused, in error, or interrupted');
+
+    for (const code of ['WAREHOUSE_SIMULATION_ACTIVE', 'SIMULATION_BUSY']) {
+      expect(remove?.responses['409']).toMatchObject({
+        description: expect.stringContaining(code),
+      });
+    }
+
+    expect(remove?.responses['503']).toMatchObject({
+      description: expect.stringContaining('SERVICE_UNAVAILABLE'),
+    });
+  });
 
   it('starts, pauses, resumes, stops and starts a new simulation', async () => {
     const { warehouseId, mapId } = await createWarehouse();
