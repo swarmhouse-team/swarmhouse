@@ -1,4 +1,4 @@
-import { lockTaskOrder, compactTaskOrder } from '../task-order';
+import { lockTaskOrder } from '../task-order';
 import type { ListTasksQuery } from '@robots/shared';
 import type { PrismaTransaction } from '../../../../../common/infrastructure/prisma-transaction';
 import type { TaskRecord } from '../../../../../generated/prisma/client';
@@ -30,38 +30,45 @@ export class PrismaTaskRepository implements TaskRepository {
     const row = await this.tx.db.taskRecord.create({ data: toTaskRow(task, position) });
     return toTaskResponse(row);
   }
-  async reorder(warehouseId: string, taskIds: string[]) {
+  async reorder(warehouseId: string, taskIds: string[], offset?: number) {
     await lockTaskOrder(this.tx, warehouseId);
-    const rows = await this.tx.db.taskRecord.findMany({
-      where: { warehouseId },
-      orderBy: { position: 'asc' },
-    });
-    const byId = new Map(rows.map((row) => [row.id, row]));
+    // Offset counts rows, not position values. Preserve the occupied slots, including gaps.
+    const { items, total } = await this.readQueue(
+      warehouseId,
+      offset ?? 0,
+      offset === undefined ? null : taskIds.length,
+    );
+    const byId = new Map(items.map((item) => [item.id, item]));
     if (
-      rows.length !== taskIds.length ||
-      new Set(taskIds).size !== rows.length ||
+      items.length !== taskIds.length ||
+      new Set(taskIds).size !== items.length ||
       taskIds.some((id) => !byId.has(id))
     )
       return null;
-    const changed = rows.some((row, index) => row.id !== taskIds[index]);
+    const positions = items.map((item) => item.position);
+    const changed = items.some((item, index) => item.id !== taskIds[index]);
     if (changed) {
       await this.tx.db.$executeRaw`
- UPDATE tasks AS t SET position=desired.ord-1
- FROM unnest(${taskIds}::uuid[]) WITH ORDINALITY AS desired(id,ord)
- WHERE t.warehouse_id=${warehouseId}::uuid AND t.id=desired.id AND t.position<>desired.ord-1`;
+        UPDATE tasks AS t SET position = desired.position
+        FROM unnest(${taskIds}::uuid[], ${positions}::int[]) AS desired(id, position)
+        WHERE t.warehouse_id = ${warehouseId}::uuid AND t.id = desired.id
+          AND t.position <> desired.position`;
     }
     return {
       changed,
-      items: taskIds.map((id, position) => ({ ...toTaskResponse(byId.get(id)!), position })),
+      total,
+      items: taskIds.map((id, index) => ({ ...byId.get(id)!, position: positions[index]! })),
     };
   }
   async delete(warehouseId: string, id: string) {
     await lockTaskOrder(this.tx, warehouseId);
     const result = await this.tx.db.taskRecord.deleteMany({ where: { warehouseId, id } });
-    if (result.count) await compactTaskOrder(this.tx, warehouseId);
     return result.count === 1;
   }
   async list(warehouseId: string, { limit, offset }: ListTasksQuery) {
+    return this.readQueue(warehouseId, offset, limit);
+  }
+  private async readQueue(warehouseId: string, offset: number, limit: number | null) {
     // One statement gives the count and page the same READ COMMITTED snapshot, even past the last page.
     const rows = await this.tx.db.$queryRaw<TaskPageRow[]>`
  SELECT counts.total, p.id, p.position, p.warehouse_id AS "warehouseId",

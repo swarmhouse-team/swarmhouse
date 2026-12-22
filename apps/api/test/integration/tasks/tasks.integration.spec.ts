@@ -263,7 +263,7 @@ describe('Task use cases', () => {
       expect(result.snapshot.stations.some((s) => s.id === fromStationId)).toBe(false);
       expect(publish).not.toHaveBeenCalled();
     });
-    expect(await list.execute(page)).toEqual({ items: [{ ...keep.task, position: 0 }], total: 1 });
+    expect(await list.execute(page)).toEqual({ items: [keep.task], total: 1 });
     expect(publish.mock.calls.map((c) => c[1])).toEqual([
       'task.deleted',
       'task.deleted',
@@ -515,7 +515,7 @@ describe('Task use cases', () => {
       });
       await expect(pending).resolves.toBe(409);
     });
-    it('persists queue order, appends, compacts and publishes only actual changes', async () => {
+    it('persists queue order, appends, preserves gaps and publishes only actual changes', async () => {
       const client = request(app.getHttpServer());
       const put = (taskIds: string[]) =>
         client
@@ -537,7 +537,7 @@ describe('Task use cases', () => {
       await put(ids).expect(200, expected);
       await put(ids).expect(200, expected);
       expect(publish.mock.calls).toEqual([
-        [warehouseId, events.taskReordered, { warehouseId, taskIds: ids }],
+        [warehouseId, events.taskReordered, { warehouseId, taskIds: ids, positions: [0, 1] }],
       ]);
       await client.get(url).set('Authorization', auth('observer')).expect(200, expected);
       const { task: z } = await create.execute({ ...input, idempotencyKey: 'z' });
@@ -547,9 +547,78 @@ describe('Task use cases', () => {
         .set('Authorization', auth())
         .expect(204);
       expect(await list.execute({ ...page, offset: 1 })).toEqual({
-        items: [{ ...z, position: 1 }],
+        items: [z],
         total: 2,
       });
+    });
+    it('swaps two tasks on the first 100-row page without sending the 101st', async () => {
+      const rows = Array.from({ length: 101 }, (_, position) => ({
+        id: randomUUID(),
+        warehouseId,
+        position,
+        fromStationId,
+        toStationId,
+        fromStationName: 'Source',
+        toStationName: 'Target',
+        createdBy: 'owner',
+        idempotencyKey: 'page-' + position,
+      }));
+      await getTestPrisma().taskRecord.createMany({ data: rows });
+      const client = request(app.getHttpServer());
+      const ids = rows.slice(0, 100).map((row) => row.id);
+
+      [ids[0], ids[99]] = [ids[99]!, ids[0]!];
+
+      const response = await client
+        .put(url + '/order')
+        .set('Authorization', auth())
+        .send({ taskIds: ids, offset: 0 })
+        .expect(200);
+      expect(response.body.total).toBe(101);
+      expect(response.body.items.map((item: { id: string }) => item.id)).toEqual(ids);
+      expect((await list.execute({ ...page, offset: 100 })).items[0]).toMatchObject({
+        id: rows[100]!.id,
+        position: 100,
+      });
+    });
+    it('reorders only a loaded page, even after deletions leave position gaps', async () => {
+      const client = request(app.getHttpServer());
+      const tasks = [];
+      for (let n = 0; n < 5; n++)
+        tasks.push((await create.execute({ ...input, idempotencyKey: 'task-' + n })).task);
+      const [x, y, z, w, v] = tasks;
+      await client
+        .delete(url + '/' + z!.id)
+        .set('Authorization', auth())
+        .expect(204);
+      const tail = await create.execute({ ...input, idempotencyKey: 'tail' });
+      expect(tail.task.position).toBe(5);
+      publish.mockClear();
+      const put = (offset: number, taskIds: string[]) =>
+        client
+          .put(url + '/order')
+          .set('Authorization', auth())
+          .send({ taskIds, offset });
+      const taskIds = [w!.id, y!.id];
+      await put(0, taskIds).expect(409);
+      await put(1, taskIds).expect(200, {
+        items: [
+          { ...w, position: 1 },
+          { ...y, position: 3 },
+        ],
+        total: 5,
+      });
+      expect(publish.mock.calls).toEqual([
+        [warehouseId, events.taskReordered, { warehouseId, offset: 1, taskIds, positions: [1, 3] }],
+      ]);
+      await put(0, [w!.id, x!.id]).expect(200);
+      expect((await list.execute({ ...page, limit: 10 })).items).toEqual([
+        { ...w, position: 0 },
+        { ...x, position: 1 },
+        { ...y, position: 3 },
+        v,
+        tail.task,
+      ]);
     });
     it('rejects unauthorized, duplicate, stale and foreign orders without changing tasks', async () => {
       const client = request(app.getHttpServer());

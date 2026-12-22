@@ -5,6 +5,7 @@ SWARMHOUSE-38 needs a warehouse-level plan of robot deliveries before a simulati
 ## What Changes
 
 - Add a task API, persistence and warehouse-room events.
+- SWARMHOUSE-69 replaces newest-first listing with a persistent queue. Owners can reorder the whole queue or just a loaded page. Deletions preserve other tasks' positions.
 - Require confirmation before removing stations with planned tasks.
 - Limit the change to backend behavior and shared API contracts.
 

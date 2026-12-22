@@ -88,5 +88,7 @@ export type TaskCreatedEvent = z.infer<typeof taskCreatedEventSchema>;
 export const taskDeletedEventSchema = z.strictObject({ warehouseId: z.uuid(), taskId: z.uuid() });
 export type TaskDeletedEvent = z.infer<typeof taskDeletedEventSchema>;
 
-export const taskReorderedEventSchema = reorderTasksRequestSchema.extend({ warehouseId: z.uuid() });
+export const taskReorderedEventSchema = reorderTasksRequestSchema
+  .safeExtend({ warehouseId: z.uuid(), positions: z.array(z.int().nonnegative()) })
+  .refine((e) => e.positions.length === e.taskIds.length);
 export type TaskReorderedEvent = z.infer<typeof taskReorderedEventSchema>;

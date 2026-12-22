@@ -16,16 +16,23 @@ export class ReorderTasks {
     warehouseId,
     actorUserId,
     taskIds,
+    offset,
   }: ReorderTasksRequest & {
     warehouseId: string;
     actorUserId: string;
   }): Promise<ReorderTasksResponse> {
     return this.tx.run(async () => {
       await this.access.requireOwner(warehouseId, actorUserId);
-      const result = await this.tasks.reorder(warehouseId, taskIds);
+      const result = await this.tasks.reorder(warehouseId, taskIds, offset);
       if (!result) throw new TaskOrderConflictError();
-      if (result.changed) this.notifier.reordered({ warehouseId, taskIds });
-      return { items: result.items, total: result.items.length };
+      if (result.changed)
+        this.notifier.reordered({
+          warehouseId,
+          taskIds,
+          ...(offset === undefined ? {} : { offset }),
+          positions: result.items.map((t) => t.position),
+        });
+      return { items: result.items, total: result.total };
     });
   }
 }

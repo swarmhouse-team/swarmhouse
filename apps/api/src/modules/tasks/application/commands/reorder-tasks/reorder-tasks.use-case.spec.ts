@@ -8,7 +8,7 @@ const task = validTasks[0]!;
 const input = { warehouseId: task.warehouseId, actorUserId: 'owner', taskIds: [task.id] };
 function setup() {
   const requireOwner = vi.fn().mockResolvedValue(undefined);
-  const reorder = vi.fn().mockResolvedValue({ items: [task], changed: true });
+  const reorder = vi.fn().mockResolvedValue({ items: [task], total: 1, changed: true });
   const reordered = vi.fn();
   const tx = new FakeTransaction(createRecordingLogger().logger);
   const command = new ReorderTasks({ requireOwner }, tx, { reorder }, { reordered });
@@ -36,5 +36,6 @@ it('returns the ordered list and schedules a single event', async () => {
   expect(reordered).toHaveBeenCalledWith({
     warehouseId: input.warehouseId,
     taskIds: input.taskIds,
+    positions: [0],
   });
 });

@@ -1,4 +1,4 @@
-import { lockTaskOrder, compactTaskOrder } from '../task-order';
+import { lockTaskOrder } from '../task-order';
 import { createHash } from 'node:crypto';
 import {
   CommandHandler,
@@ -42,7 +42,6 @@ export class ReleaseStationReferencesHandler implements ICommandHandler<ReleaseS
  DELETE FROM tasks WHERE warehouse_id = ${warehouseId}::uuid
  AND (from_station_id = ${stationId}::uuid OR to_station_id = ${stationId}::uuid)
  RETURNING id`;
-    if (rows.length) await compactTaskOrder(this.tx, warehouseId);
     for (const { id: taskId } of rows) {
       this.notifier.deleted({ warehouseId, taskId });
     }

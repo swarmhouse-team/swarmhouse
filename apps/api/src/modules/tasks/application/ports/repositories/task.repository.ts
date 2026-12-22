@@ -8,6 +8,7 @@ export abstract class TaskRepository {
   abstract reorder(
     warehouseId: string,
     taskIds: string[],
-  ): Promise<{ changed: boolean; items: Task[] } | null>;
+    offset?: number,
+  ): Promise<({ changed: boolean } & ListTasksResponse) | null>;
   abstract list(warehouseId: string, page: ListTasksQuery): Promise<ListTasksResponse>;
 }

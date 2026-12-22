@@ -26,6 +26,17 @@ describe('task contracts', () => {
     expect(reorderTasksRequestSchema.safeParse({ taskIds: ['bad'] }).success).toBe(false);
     expect(taskSchema.safeParse({ ...task, position: -1 }).success).toBe(false);
   });
+  it('distinguishes a complete queue from an explicit page', () => {
+    expect(reorderTasksRequestSchema.parse({ taskIds: [id], offset: 0 }).offset).toBe(0);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds: [id], offset: -1 }).success).toBe(false);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds: [], offset: 0 }).success).toBe(false);
+    const taskIds = Array.from(
+      { length: 101 },
+      (_, n) => '11111111-1111-4111-8111-' + String(n).padStart(12, '0'),
+    );
+    expect(reorderTasksRequestSchema.safeParse({ taskIds, offset: 0 }).success).toBe(false);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds }).success).toBe(true);
+  });
   it('accepts planned tasks and both event payloads', () => {
     expect(taskCreatedEventSchema.parse(task)).toEqual(task);
     expect(taskDeletedEventSchema.parse({ warehouseId, taskId: id })).toEqual({

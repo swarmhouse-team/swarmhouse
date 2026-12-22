@@ -15,8 +15,13 @@ export class SocketIoTaskNotifier implements TaskNotifier {
     private readonly tx: Transaction,
     private readonly publisher: WarehouseRoomPublisher,
   ) {}
-  reordered({ warehouseId, taskIds }: TaskReorderedEvent) {
-    const payload = { warehouseId: warehouseId.toLowerCase(), taskIds: [...taskIds] };
+  reordered({ warehouseId, taskIds, positions, ...scope }: TaskReorderedEvent) {
+    const payload = {
+      warehouseId: warehouseId.toLowerCase(),
+      taskIds: [...taskIds],
+      positions: [...positions],
+      ...scope,
+    };
     this.tx.afterCommit('tasks.realtime.publish_failed', () =>
       this.publisher.publish(payload.warehouseId, events.taskReordered, payload),
     );

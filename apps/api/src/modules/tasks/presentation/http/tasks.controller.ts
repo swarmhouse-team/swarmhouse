@@ -109,11 +109,15 @@ export class TasksController {
 
   @Put('order')
   @ApiOperation({
-    summary: 'Replace the complete task order',
-    description: 'Supply every task ID exactly once, in queue order. Positions start at zero.',
+    summary: 'Reorder the complete task queue or a page',
+    description:
+      'Omit offset for the full queue. For a page, supply its zero-based GET offset and 1–100 IDs in desired order. The IDs must match that window. Positions may have gaps.',
   })
   @ApiBody({ type: ReorderTasksDto })
-  @ApiOkResponse({ type: TaskListDto, description: 'Full ordered queue' })
+  @ApiOkResponse({
+    type: TaskListDto,
+    description: 'Reordered items and total warehouse task count',
+  })
   @ApiBadRequestResponse({ type: TaskApiErrorDto, description: 'Invalid or duplicate task IDs' })
   @ApiForbiddenResponse({ type: TaskApiErrorDto, description: 'Owner role required' })
   @ApiNotFoundResponse({ type: TaskApiErrorDto, description: 'Warehouse not found' })
@@ -130,12 +134,13 @@ export class TasksController {
       actorUserId,
       warehouseId: params.id,
       taskIds: body.taskIds,
+      offset: body.offset,
     });
   }
   @Get()
   @ApiOperation({
     summary: 'List planned tasks',
-    description: 'Owners and observers. Queue order, ascending by zero-based position.',
+    description: 'Owners and observers. Queue order, ascending by position (gaps allowed).',
   })
   @ApiOkResponse({ type: TaskListDto, description: 'One page and the total number of tasks' })
   @ApiBadRequestResponse({
