@@ -1,20 +1,10 @@
 import { resolve } from 'node:path';
 
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vitest/config';
-
-// SVG в тестах отдаём React-заглушкой: SVGR работает только в сборке Next.
-const svgStubPlugin = (): Plugin => ({
-  name: 'svg-stub',
-  enforce: 'pre',
-  resolveId(source) {
-    if (source.endsWith('.svg')) return resolve(import.meta.dirname, 'vitest.svg-stub.tsx');
-    return null;
-  },
-});
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  plugins: [react(), svgStubPlugin()],
+  plugins: [react()],
   resolve: {
     alias: {
       '@': resolve(import.meta.dirname, 'src'),
