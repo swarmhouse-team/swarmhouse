@@ -22,6 +22,7 @@ function rejectSameStations(
 export const taskSchema = z
   .object({
     id: z.uuid(),
+    position: z.int().nonnegative(),
     warehouseId: idSchema,
     fromStationId: idSchema,
     toStationId: idSchema,
@@ -67,3 +68,18 @@ export type ListTasksResponse = z.infer<typeof listTasksResponseSchema>;
 
 export const taskCollectionParamsSchema = z.strictObject({ id: z.uuid() });
 export const taskPathParamsSchema = taskCollectionParamsSchema.extend({ taskId: z.uuid() });
+
+export const reorderTasksRequestSchema = z
+  .strictObject({
+    offset: z.int().nonnegative().optional(),
+    taskIds: z
+      .array(z.uuid().toLowerCase())
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'Task IDs must be unique' }),
+  })
+  .refine(
+    ({ offset, taskIds }) => offset === undefined || (taskIds.length > 0 && taskIds.length <= 100),
+    { path: ['taskIds'], message: 'A page must contain 1 to 100 task IDs' },
+  );
+export type ReorderTasksRequest = z.infer<typeof reorderTasksRequestSchema>;
+export const reorderTasksResponseSchema = listTasksResponseSchema;
+export type ReorderTasksResponse = z.infer<typeof reorderTasksResponseSchema>;

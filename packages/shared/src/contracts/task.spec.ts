@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { apiErrorSchema } from '../api-error';
 import { validTasks } from '../fixtures';
-import { createTaskRequestSchema, listTasksQuerySchema, taskSchema } from './task';
+import {
+  reorderTasksRequestSchema,
+  createTaskRequestSchema,
+  listTasksQuerySchema,
+  taskSchema,
+} from './task';
 import { removeStationOperationSchema, stationInUseParamsSchema } from './warehouse';
 import { taskCreatedEventSchema, taskDeletedEventSchema } from './warehouse-realtime';
 
@@ -9,6 +14,29 @@ const task = validTasks[0]!;
 const { fromStationId, toStationId, warehouseId, id } = task;
 const route = { fromStationId, toStationId };
 describe('task contracts', () => {
+  it('validates task order and normalizes UUIDs before checking duplicates', () => {
+    const upper = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    expect(reorderTasksRequestSchema.parse({ taskIds: [upper, id] }).taskIds).toEqual([
+      upper.toLowerCase(),
+      id,
+    ]);
+    expect(
+      reorderTasksRequestSchema.safeParse({ taskIds: [upper, upper.toLowerCase()] }).success,
+    ).toBe(false);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds: ['bad'] }).success).toBe(false);
+    expect(taskSchema.safeParse({ ...task, position: -1 }).success).toBe(false);
+  });
+  it('distinguishes a complete queue from an explicit page', () => {
+    expect(reorderTasksRequestSchema.parse({ taskIds: [id], offset: 0 }).offset).toBe(0);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds: [id], offset: -1 }).success).toBe(false);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds: [], offset: 0 }).success).toBe(false);
+    const taskIds = Array.from(
+      { length: 101 },
+      (_, n) => '11111111-1111-4111-8111-' + String(n).padStart(12, '0'),
+    );
+    expect(reorderTasksRequestSchema.safeParse({ taskIds, offset: 0 }).success).toBe(false);
+    expect(reorderTasksRequestSchema.safeParse({ taskIds }).success).toBe(true);
+  });
   it('accepts planned tasks and both event payloads', () => {
     expect(taskCreatedEventSchema.parse(task)).toEqual(task);
     expect(taskDeletedEventSchema.parse({ warehouseId, taskId: id })).toEqual({

@@ -45,3 +45,15 @@ export class TaskCreationRetryLimitError extends ApplicationError {
     );
   }
 }
+
+export class TaskOrderConflictError extends ApplicationError {
+  constructor() {
+    super(
+      API_ERROR_CODES.TASK_ORDER_CONFLICT,
+      'Task list changed. Reload the queue.',
+      undefined,
+      undefined,
+      { clientStatus: 409 },
+    );
+  }
+}
