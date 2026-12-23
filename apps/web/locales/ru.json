@@ -1,4 +1,16 @@
 {
+  "telegram": {
+    "title": "Telegram",
+    "description": "Уведомления о проблемах на ваших складах",
+    "loading": "Проверяем привязку…",
+    "error": "Не удалось получить статус Telegram.",
+    "retry": "Повторить",
+    "named": "Привязан @{username}",
+    "linked": "Telegram привязан",
+    "unlinked": "Telegram не привязан",
+    "link": "Привязать Telegram",
+    "unlink": "Отвязать"
+  },
   "metadata": {
     "title": "Swarmhouse — диспетчерская склада",
     "description": "Платформа управления роботами на симулируемом складе"

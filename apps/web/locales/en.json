@@ -1,4 +1,16 @@
 {
+  "telegram": {
+    "title": "Telegram",
+    "description": "Notifications about problems in your warehouses",
+    "loading": "Checking connection…",
+    "error": "Could not load Telegram status.",
+    "retry": "Retry",
+    "named": "Linked to @{username}",
+    "linked": "Telegram linked",
+    "unlinked": "Telegram not linked",
+    "link": "Link Telegram",
+    "unlink": "Unlink"
+  },
   "metadata": {
     "title": "Swarmhouse — warehouse control room",
     "description": "Platform for managing robots in a simulated warehouse"
