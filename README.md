@@ -10,6 +10,18 @@
 
 ## Быстрый старт
 
+### Telegram в Docker
+
+В корневом `.env` укажите токен от BotFather в `TELEGRAM_BOT_TOKEN`, имя бота без `@` в `TELEGRAM_BOT_USERNAME`, случайный сервисный секрет в `BOT_INTERNAL_SECRET` и секрет API в `JWT_ACCESS_SECRET`. Остановите запущенный на порту 3000 локальный frontend и другие экземпляры бота с тем же токеном.
+
+```bash
+docker compose --profile telegram up --build -d --wait
+```
+
+Compose запускает PostgreSQL и Redis, применяет миграции и ждёт готовности API перед запуском web и бота. Откройте http://localhost:3000, войдите в профиль и нажмите «Привязать Telegram». Нажмите Start в чате и вернитесь в профиль для проверки статуса. Для отвязки используйте кнопку в профиле или команду `/unlink`. Остановить сервисы с сохранением данных можно командой `docker compose --profile telegram down`.
+
+### Разработка на хосте
+
 ```bash
 corepack enable        # один раз: включает pnpm нужной версии
 pnpm i                 # зависимости, .env из .env.example, Prisma Client, git-хуки
