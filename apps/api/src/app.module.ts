@@ -10,6 +10,7 @@ import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { WarehouseModule } from './modules/warehouse/warehouse.module';
 import { TasksModule } from './modules/tasks/tasks.module';
+import { TelegramModule } from './modules/telegram/telegram.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
     PrismaModule,
     WarehouseModule,
     TasksModule,
+    TelegramModule,
     HealthModule,
     AuthModule,
     ExampleModule,
