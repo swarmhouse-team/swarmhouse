@@ -1,43 +1,20 @@
-import {
-  BadRequestException,
-  Injectable,
-  ServiceUnavailableException,
-  type OnModuleDestroy,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { TelegramConfirmRequest, TelegramStatus } from '@robots/shared';
-import Redis from 'ioredis';
 
-import { redisClientOptions } from '../../cache/infrastructure/redis/redis-cache';
 import { PrismaService } from '../../prisma/prisma.service';
-import { TelegramLinkTokens } from './telegram-link-tokens';
+import { TelegramTokenStore } from './telegram-token-store';
 
 @Injectable()
-export class TelegramService implements OnModuleInit, OnModuleDestroy {
-  private redis?: Redis;
-  private tokens?: TelegramLinkTokens;
-
+export class TelegramService {
   constructor(
     private readonly db: PrismaService,
     private readonly config: ConfigService,
+    private readonly store: TelegramTokenStore,
   ) {}
 
-  async onModuleInit() {
-    if (!this.config.get('TELEGRAM_BOT_USERNAME')) return;
-    this.redis = new Redis(this.config.getOrThrow<string>('REDIS_URL'), redisClientOptions());
-    this.redis.on('error', () => {}); // Ошибки команд получает вызывающий код.
-    await this.redis.connect();
-    this.tokens = new TelegramLinkTokens(this.redis);
-  }
-
-  onModuleDestroy() {
-    this.redis?.disconnect();
-  }
-
   async link(userId: string) {
-    if (!this.tokens) throw new ServiceUnavailableException('Telegram не настроен');
-    const token = await this.tokens.issue(userId);
+    const token = await this.store.active.issue(userId);
     return {
       url: `https://t.me/${this.config.getOrThrow<string>('TELEGRAM_BOT_USERNAME')}?start=${token}`,
     };
@@ -52,8 +29,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
   }
 
   async confirm(body: TelegramConfirmRequest) {
-    if (!this.tokens) throw new ServiceUnavailableException('Telegram не настроен');
-    const userId = await this.tokens.consume(body.token);
+    const userId = await this.store.active.consume(body.token);
     if (!userId)
       throw new BadRequestException('Ссылка недействительна или устарела. Запросите новую.');
     const chatId = BigInt(body.chatId);
