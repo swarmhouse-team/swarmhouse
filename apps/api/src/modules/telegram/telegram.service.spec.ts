@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { TelegramTokenStore } from './telegram-token-store';
@@ -10,6 +10,8 @@ import { TelegramService } from './telegram.service';
 const tokens = { issue: vi.fn(), consume: vi.fn() };
 const accounts = { deleteMany: vi.fn(), upsert: vi.fn() };
 const transaction = vi.fn();
+const removeReturning = vi.fn();
+afterEach(() => vi.unstubAllGlobals());
 const body = { token: 'A'.repeat(43), chatId: '4294967297', username: null };
 let service: TelegramService;
 
@@ -20,16 +22,36 @@ beforeEach(async () => {
       TelegramService,
       {
         provide: ConfigService,
-        useValue: new ConfigService({ TELEGRAM_BOT_USERNAME: 'swarm_bot' }),
+        useValue: new ConfigService({
+          TELEGRAM_BOT_USERNAME: 'swarm_bot',
+          TELEGRAM_BOT_TOKEN: 'test-token',
+        }),
       },
       {
         provide: PrismaService,
-        useValue: { telegramAccount: accounts, $transaction: transaction },
+        useValue: {
+          telegramAccount: accounts,
+          $transaction: transaction,
+          $queryRaw: removeReturning,
+        },
       },
       { provide: TelegramTokenStore, useValue: { active: tokens } },
     ],
   }).compile();
   service = module.get(TelegramService);
+});
+
+it('после отвязки в профиле отправляет сообщение в бывший чат один раз', async () => {
+  const send = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+  vi.stubGlobal('fetch', send);
+  removeReturning.mockResolvedValueOnce([{ chatId: 123n }]).mockResolvedValueOnce([]);
+  await service.unlinkUser('user-1');
+  await service.unlinkUser('user-1');
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(send.mock.calls[0]![1].body)).toMatchObject({
+    chat_id: '123',
+    text: expect.stringContaining('отвязан'),
+  });
 });
 
 it('сохраняет привязку для пользователя из действительного токена', async () => {

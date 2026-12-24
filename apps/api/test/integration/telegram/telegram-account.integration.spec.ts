@@ -21,7 +21,7 @@ it('переносит чат, заменяет предыдущую привя�
     providers: [
       TelegramService,
       { provide: PrismaService, useValue: db },
-      { provide: ConfigService, useValue: {} },
+      { provide: ConfigService, useValue: { get: () => undefined } },
       { provide: TelegramTokenStore, useValue: { active: { consume } } },
     ],
   }).compile();

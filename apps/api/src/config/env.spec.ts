@@ -9,6 +9,19 @@ const BASE = {
 };
 
 describe('validateEnv cache', () => {
+  it('передаёт токен из .env сервису уведомлений Telegram', () => {
+    expect(
+      validateEnv({
+        ...BASE,
+        CACHE_DRIVER: 'memory',
+        CACHE_MEMORY_MAX_ENTRIES: '25',
+        REDIS_URL: 'redis://localhost:6379',
+        TELEGRAM_BOT_USERNAME: 'example_bot',
+        TELEGRAM_BOT_TOKEN: 'test-token',
+        BOT_INTERNAL_SECRET: 'test-secret',
+      }).TELEGRAM_BOT_TOKEN,
+    ).toBe('test-token');
+  });
   it('requires an explicit memory limit and ignores a redis url', () => {
     expect(
       validateEnv({ ...BASE, CACHE_DRIVER: 'memory', CACHE_MEMORY_MAX_ENTRIES: '25' }),

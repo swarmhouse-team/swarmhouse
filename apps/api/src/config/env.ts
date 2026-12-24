@@ -23,6 +23,7 @@ export interface Env {
   DATABASE_URL: string;
   JWT_ACCESS_SECRET: string;
   JWT_ACCESS_TTL: string;
+  TELEGRAM_BOT_TOKEN?: string;
   CACHE_DRIVER: 'memory' | 'redis';
   REDIS_URL?: string;
   CACHE_KEY_PREFIX?: string;
@@ -53,6 +54,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const telegram = telegramEnabled
     ? {
         TELEGRAM_BOT_USERNAME: botName as string,
+        TELEGRAM_BOT_TOKEN:
+          typeof raw.TELEGRAM_BOT_TOKEN === 'string' ? raw.TELEGRAM_BOT_TOKEN.trim() : undefined,
         BOT_INTERNAL_SECRET: botSecret as string,
         REDIS_URL: parseRedisUrl(parsed.REDIS_URL),
       }

@@ -47,15 +47,26 @@ async function command(text: string, send = vi.fn<typeof fetch>(), group = false
 }
 
 it('объясняет привязку без токена и не отправляет в API некорректный токен', async () => {
-  const send = vi.fn<typeof fetch>();
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ linked: false }));
   expect((await command('/start', send))[0]).toContain('Привязать Telegram');
+  send.mockClear();
   expect((await command('/start xyz', send))[0]).toContain('Запросите новую');
   expect(send).not.toHaveBeenCalled();
 });
 
+it('при повторном старте привязанного чата подсказывает, как отвязать аккаунт', async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ linked: true }));
+  expect((await command('/start', send))[0]).toContain('Аккаунт уже привязан.');
+  const [url, options] = send.mock.calls[0]!;
+  expect(String(url)).toBe('http://api:3001/api/internal/telegram/status');
+  expect(JSON.parse(String(options?.body))).toEqual({ chatId: '12345' });
+});
+
 it('передаёт токен, идентификатор личного чата и сервисный секрет при подтверждении', async () => {
   const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
-  expect(await command('/start ' + linkToken, send)).toEqual(['Аккаунт привязан.']);
+  expect(await command('/start ' + linkToken, send)).toEqual([
+    expect.stringContaining('✅ Аккаунт привязан.'),
+  ]);
   const [url, options] = send.mock.calls[0]!;
   expect(String(url)).toBe('http://api:3001/api/internal/telegram/confirm');
   expect(options?.headers).toMatchObject({ 'X-Bot-Internal-Secret': 'test-secret' });
@@ -80,7 +91,9 @@ it('отвязывает только личный чат и не выполня
   await command('/unlink', send, true);
   await command('/start ' + linkToken, send, true);
   expect(send).not.toHaveBeenCalled();
-  expect(await command('/unlink', send)).toEqual(['Аккаунт отвязан.']);
+  expect(await command('/unlink', send)).toEqual([
+    expect.stringContaining('Telegram отвязан от Swarmhouse.'),
+  ]);
   const [url, options] = send.mock.calls[0]!;
   expect(String(url)).toBe('http://api:3001/api/internal/telegram/unlink');
   expect(JSON.parse(String(options?.body))).toEqual({ chatId: '12345' });

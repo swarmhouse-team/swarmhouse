@@ -22,7 +22,7 @@ import { BotSecretGuard } from './bot-secret.guard';
 import { TelegramService } from './telegram.service';
 
 class ConfirmDto extends createZodDto(telegramConfirmSchema) {}
-class UnlinkDto extends createZodDto(telegramUnlinkSchema) {}
+class ChatDto extends createZodDto(telegramUnlinkSchema) {}
 class LinkDto extends createZodDto(telegramLinkTokenResponseSchema) {}
 type SessionRequest = { user: { sub: string } };
 
@@ -66,7 +66,13 @@ export class InternalTelegramController {
 
   @Post('unlink')
   @HttpCode(204)
-  unlink(@Body() body: UnlinkDto) {
+  unlink(@Body() body: ChatDto) {
     return this.telegram.unlinkChat(body.chatId);
+  }
+
+  @Post('status')
+  @HttpCode(200)
+  status(@Body() body: ChatDto) {
+    return this.telegram.chatStatus(body.chatId);
   }
 }

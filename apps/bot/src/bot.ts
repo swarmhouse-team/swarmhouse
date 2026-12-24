@@ -5,9 +5,12 @@ import {
 } from '@robots/shared';
 import { Bot } from 'grammy';
 
-const expired = 'Ссылка недействительна или устарела. Запросите новую в профиле Swarmhouse.';
+const expired =
+  '⌛ Эта ссылка больше не действует.\n\nЗапросите новую в профиле Swarmhouse — нажмите «Привязать Telegram».';
 const unavailable =
-  'Не удалось получить ответ от Swarmhouse. Проверьте статус в профиле и попробуйте ещё раз.';
+  '📡 Swarmhouse пока не отвечает.\n\nПроверьте статус в профиле и попробуйте ещё раз.';
+const privateChat =
+  '💬 Давайте продолжим в личном чате с ботом. Там можно привязать или отвязать Telegram.';
 
 export function createBot(
   token: string,
@@ -17,7 +20,7 @@ export function createBot(
 ) {
   const bot = new Bot(token);
   async function post(
-    command: 'confirm' | 'unlink',
+    command: 'confirm' | 'unlink' | 'status',
     body: TelegramConfirmRequest | TelegramUnlinkRequest,
   ) {
     try {
@@ -28,8 +31,20 @@ export function createBot(
         redirect: 'error',
         signal: AbortSignal.timeout(8000),
       });
+      if (command === 'status') {
+        if (response.status !== 200) return unavailable;
+        const status = await response.json();
+        if (!status || typeof status !== 'object' || !('linked' in status)) return unavailable;
+        if (status?.linked === true)
+          return '👋 С возвращением! Аккаунт уже привязан.\n\nЧтобы отключить этот чат, нажмите «Отвязать» в профиле Swarmhouse или отправьте /unlink.';
+        if (status?.linked === false)
+          return '👋 Добро пожаловать в Swarmhouse! Я помощник вашей складской диспетчерской.\n\n🔗 Чтобы связать этот чат с аккаунтом, откройте профиль Swarmhouse и нажмите «Привязать Telegram». Перейдите по ссылке и нажмите Start.';
+        return unavailable;
+      }
       if (response.status === 204)
-        return command === 'confirm' ? 'Аккаунт привязан.' : 'Аккаунт отвязан.';
+        return command === 'confirm'
+          ? '✅ Аккаунт привязан.\n\nТеперь этот чат связан с вашим профилем Swarmhouse. Проверить привязку — /start, отключить чат — /unlink.'
+          : '🔓 Telegram отвязан от Swarmhouse.\n\nЧтобы подключить чат снова, нажмите «Привязать Telegram» в профиле.';
       if (command === 'confirm' && response.status === 400) return expired;
     } catch {
       // Исход запроса может быть неизвестен при тайм-ауте.
@@ -39,13 +54,11 @@ export function createBot(
 
   bot.command('start', async (ctx) => {
     if (ctx.chat.type !== 'private') {
-      await ctx.reply('Откройте личный чат с ботом.');
+      await ctx.reply(privateChat);
       return;
     }
     if (!ctx.match) {
-      await ctx.reply(
-        'Откройте профиль Swarmhouse, нажмите «Привязать Telegram» и перейдите по ссылке.',
-      );
+      await ctx.reply(await post('status', { chatId: String(ctx.chat.id) }));
       return;
     }
     const body = telegramConfirmSchema.safeParse({
@@ -59,7 +72,7 @@ export function createBot(
     await ctx.reply(
       ctx.chat.type === 'private'
         ? await post('unlink', { chatId: String(ctx.chat.id) })
-        : 'Откройте личный чат с ботом.',
+        : privateChat,
     );
   });
   bot.catch(() => console.error('Ошибка обработки команды Telegram.'));

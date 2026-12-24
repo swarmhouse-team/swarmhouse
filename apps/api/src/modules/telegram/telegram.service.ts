@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { TelegramConfirmRequest, TelegramStatus } from '@robots/shared';
 
@@ -45,10 +45,59 @@ export class TelegramService {
   }
 
   async unlinkUser(userId: string) {
-    await this.db.telegramAccount.deleteMany({ where: { userId } });
+    const [removed] = await this.db.$queryRaw<{ chatId: bigint }[]>`
+      DELETE FROM "TelegramAccount" WHERE "userId" = ${userId} RETURNING "chatId"
+    `;
+    if (!removed) return;
+    const token = this.config.get<string>('TELEGRAM_BOT_TOKEN');
+    let reason = 'токен отсутствует в конфигурации API';
+    try {
+      if (token) {
+        const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: removed.chatId.toString(),
+            text: 'Telegram отвязан от Swarmhouse через профиль. Чтобы привязать его снова, нажмите «Привязать Telegram» в профиле.',
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.ok) return;
+        const reply = await response.json().catch(() => null);
+        const knownReasons = [
+          'Bad Request: chat not found',
+          'Forbidden: bot was blocked by the user',
+          'Forbidden: user is deactivated',
+          'Unauthorized',
+        ];
+        reason = `HTTP ${response.status}`;
+        if (
+          reply &&
+          typeof reply === 'object' &&
+          'description' in reply &&
+          typeof reply.description === 'string' &&
+          knownReasons.includes(reply.description)
+        ) {
+          reason += ` (${reply.description})`;
+        }
+      }
+    } catch (error) {
+      reason =
+        error instanceof Error && error.name === 'TimeoutError' ? 'тайм-аут' : 'ошибка соединения';
+    }
+    Logger.warn(
+      `Привязка удалена, но подтверждение в Telegram доставить не удалось: ${reason}.`,
+      'TelegramService',
+    );
   }
 
   async unlinkChat(chatId: string) {
     await this.db.telegramAccount.deleteMany({ where: { chatId: BigInt(chatId) } });
+  }
+
+  async chatStatus(chatId: string) {
+    const count = await this.db.telegramAccount.count({ where: { chatId: BigInt(chatId) } });
+    return { linked: count > 0 };
   }
 }
