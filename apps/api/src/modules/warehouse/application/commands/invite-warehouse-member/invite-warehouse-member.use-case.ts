@@ -5,7 +5,9 @@ import type { Transaction } from '../../../../../common/application/transaction'
 import {
   InvitationAlreadyExistsError,
   MemberAlreadyExistsError,
+  UserNotRegisteredError,
 } from '../../errors/application.errors';
+import type { WarehouseUserRepository } from '../../ports/repositories/warehouse-user.repository';
 import type {
   StoredWarehouseInvitation,
   WarehouseInvitationRepository,
@@ -19,6 +21,7 @@ export class InviteWarehouseMember {
     private readonly transaction: Transaction,
     private readonly members: WarehouseMemberRepository,
     private readonly invitations: WarehouseInvitationRepository,
+    private readonly users: WarehouseUserRepository,
     private readonly ids: IdGenerator,
     private readonly clock: Clock,
   ) {}
@@ -28,6 +31,10 @@ export class InviteWarehouseMember {
 
     return this.transaction.run(async () => {
       await this.access.requireOwner(input.warehouseId, input.actorUserId);
+
+      if (!(await this.users.existsByEmail(email))) {
+        throw new UserNotRegisteredError({ warehouseId: input.warehouseId });
+      }
 
       const activeMembers = await this.members.listActive(input.warehouseId);
       if (activeMembers.some((member) => member.email === email)) {

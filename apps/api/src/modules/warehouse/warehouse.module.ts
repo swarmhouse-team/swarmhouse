@@ -6,6 +6,7 @@ import {
 import { AuthModule } from '../../auth/auth.module';
 import { PrismaWarehouseInvitationRepository } from './infrastructure/prisma/repositories/prisma-warehouse-invitation.repository';
 import { PrismaWarehouseMemberRepository } from './infrastructure/prisma/repositories/prisma-warehouse-member.repository';
+import { PrismaWarehouseUserRepository } from './infrastructure/prisma/repositories/prisma-warehouse-user.repository';
 import { WarehouseAccess } from './application/warehouse-access';
 import { Module } from '@nestjs/common';
 
@@ -202,12 +203,18 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
       ) => new ListWarehouseMembers(access, members, invitations),
     },
     {
+      provide: PrismaWarehouseUserRepository,
+      inject: [PrismaTransaction],
+      useFactory: (tx: PrismaTransaction) => new PrismaWarehouseUserRepository(tx),
+    },
+    {
       provide: InviteWarehouseMember,
       inject: [
         WarehouseAccess,
         Transaction,
         PrismaWarehouseMemberRepository,
         PrismaWarehouseInvitationRepository,
+        PrismaWarehouseUserRepository,
         UuidV7IdGenerator,
         SystemClock,
       ],
@@ -216,9 +223,10 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         transaction: Transaction,
         members: PrismaWarehouseMemberRepository,
         invitations: PrismaWarehouseInvitationRepository,
+        users: PrismaWarehouseUserRepository,
         ids: UuidV7IdGenerator,
         clock: SystemClock,
-      ) => new InviteWarehouseMember(access, transaction, members, invitations, ids, clock),
+      ) => new InviteWarehouseMember(access, transaction, members, invitations, users, ids, clock),
     },
     {
       provide: RevokeWarehouseInvitation,

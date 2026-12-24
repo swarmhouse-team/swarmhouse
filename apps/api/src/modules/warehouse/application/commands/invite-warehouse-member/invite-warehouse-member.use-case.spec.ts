@@ -7,6 +7,7 @@ import { WarehouseRole } from '../../../domain/enums/warehouse-role';
 import {
   InvitationAlreadyExistsError,
   MemberAlreadyExistsError,
+  UserNotRegisteredError,
   WarehouseForbiddenError,
   WarehouseNotFoundError,
 } from '../../errors/application.errors';
@@ -15,7 +16,7 @@ import type {
   WarehouseInvitationRepository,
 } from '../../ports/repositories/warehouse-invitation.repository';
 import type { StoredWarehouseMember } from '../../ports/repositories/warehouse-member.repository';
-import { stubInvitations, stubMembers } from '../../testing/stub-warehouse-repositories';
+import { stubInvitations, stubMembers, stubUsers } from '../../testing/stub-warehouse-repositories';
 import { WarehouseAccess } from '../../warehouse-access';
 import { InviteWarehouseMember } from './invite-warehouse-member.use-case';
 
@@ -38,6 +39,7 @@ function createUseCase(options: {
   pending?: StoredWarehouseInvitation | null;
   insertResult?: boolean;
   inserted?: StoredWarehouseInvitation[];
+  registeredEmails?: string[];
 }): InviteWarehouseMember {
   const { logger } = createRecordingLogger();
   const invitations: WarehouseInvitationRepository = stubInvitations({
@@ -58,6 +60,13 @@ function createUseCase(options: {
       },
     }),
     invitations,
+    stubUsers({
+      async existsByEmail(email) {
+        return (options.registeredEmails ?? ['new@example.com', 'new.person@example.com']).includes(
+          email,
+        );
+      },
+    }),
     { next: () => 'inv-new' },
     { now: () => createdAt },
   );
@@ -85,6 +94,21 @@ describe('InviteWarehouseMember', () => {
     };
     expect(result).toEqual(expected);
     expect(inserted).toEqual([expected]);
+  });
+
+  it('rejects an email that is not a registered user and stores nothing', async () => {
+    const inserted: StoredWarehouseInvitation[] = [];
+    const useCase = createUseCase({ inserted, registeredEmails: [] });
+
+    await expect(
+      useCase.execute({
+        actorUserId: 'owner',
+        warehouseId: 'wh-1',
+        email: 'Ghost@example.com',
+        role: WarehouseRole.OBSERVER,
+      }),
+    ).rejects.toBeInstanceOf(UserNotRegisteredError);
+    expect(inserted).toEqual([]);
   });
 
   it('rejects an observer with WarehouseForbiddenError and stores nothing', async () => {
@@ -131,6 +155,7 @@ describe('InviteWarehouseMember', () => {
           role: WarehouseRole.OBSERVER,
         },
       ],
+      registeredEmails: ['member@example.com'],
     });
 
     await expect(

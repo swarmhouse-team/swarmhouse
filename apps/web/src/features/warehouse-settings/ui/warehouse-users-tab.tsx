@@ -1,10 +1,24 @@
 'use client';
 
-import { type WarehouseMember, type WarehouseMemberRole } from '@/entities/warehouse';
-import { useZodResolver } from '@/shared/i18n';
-import { inviteWarehouseMemberSchema, type InviteWarehouseMember } from '@robots/shared';
+import { currentUserQueryKey, getCurrentUser } from '@/entities/session';
 import {
-  Avatar,
+  toWarehouseMembers,
+  useChangeWarehouseMemberRole,
+  useInviteWarehouseMember,
+  useRemoveWarehouseMember,
+  useRevokeWarehouseInvitation,
+  useWarehouseMembers,
+  type WarehouseMember,
+  type WarehouseMemberRole,
+} from '@/entities/warehouse';
+import { HttpError, useErrorMessage } from '@/shared/api';
+import { useZodResolver } from '@/shared/i18n';
+import {
+  inviteWarehouseMemberSchema,
+  WAREHOUSE_HTTP_ERROR_CODES,
+  type InviteWarehouseMember,
+} from '@robots/shared';
+import {
   Button,
   DialogBody,
   DialogFooter,
@@ -14,7 +28,6 @@ import {
   FormItem,
   FormMessage,
   Heading,
-  Icon,
   Input,
   Select,
   SelectContent,
@@ -22,124 +35,32 @@ import {
   SelectTrigger,
   SelectValue,
   Text,
+  toast,
 } from '@robots/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { WarehouseMemberRow, type RoleLabels } from './warehouse-member-row';
+
 type WarehouseUsersTabProps = {
-  members: readonly WarehouseMember[];
-  onMembersChange: (members: readonly WarehouseMember[]) => void;
+  warehouseId: string;
   onDone: () => void;
 };
 
-type RoleLabels = Record<WarehouseMemberRole, string>;
+const EMPTY_MEMBERS: readonly WarehouseMember[] = [];
 
-function getInitials(name: string): string {
-  return name
-    .split(' ')
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join('');
-}
-
-type WarehouseMemberRowProps = {
-  member: WarehouseMember;
-  roleLabels: RoleLabels;
-  onRoleChange: (memberId: string, role: WarehouseMemberRole) => void;
-  onRemove: (memberId: string) => void;
+/** Эти коды относятся к самому email: показываем ошибку у поля формы, а не тост. */
+const EMAIL_FIELD_ERROR_KEYS: Readonly<Record<string, 'alreadyInvited' | 'userNotRegistered'>> = {
+  [WAREHOUSE_HTTP_ERROR_CODES.MEMBER_ALREADY_EXISTS]: 'alreadyInvited',
+  [WAREHOUSE_HTTP_ERROR_CODES.INVITATION_ALREADY_EXISTS]: 'alreadyInvited',
+  [WAREHOUSE_HTTP_ERROR_CODES.USER_NOT_REGISTERED]: 'userNotRegistered',
 };
 
-function WarehouseMemberRow({
-  member,
-  roleLabels,
-  onRoleChange,
-  onRemove,
-}: WarehouseMemberRowProps) {
+export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProps) {
   const t = useTranslations('warehouses.settings.users');
-  const isPending = member.status === 'pending';
-
-  const handleRoleChange = useCallback(
-    (role: string) => onRoleChange(member.id, role as WarehouseMemberRole),
-    [member.id, onRoleChange],
-  );
-
-  const handleRemove = useCallback(() => onRemove(member.id), [member.id, onRemove]);
-
-  return (
-    <li className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <Avatar variant={isPending ? 'dashed' : 'default'}>
-          {isPending ? '@' : getInitials(member.name)}
-        </Avatar>
-
-        <div className="min-w-0">
-          <Text size="sm" weight="medium" className="truncate">
-            {isPending ? member.email : member.name}
-            {member.isCurrentUser ? ` ${t('currentUser')}` : ''}
-          </Text>
-
-          <Text variant="muted" size="xs" className="truncate">
-            {isPending ? t('invitationSentAs', { role: roleLabels[member.role] }) : member.email}
-          </Text>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-2 sm:justify-end">
-        {member.isCurrentUser ? (
-          <Text as="span" size="sm" variant="muted">
-            {roleLabels[member.role]}
-          </Text>
-        ) : (
-          <Select
-            size="sm"
-            value={member.role}
-            disabled={isPending}
-            onValueChange={handleRoleChange}
-          >
-            <SelectTrigger aria-label={t('roleLabel', { name: member.name })} className="min-w-28">
-              <SelectValue />
-            </SelectTrigger>
-
-            <SelectContent>
-              <SelectItem value="owner">{roleLabels.owner}</SelectItem>
-              <SelectItem value="observer">{roleLabels.observer}</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
-
-        {isPending ? (
-          <Text
-            as="span"
-            size="xs"
-            className="rounded-full bg-warning/15 px-2 py-1 text-warning-foreground"
-          >
-            {t('pending')}
-          </Text>
-        ) : null}
-
-        {!member.isCurrentUser ? (
-          <>
-            <span aria-hidden="true" className="h-5 w-px bg-border" />
-
-            <Button
-              type="button"
-              variant="ghost-destructive"
-              size="icon-sm"
-              aria-label={t('removeLabel', { name: isPending ? member.email : member.name })}
-              onClick={handleRemove}
-            >
-              <Icon name="x" />
-            </Button>
-          </>
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
-export function WarehouseUsersTab({ members, onMembersChange, onDone }: WarehouseUsersTabProps) {
-  const t = useTranslations('warehouses.settings.users');
+  const getErrorMessage = useErrorMessage();
   const [inviteRole, setInviteRole] = useState<WarehouseMemberRole>('observer');
   const form = useForm<InviteWarehouseMember>({
     resolver: useZodResolver(inviteWarehouseMemberSchema),
@@ -154,39 +75,55 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
     name: 'email',
   });
 
+  const { data: currentUser } = useQuery({
+    queryKey: currentUserQueryKey,
+    queryFn: ({ signal }) => getCurrentUser(signal),
+  });
+  const membersQuery = useWarehouseMembers(warehouseId);
+  const { mutate: inviteMember, isPending: isInviting } = useInviteWarehouseMember(warehouseId);
+  const { mutate: revokeInvitation } = useRevokeWarehouseInvitation(warehouseId);
+  const { mutate: changeMemberRole } = useChangeWarehouseMemberRole(warehouseId);
+  const { mutate: removeMember } = useRemoveWarehouseMember(warehouseId);
+
+  const currentUserId = currentUser?.id;
+  const members = useMemo(
+    () =>
+      membersQuery.data ? toWarehouseMembers(membersQuery.data, currentUserId) : EMPTY_MEMBERS,
+    [membersQuery.data, currentUserId],
+  );
+
   const roleLabels: RoleLabels = {
     owner: t('ownerRole'),
     observer: t('observerRole'),
   };
 
   const activeCount = members.filter((member) => member.status === 'active').length;
-
   const pendingCount = members.filter((member) => member.status === 'pending').length;
 
   const handleInvite = form.handleSubmit(({ email, role }) => {
     const normalizedEmail = email.trim().toLowerCase();
 
-    const alreadyExists = members.some((member) => member.email.toLowerCase() === normalizedEmail);
-
-    if (alreadyExists) {
-      form.setError('email', {
-        message: t('alreadyInvited'),
-      });
-
+    if (members.some((member) => member.email.toLowerCase() === normalizedEmail)) {
+      form.setError('email', { message: t('alreadyInvited') });
       return;
     }
 
-    const newMember: WarehouseMember = {
-      id: crypto.randomUUID(),
-      name: normalizedEmail,
-      email: normalizedEmail,
-      role,
-      status: 'pending',
-      isCurrentUser: false,
-    };
+    inviteMember(
+      { email: normalizedEmail, role },
+      {
+        onSuccess: () => form.reset({ email: '', role: inviteRole }),
+        onError: (error) => {
+          const fieldKey =
+            error instanceof HttpError ? EMAIL_FIELD_ERROR_KEYS[error.code] : undefined;
+          if (fieldKey) {
+            form.setError('email', { message: t(fieldKey) });
+            return;
+          }
 
-    onMembersChange([...members, newMember]);
-    form.reset({ email: '', role: inviteRole });
+          toast.error(getErrorMessage(error));
+        },
+      },
+    );
   });
 
   const handleInviteRoleChange = useCallback(
@@ -198,19 +135,22 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
   );
 
   const handleRoleChange = useCallback(
-    (memberId: string, role: WarehouseMemberRole) => {
-      onMembersChange(
-        members.map((member) => (member.id === memberId ? { ...member, role } : member)),
-      );
+    (member: WarehouseMember, role: WarehouseMemberRole) => {
+      changeMemberRole({ userId: member.id, body: { role } });
     },
-    [members, onMembersChange],
+    [changeMemberRole],
   );
 
   const handleRemove = useCallback(
-    (memberId: string) => {
-      onMembersChange(members.filter((member) => member.id !== memberId));
+    (member: WarehouseMember) => {
+      if (member.status === 'pending') {
+        revokeInvitation(member.id);
+        return;
+      }
+
+      removeMember(member.id);
     },
-    [members, onMembersChange],
+    [removeMember, revokeInvitation],
   );
 
   return (
@@ -257,7 +197,7 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
                   </SelectContent>
                 </Select>
 
-                <Button type="submit" disabled={!emailValue.trim()}>
+                <Button type="submit" disabled={!emailValue.trim() || isInviting}>
                   {t('invite')}
                 </Button>
               </div>
@@ -275,22 +215,46 @@ export function WarehouseUsersTab({ members, onMembersChange, onDone }: Warehous
               {t('participants')}
             </Heading>
 
-            <Text as="span" variant="muted" size="xs">
-              {t('participantsCount', { active: activeCount, pending: pendingCount })}
-            </Text>
+            {membersQuery.isSuccess ? (
+              <Text as="span" variant="muted" size="xs">
+                {t('participantsCount', { active: activeCount, pending: pendingCount })}
+              </Text>
+            ) : null}
           </div>
 
-          <ul className="divide-y rounded-lg border">
-            {members.map((member) => (
-              <WarehouseMemberRow
-                key={member.id}
-                member={member}
-                roleLabels={roleLabels}
-                onRoleChange={handleRoleChange}
-                onRemove={handleRemove}
-              />
-            ))}
-          </ul>
+          {membersQuery.isPending ? (
+            <Text role="status" variant="muted" size="sm">
+              {t('loading')}
+            </Text>
+          ) : membersQuery.isError ? (
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <Text role="alert" size="sm">
+                {t('loadError')}
+              </Text>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={membersQuery.isFetching}
+                onClick={() => void membersQuery.refetch()}
+              >
+                {t('retry')}
+              </Button>
+            </div>
+          ) : (
+            <ul className="divide-y rounded-lg border">
+              {members.map((member) => (
+                <WarehouseMemberRow
+                  key={member.id}
+                  member={member}
+                  roleLabels={roleLabels}
+                  onRoleChange={handleRoleChange}
+                  onRemove={handleRemove}
+                />
+              ))}
+            </ul>
+          )}
         </div>
       </DialogBody>
 

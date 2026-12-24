@@ -2,6 +2,7 @@ import type { WarehouseMapRepository } from '../ports/repositories/warehouse-map
 import type { WarehouseRepository } from '../ports/repositories/warehouse.repository';
 import type { WarehouseMemberRepository } from '../ports/repositories/warehouse-member.repository';
 import type { WarehouseInvitationRepository } from '../ports/repositories/warehouse-invitation.repository';
+import type { WarehouseUserRepository } from '../ports/repositories/warehouse-user.repository';
 function unused(name: string): () => Promise<never> {
   return () => Promise.reject(new Error(`${name} must not be used`));
 }
@@ -42,6 +43,15 @@ export function stubInvitations(
     findById: unused('invitation findById'),
     listForWarehouse: unused('listForWarehouse'),
     delete: unused('invitation delete'),
+    ...overrides,
+  };
+}
+
+export function stubUsers(
+  overrides: Partial<WarehouseUserRepository> = {},
+): WarehouseUserRepository {
+  return {
+    existsByEmail: unused('existsByEmail'),
     ...overrides,
   };
 }

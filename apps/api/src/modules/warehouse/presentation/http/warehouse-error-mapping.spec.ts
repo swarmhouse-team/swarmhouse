@@ -12,6 +12,7 @@ import {
   LastOwnerError,
   MapVersionConflictError,
   MemberAlreadyExistsError,
+  UserNotRegisteredError,
   MemberNotFoundError,
   WarehouseMapNotFoundError,
   WarehouseNotFoundError,
@@ -203,6 +204,12 @@ describe('warehouse errors through the shared mapper', () => {
       status: 409,
       code: 'INVITATION_ALREADY_EXISTS',
       message: 'Warehouse invitation already exists',
+    },
+    {
+      error: new UserNotRegisteredError({ warehouseId: WAREHOUSE_ID }),
+      status: 422,
+      code: 'USER_NOT_REGISTERED',
+      message: 'User with this email is not registered',
     },
     {
       error: new InvitationNotFoundError({

@@ -322,6 +322,10 @@
         "roleLabel": "Role for user {name}",
         "removeLabel": "Remove user {name}",
         "alreadyInvited": "This user has already been invited",
+        "userNotRegistered": "No registered user has this email",
+        "loading": "Loading members…",
+        "loadError": "Could not load members",
+        "retry": "Try again",
         "done": "Done"
       }
     }

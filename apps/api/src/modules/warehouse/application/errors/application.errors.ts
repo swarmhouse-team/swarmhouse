@@ -74,6 +74,15 @@ export class InvitationAlreadyExistsError extends WarehouseApplicationError {
   }
 }
 
+/** Приглашать можно только зарегистрированный email. */
+export class UserNotRegisteredError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('USER_NOT_REGISTERED', 'User with this email is not registered', details, undefined, {
+      clientStatus: 422,
+    });
+  }
+}
+
 export class InvitationNotFoundError extends WarehouseApplicationError {
   constructor(details: { warehouseId: string; invitationId: string }) {
     super('INVITATION_NOT_FOUND', 'Warehouse invitation was not found', details, undefined, {

@@ -29,6 +29,7 @@ const OBSERVER_ID = '10000000-0000-4000-8000-000000000002';
 const VISITOR_ID = '10000000-0000-4000-8000-000000000003';
 const ALICE_ID = '10000000-0000-4000-8000-000000000004';
 const BOB_ID = '10000000-0000-4000-8000-000000000005';
+const NEWCOMER_ID = '10000000-0000-4000-8000-000000000006';
 
 const USERS = [
   { id: OWNER_ID, name: 'owner' },
@@ -36,6 +37,7 @@ const USERS = [
   { id: VISITOR_ID, name: 'visitor' },
   { id: ALICE_ID, name: 'alice' },
   { id: BOB_ID, name: 'bob' },
+  { id: NEWCOMER_ID, name: 'newcomer' },
 ];
 
 type Server = Parameters<typeof request>[0];
@@ -155,6 +157,22 @@ describe('warehouse members HTTP on the test database', () => {
     expect(listWarehouseInvitationsResponseSchema.parse(listed.body)).toEqual({
       invitations: [invitation],
     });
+  });
+
+  it('rejects an email that is not a registered user and stores nothing', async () => {
+    const server = app.getHttpServer();
+    const created = await createWarehouse(server);
+
+    const response = await authenticated(server)
+      .post(`/api/warehouses/${created.warehouseId}/invitations`)
+      .send({ email: 'ghost@members.fixture.invalid', role: 'observer' });
+
+    expect(response.status).toBe(422);
+    expect(apiErrorSchema.parse(response.body)).toEqual({
+      code: 'USER_NOT_REGISTERED',
+      message: 'User with this email is not registered',
+    });
+    expect(await getTestPrisma().warehouseInvitation.count()).toBe(0);
   });
 
   it('rejects an email that is already a member or already invited', async () => {
