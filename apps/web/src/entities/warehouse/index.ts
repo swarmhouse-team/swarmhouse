@@ -1,11 +1,16 @@
 export {
   useCreateWarehouse,
   useDeleteWarehouse,
+  useInviteWarehouseMember,
+  useChangeWarehouseMemberRole,
+  useRemoveWarehouseMember,
   useRenameWarehouse,
+  useRevokeWarehouseInvitation,
   useWarehouse,
+  useWarehouseMembers,
   useWarehouses,
 } from './api/warehouse-queries';
-export { toWarehouse } from './model/warehouse';
+export { toWarehouse, toWarehouseMembers } from './model/warehouse';
 export { SimulationStatus } from './ui/simulation-status';
 export { WarehouseRoleBadge } from './ui/warehouse-role-badge';
 export { WarehouseCard } from './ui/warehouse-card';

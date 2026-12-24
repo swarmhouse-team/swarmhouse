@@ -5,8 +5,15 @@ import { ApplicationError } from '../../../../common/application/application.err
 import { DomainError } from '../../../../common/domain/domain.error';
 import { mapThrownError } from '../../../../common/http/map-thrown-error';
 import {
+  CannotModifySelfError,
   CorruptedMapStateError,
+  InvitationAlreadyExistsError,
+  InvitationNotFoundError,
+  LastOwnerError,
   MapVersionConflictError,
+  MemberAlreadyExistsError,
+  UserNotRegisteredError,
+  MemberNotFoundError,
   WarehouseMapNotFoundError,
   WarehouseNotFoundError,
 } from '../../application/errors/application.errors';
@@ -183,6 +190,63 @@ describe('warehouse errors through the shared mapper', () => {
     });
     expect(JSON.stringify(log)).not.toContain('secret');
     expect(JSON.stringify(log)).not.toContain('postgres');
+  });
+
+  it.each([
+    {
+      error: new MemberAlreadyExistsError({ warehouseId: WAREHOUSE_ID }),
+      status: 409,
+      code: 'MEMBER_ALREADY_EXISTS',
+      message: 'Warehouse member already exists',
+    },
+    {
+      error: new InvitationAlreadyExistsError({ warehouseId: WAREHOUSE_ID }),
+      status: 409,
+      code: 'INVITATION_ALREADY_EXISTS',
+      message: 'Warehouse invitation already exists',
+    },
+    {
+      error: new UserNotRegisteredError({ warehouseId: WAREHOUSE_ID }),
+      status: 422,
+      code: 'USER_NOT_REGISTERED',
+      message: 'User with this email is not registered',
+    },
+    {
+      error: new InvitationNotFoundError({
+        warehouseId: WAREHOUSE_ID,
+        invitationId: MAP_ID,
+      }),
+      status: 404,
+      code: 'INVITATION_NOT_FOUND',
+      message: 'Warehouse invitation was not found',
+    },
+    {
+      error: new MemberNotFoundError({ warehouseId: WAREHOUSE_ID }),
+      status: 404,
+      code: 'MEMBER_NOT_FOUND',
+      message: 'Warehouse member was not found',
+    },
+    {
+      error: new CannotModifySelfError({ warehouseId: WAREHOUSE_ID }),
+      status: 422,
+      code: 'CANNOT_MODIFY_SELF',
+      message: 'Owner cannot modify their own membership',
+    },
+    {
+      error: new LastOwnerError({ warehouseId: WAREHOUSE_ID }),
+      status: 409,
+      code: 'LAST_OWNER',
+      message: 'Warehouse must keep at least one owner',
+    },
+  ])('$code → $status without warehouse ids', ({ error, status, code, message }) => {
+    const { status: actualStatus, body, log } = mapped(error);
+
+    expect(actualStatus).toBe(status);
+    expect(body).toEqual({ code, message });
+    expect(apiErrorSchema.parse(body)).toEqual(body);
+    expect(JSON.stringify(body)).not.toContain(WAREHOUSE_ID);
+    expect(JSON.stringify(body)).not.toContain(MAP_ID);
+    expect(log).toBeUndefined();
   });
 
   it('unknown ApplicationError → 500 without the original message', () => {

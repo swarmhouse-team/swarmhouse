@@ -1,6 +1,5 @@
 import { GetStationsForTaskHandler } from '../../../src/modules/warehouse/application/queries/get-stations-for-task.handler';
 import { GetStationsForTaskQuery } from '../../../src/modules/warehouse/public/station-messages';
-import { WarehouseRole } from '../../../src/modules/warehouse/domain/enums/warehouse-role';
 import { PrismaWarehouseMemberRepository } from '../../../src/modules/warehouse/infrastructure/prisma/repositories/prisma-warehouse-member.repository';
 import { WarehouseAccess } from '../../../src/modules/warehouse/application/warehouse-access';
 import { PrismaTransaction } from '../../../src/common/infrastructure/prisma-transaction';
@@ -63,12 +62,10 @@ describe('Prisma warehouse repositories', () => {
   it('keeps station reads shared and map removal exclusive until commit', async () => {
     await warehouses.insert(Warehouse.create(WAREHOUSE_ID, 'Main'), RECORDED_AT);
     await maps.insert(filledMap());
-    const access = new WarehouseAccess({
-      async insert() {},
-      async find(warehouseId, userId) {
-        return { warehouseId, userId, role: WarehouseRole.OWNER };
-      },
+    await getTestPrisma().warehouseMember.create({
+      data: { warehouseId: WAREHOUSE_ID, userId: 'owner', role: 'OWNER' },
     });
+    const access = new WarehouseAccess(new PrismaWarehouseMemberRepository(transaction));
     const handler = new GetStationsForTaskHandler(access, maps);
     const db = getTestPrisma();
     const share = () =>

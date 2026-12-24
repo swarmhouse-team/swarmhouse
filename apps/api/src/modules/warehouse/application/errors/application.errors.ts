@@ -57,3 +57,60 @@ export class WarehouseForbiddenError extends WarehouseApplicationError {
     super('FORBIDDEN', 'Warehouse owner role required', {}, undefined, { clientStatus: 403 });
   }
 }
+
+export class MemberAlreadyExistsError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('MEMBER_ALREADY_EXISTS', 'Warehouse member already exists', details, undefined, {
+      clientStatus: 409,
+    });
+  }
+}
+
+export class InvitationAlreadyExistsError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('INVITATION_ALREADY_EXISTS', 'Warehouse invitation already exists', details, undefined, {
+      clientStatus: 409,
+    });
+  }
+}
+
+/** Приглашать можно только зарегистрированный email. */
+export class UserNotRegisteredError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('USER_NOT_REGISTERED', 'User with this email is not registered', details, undefined, {
+      clientStatus: 422,
+    });
+  }
+}
+
+export class InvitationNotFoundError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string; invitationId: string }) {
+    super('INVITATION_NOT_FOUND', 'Warehouse invitation was not found', details, undefined, {
+      clientStatus: 404,
+    });
+  }
+}
+
+export class MemberNotFoundError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('MEMBER_NOT_FOUND', 'Warehouse member was not found', details, undefined, {
+      clientStatus: 404,
+    });
+  }
+}
+
+export class CannotModifySelfError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('CANNOT_MODIFY_SELF', 'Owner cannot modify their own membership', details, undefined, {
+      clientStatus: 422,
+    });
+  }
+}
+
+export class LastOwnerError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super('LAST_OWNER', 'Warehouse must keep at least one owner', details, undefined, {
+      clientStatus: 409,
+    });
+  }
+}

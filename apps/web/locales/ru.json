@@ -305,22 +305,28 @@
         "save": "Сохранить"
       },
       "users": {
-        "description": "Управление доступом к складу",
+        "description": "Доступ к складу и роли",
+        "inviteLabel": "Пригласить по email",
+        "inviteRoleLabel": "Роль для приглашения",
         "emailPlaceholder": "name@company.com",
         "observerRole": "Наблюдатель",
         "ownerRole": "Владелец",
         "invite": "Пригласить",
-        "observerDescription": "Наблюдатель видит карту и симуляцию в реальном времени.",
+        "roleDescription": "Наблюдатель видит карту и симуляцию в реальном времени. Владелец также редактирует карту, создаёт задания и управляет симуляцией.",
         "participants": "Участники",
-        "participantsCount": "{active} доступно · {pending} ожидает",
+        "participantsCount": "{active} в доступе · {pending} ожидает",
         "currentUser": "(вы)",
-        "invitationSent": "Приглашение отправлено",
+        "invitationSentAs": "Приглашение отправлено · {role}",
         "pending": "Ожидает",
+        "roleChangeHint": "Изменения ролей применяются сразу",
         "roleLabel": "Роль пользователя {name}",
         "removeLabel": "Удалить пользователя {name}",
         "alreadyInvited": "Этот пользователь уже приглашён",
-        "done": "Готово",
-        "unavailable": "Данные об участниках пока недоступны."
+        "userNotRegistered": "Пользователь с таким email ещё не зарегистрирован",
+        "loading": "Загружаем участников…",
+        "loadError": "Не удалось загрузить участников",
+        "retry": "Повторить",
+        "done": "Готово"
       }
     }
   },
