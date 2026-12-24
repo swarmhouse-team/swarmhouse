@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
+import * as reservations from './reservations';
+import * as heuristic from './heuristic';
+import * as reachability from './reachability';
+import { createSimulationGrid } from '../test-utils/create-simulation-grid';
+import type { Grid, RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
 import type { RoutingRequest, RoutingResult } from './types';
 
 import { findRoute } from './cooperative-a-star';
@@ -40,16 +44,21 @@ function createRobot(
   };
 }
 
-function createRequest(overrides: Partial<RoutingRequest> = {}): RoutingRequest {
+function createRequest(
+  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: Grid } = {},
+): RoutingRequest {
+  const { grid, ...requestOverrides } = overrides;
   const robot = overrides.robot ?? createRobot();
 
   return {
-    grid: {
-      width: 5,
-      height: 5,
-      obstacles: [],
-      stations: [],
-    },
+    grid: createSimulationGrid(
+      grid ?? {
+        width: 5,
+        height: 5,
+        obstacles: [],
+        stations: [],
+      },
+    ),
     robot,
     goal: {
       positions: [{ x: 3, y: 0 }],
@@ -58,7 +67,7 @@ function createRequest(overrides: Partial<RoutingRequest> = {}): RoutingRequest 
     robots: [robot],
     routes: [],
     maxSearchTicks: 20,
-    ...overrides,
+    ...requestOverrides,
   };
 }
 
@@ -746,6 +755,147 @@ describe('findRoute', () => {
 
     expect(route.startTick).toBe(100);
     expect(route.steps.at(-1)?.tick).toBe(103);
+  });
+
+  // Static connectivity pre-check
+
+  it('should reject unreachable goals before building reservations', () => {
+    const request = createRequest({
+      grid: {
+        width: 3,
+        height: 1,
+        obstacles: [{ x: 1, y: 0 }],
+        stations: [],
+      },
+      goal: {
+        positions: [{ x: 2, y: 0 }],
+      },
+    });
+
+    const reservationSpy = vi.spyOn(reservations, 'buildReservationTable');
+    const heuristicSpy = vi.spyOn(heuristic, 'calculateHeuristic');
+
+    try {
+      expect(findRoute(request)).toEqual({
+        success: false,
+        reason: 'NO_PATH',
+      });
+
+      expect(reservationSpy).not.toHaveBeenCalled();
+      expect(heuristicSpy).not.toHaveBeenCalled();
+    } finally {
+      reservationSpy.mockRestore();
+      heuristicSpy.mockRestore();
+    }
+  });
+
+  it('should exclude goals outside the robot component from the heuristic', () => {
+    const request = createRequest({
+      grid: {
+        width: 5,
+        height: 3,
+        obstacles: [
+          { x: 1, y: 0 },
+          { x: 1, y: 1 },
+          { x: 1, y: 2 },
+        ],
+        stations: [],
+      },
+      goal: {
+        positions: [
+          { x: 2, y: 0 },
+          { x: 0, y: 2 },
+        ],
+      },
+    });
+
+    const heuristicSpy = vi.spyOn(heuristic, 'calculateHeuristic');
+
+    try {
+      const route = getRoute(findRoute(request));
+
+      expect(route.steps.at(-1)?.position).toEqual({ x: 0, y: 2 });
+      expect(heuristicSpy).toHaveBeenCalled();
+
+      for (const [, goal] of heuristicSpy.mock.calls) {
+        expect(goal.positions).toEqual([{ x: 0, y: 2 }]);
+      }
+    } finally {
+      heuristicSpy.mockRestore();
+    }
+  });
+
+  it('should not perform static BFS when the search limit is reached', () => {
+    const request = createRequest({
+      maxSearchTicks: 1,
+    });
+
+    const reachabilitySpy = vi.spyOn(reachability, 'isGoalReachable');
+
+    try {
+      expect(findRoute(request)).toEqual({
+        success: false,
+        reason: 'SEARCH_LIMIT',
+      });
+
+      expect(reachabilitySpy).not.toHaveBeenCalled();
+    } finally {
+      reachabilitySpy.mockRestore();
+    }
+  });
+
+  it('should preserve the original request when filtering goals', () => {
+    const request = createRequest({
+      grid: {
+        width: 5,
+        height: 3,
+        obstacles: [
+          { x: 1, y: 0 },
+          { x: 1, y: 1 },
+          { x: 1, y: 2 },
+        ],
+        stations: [],
+      },
+      goal: {
+        positions: [
+          { x: 2, y: 0 },
+          { x: 0, y: 2 },
+        ],
+      },
+    });
+
+    const original = structuredClone(request);
+
+    findRoute(request);
+
+    expect(request).toEqual(original);
+  });
+
+  it('should preserve the required direction when filtering goals', () => {
+    const request = createRequest({
+      grid: {
+        width: 5,
+        height: 3,
+        obstacles: [
+          { x: 1, y: 0 },
+          { x: 1, y: 1 },
+          { x: 1, y: 2 },
+        ],
+        stations: [],
+      },
+      goal: {
+        positions: [
+          { x: 2, y: 0 },
+          { x: 0, y: 2 },
+        ],
+        direction: 'UP',
+      },
+    });
+
+    const route = getRoute(findRoute(request));
+
+    expect(route.steps.at(-1)?.position).toEqual({ x: 0, y: 2 });
+    expect(route.steps.at(-1)?.direction).toBe('UP');
   });
 
   // Failure reasons

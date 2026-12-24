@@ -4,27 +4,35 @@ import * as core from '../core';
 import * as orchestrator from '../orchestrator';
 import * as routing from '../routing';
 
+import type { Grid } from '../contracts';
 import type { SimulationState } from '../core';
 
+import { createSimulationGrid } from '../test-utils/create-simulation-grid';
 import { step } from './step';
 import { dispatch } from './dispatch';
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
+
   return {
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: {
-      width: 20,
-      height: 20,
-      obstacles: [],
-      stations: [
-        { id: 'station-1', serviceCells: [{ x: 2, y: 1 }] },
-        { id: 'station-2', serviceCells: [{ x: 15, y: 15 }] },
-      ],
-    },
+    grid: createSimulationGrid(
+      grid ?? {
+        width: 20,
+        height: 20,
+        obstacles: [],
+        stations: [
+          { id: 'station-1', serviceCells: [{ x: 2, y: 1 }] },
+          { id: 'station-2', serviceCells: [{ x: 15, y: 15 }] },
+        ],
+      },
+    ),
     robotConfigs: [
       {
         id: 'robot-1',
@@ -38,7 +46,7 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
     robots: [{ id: 'robot-1', position: { x: 2, y: 3 }, direction: 'UP', status: 'idle' }],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 
@@ -193,7 +201,7 @@ describe('step', () => {
         expect(result.state.tasks[0]).toEqual({
           ...initialState.tasks[0],
           status: 'failed',
-          failureReason: 'NO_PATH',
+          failureReason: 'NO_ROBOT_IN_COMPONENT',
         });
 
         expect(result.state.robots).toEqual(state.robots);
@@ -203,7 +211,7 @@ describe('step', () => {
           {
             type: 'TASK_FAILED',
             taskId: 'task-1',
-            failureReason: 'NO_PATH',
+            failureReason: 'NO_ROBOT_IN_COMPONENT',
           },
         ]);
       }

@@ -1,43 +1,57 @@
 import { describe, it, expect } from 'vitest';
+import { createSimulationGrid } from '../test-utils/create-simulation-grid';
 
 import { processTasks } from './tasks';
 
 import type { SimulationState } from './types';
-import type { RobotState, RobotRoute, RouteStep, Task, RobotWaitingReason } from '../contracts';
+import type {
+  Grid,
+  RobotState,
+  RobotRoute,
+  RouteStep,
+  Task,
+  RobotWaitingReason,
+} from '../contracts';
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
+
   return {
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: {
-      width: 20,
-      height: 20,
-      obstacles: [],
-      stations: [
-        {
-          id: 'pickup-1',
-          serviceCells: [
-            { x: 2, y: 3 },
-            { x: 2, y: 4 },
-          ],
-        },
-        {
-          id: 'delivery-1',
-          serviceCells: [
-            { x: 10, y: 10 },
-            { x: 10, y: 11 },
-          ],
-        },
-      ],
-    },
+    grid: createSimulationGrid(
+      grid ?? {
+        width: 20,
+        height: 20,
+        obstacles: [],
+        stations: [
+          {
+            id: 'pickup-1',
+            serviceCells: [
+              { x: 2, y: 3 },
+              { x: 2, y: 4 },
+            ],
+          },
+          {
+            id: 'delivery-1',
+            serviceCells: [
+              { x: 10, y: 10 },
+              { x: 10, y: 11 },
+            ],
+          },
+        ],
+      },
+    ),
     robotConfigs: [],
     robots: [],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 

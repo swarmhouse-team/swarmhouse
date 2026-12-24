@@ -1,9 +1,15 @@
-import type { Position, Grid } from '../contracts';
+import type { Position, Grid, SimulationGrid } from '../contracts';
 
-export function isInsideGrid(position: Position, grid: Grid): boolean {
+import { getPositionIndex } from './position';
+
+export function isInsideGrid(position: Position, grid: Pick<Grid, 'width' | 'height'>): boolean {
   return position.x >= 0 && position.x < grid.width && position.y >= 0 && position.y < grid.height;
 }
 
-export function isObstacle(position: Position, grid: Grid): boolean {
-  return grid.obstacles.some((obstacle) => obstacle.x === position.x && obstacle.y === position.y);
+export function isStaticObstacle(position: Position, grid: SimulationGrid): boolean {
+  if (!isInsideGrid(position, grid)) {
+    return false;
+  }
+
+  return grid.connectivity.componentIds[getPositionIndex(position, grid.width)] === 0;
 }

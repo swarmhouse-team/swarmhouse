@@ -2,27 +2,35 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as core from '../core';
 import * as orchestrator from '../orchestrator';
+import { createSimulationGrid } from '../test-utils/create-simulation-grid';
 import { dispatch } from './dispatch';
 
+import type { Grid } from '../contracts';
 import type { SimulationState } from '../core';
 import type { ApiCommand } from './types';
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
+
   return {
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
       maxSearchTicks: 30,
     },
-    grid: {
-      width: 10,
-      height: 10,
-      obstacles: [],
-      stations: [
-        { id: 'station-1', serviceCells: [{ x: 5, y: 3 }] },
-        { id: 'station-2', serviceCells: [{ x: 7, y: 3 }] },
-      ],
-    },
+    grid: createSimulationGrid(
+      grid ?? {
+        width: 10,
+        height: 10,
+        obstacles: [],
+        stations: [
+          { id: 'station-1', serviceCells: [{ x: 5, y: 3 }] },
+          { id: 'station-2', serviceCells: [{ x: 7, y: 3 }] },
+        ],
+      },
+    ),
     robotConfigs: [
       {
         id: 'robot-1',
@@ -43,7 +51,7 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
     ],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 
@@ -127,12 +135,12 @@ describe('dispatch', () => {
           pickupStationId: 'station-1',
           deliveryStationId: 'station-2',
           status: 'failed',
-          failureReason: 'NO_PATH',
+          failureReason: 'NO_ROBOT_IN_COMPONENT',
         },
       ]);
       expect(result.events).toEqual([
         { type: 'TASK_CREATED', taskId: 'task-1' },
-        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_PATH' },
+        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_ROBOT_IN_COMPONENT' },
       ]);
       expect(result.state.tick).toBe(state.tick);
       expect(result.state.robots).toEqual(state.robots);
@@ -140,7 +148,7 @@ describe('dispatch', () => {
       expect(state).toEqual(original);
     });
 
-    it('should keep a task queued when no robot is available', () => {
+    it('should fail a connected task when the warehouse has no robots', () => {
       const state = createState({ robots: [], robotConfigs: [] });
       const result = dispatchSuccessfully(state, createTaskCommand());
 
@@ -149,11 +157,15 @@ describe('dispatch', () => {
           id: 'task-1',
           pickupStationId: 'station-1',
           deliveryStationId: 'station-2',
-          status: 'queued',
+          status: 'failed',
+          failureReason: 'NO_ROBOT_IN_COMPONENT',
         },
       ]);
       expect(result.state.routes).toEqual([]);
-      expect(result.events).toEqual([{ type: 'TASK_CREATED', taskId: 'task-1' }]);
+      expect(result.events).toEqual([
+        { type: 'TASK_CREATED', taskId: 'task-1' },
+        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_ROBOT_IN_COMPONENT' },
+      ]);
     });
 
     it('should keep a second task queued when the only robot is busy', () => {
@@ -354,7 +366,7 @@ describe('dispatch', () => {
       ]);
     });
 
-    it('should fail a queued task when the last unchecked robot is restored and has NO_PATH', () => {
+    it('should fail before restoration when both robots are outside the common sector', () => {
       const state = createState({
         grid: {
           width: 5,
@@ -373,28 +385,28 @@ describe('dispatch', () => {
       });
 
       const created = dispatchSuccessfully(state, createTaskCommand());
-      expect(created.state.tasks[0]?.status).toBe('queued');
-      expect(created.events).toEqual([{ type: 'TASK_CREATED', taskId: 'task-1' }]);
+      expect(created.state.tasks[0]).toEqual({
+        id: 'task-1',
+        pickupStationId: 'station-1',
+        deliveryStationId: 'station-2',
+        status: 'failed',
+        failureReason: 'NO_ROBOT_IN_COMPONENT',
+      });
+      expect(created.events).toEqual([
+        { type: 'TASK_CREATED', taskId: 'task-1' },
+        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_ROBOT_IN_COMPONENT' },
+      ]);
 
       const restored = dispatchSuccessfully(created.state, {
         type: 'RESTORE_ROBOT',
         robotId: 'robot-2',
       });
 
-      expect(restored.state.tasks[0]).toEqual({
-        id: 'task-1',
-        pickupStationId: 'station-1',
-        deliveryStationId: 'station-2',
-        status: 'failed',
-        failureReason: 'NO_PATH',
-      });
+      expect(restored.state.tasks).toEqual(created.state.tasks);
       expect(restored.state.tick).toBe(state.tick);
       expect(restored.state.robots.every((robot) => robot.status === 'idle')).toBe(true);
       expect(restored.state.routes).toEqual([]);
-      expect(restored.events).toEqual([
-        { type: 'ROBOT_RESTORED', robotId: 'robot-2' },
-        { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_PATH' },
-      ]);
+      expect(restored.events).toEqual([{ type: 'ROBOT_RESTORED', robotId: 'robot-2' }]);
     });
 
     it('should reject restoring a robot that is not faulted', () => {

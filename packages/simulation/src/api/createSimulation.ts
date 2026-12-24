@@ -3,6 +3,7 @@ import type { SimulationState } from '../core';
 
 import type { SimulationInitConfig, CreateSimulationResult, SimulationInitError } from './types';
 
+import { buildConnectivityIndex } from '../connectivity';
 import { validateConfig, validateGrid, validateRobotConfigs } from './validation';
 
 export function createSimulation(initConfig: SimulationInitConfig): CreateSimulationResult {
@@ -23,6 +24,8 @@ export function createSimulation(initConfig: SimulationInitConfig): CreateSimula
       errors,
     };
   }
+
+  const connectivity = buildConnectivityIndex(grid);
 
   const robots: RobotState[] = robotConfigs.map((robotConfig) => ({
     id: robotConfig.id,
@@ -45,6 +48,7 @@ export function createSimulation(initConfig: SimulationInitConfig): CreateSimula
           ...cell,
         })),
       })),
+      connectivity,
     },
     robotConfigs: robotConfigs.map((robotConfig) => ({
       ...robotConfig,

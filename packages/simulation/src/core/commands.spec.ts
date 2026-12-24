@@ -1,37 +1,51 @@
 import { describe, it, expect } from 'vitest';
 
 import { applyCommand } from './commands';
+import { createSimulationGrid } from '../test-utils/create-simulation-grid';
 
 import type { SimulationState } from './types';
-import type { RobotState, RobotRoute, RouteStep, Task, RobotWaitingReason } from '../contracts';
+import type {
+  Grid,
+  RobotState,
+  RobotRoute,
+  RouteStep,
+  Task,
+  RobotWaitingReason,
+} from '../contracts';
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
+
   return {
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: {
-      width: 20,
-      height: 20,
-      obstacles: [],
-      stations: [
-        {
-          id: 'station-1',
-          serviceCells: [{ x: 5, y: 5 }],
-        },
-        {
-          id: 'station-2',
-          serviceCells: [{ x: 15, y: 15 }],
-        },
-      ],
-    },
+    grid: createSimulationGrid(
+      grid ?? {
+        width: 20,
+        height: 20,
+        obstacles: [],
+        stations: [
+          {
+            id: 'station-1',
+            serviceCells: [{ x: 5, y: 5 }],
+          },
+          {
+            id: 'station-2',
+            serviceCells: [{ x: 15, y: 15 }],
+          },
+        ],
+      },
+    ),
     robotConfigs: [],
     robots: [],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 
@@ -3111,25 +3125,33 @@ function createActiveTask(
 }
 
 describe('FAIL_TASK', () => {
-  it('should fail a queued task', () => {
-    const task = createTask();
-    const state = createState({ tasks: [task] });
-    const original = structuredClone(state);
-    const result = applyCommand(state, {
-      type: 'FAIL_TASK',
-      taskId: task.id,
-      failureReason: 'NO_PATH',
-    });
-    if (!result.success) throw new Error(result.error.message);
-    expect(result.state).toEqual({
-      ...state,
-      tasks: [{ ...task, status: 'failed', failureReason: 'NO_PATH' }],
-    });
-    expect(result.events).toEqual([
-      { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_PATH' },
-    ]);
-    expect(state).toEqual(original);
-  });
+  it.each(['NO_PATH', 'NO_ROBOT_IN_COMPONENT'] as const)(
+    'should fail a queued task with reason %s',
+    (failureReason) => {
+      const task = createTask();
+      const state = createState({ tasks: [task] });
+      const original = structuredClone(state);
+
+      const result = applyCommand(state, {
+        type: 'FAIL_TASK',
+        taskId: task.id,
+        failureReason,
+      });
+
+      if (!result.success) {
+        throw new Error(result.error.message);
+      }
+
+      expect(result.state).toEqual({
+        ...state,
+        tasks: [{ ...task, status: 'failed', failureReason }],
+      });
+
+      expect(result.events).toEqual([{ type: 'TASK_FAILED', taskId: task.id, failureReason }]);
+
+      expect(state).toEqual(original);
+    },
+  );
 
   it.each(['TO_PICKUP', 'TO_DELIVERY'] as const)('should fail an active task in %s', (phase) => {
     const robot = createRobot({ status: 'busy' });

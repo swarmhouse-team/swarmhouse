@@ -1,6 +1,6 @@
 import type { SimulationConfig, Grid, Position, RobotConfig } from '../contracts';
 import type { SimulationInitError } from './types';
-import { isInsideGrid, isObstacle } from '../utils';
+import { getPositionKey, isInsideGrid } from '../utils';
 
 function isValidGridPosition(position: Position, grid: Grid): boolean {
   return (
@@ -60,7 +60,7 @@ export function validateGrid(grid: Grid): SimulationInitError[] {
       });
     }
 
-    const key = `${obstacle.x},${obstacle.y}`;
+    const key = getPositionKey(obstacle);
 
     if (obstaclePositions.has(key)) {
       errors.push({
@@ -95,7 +95,7 @@ export function validateGrid(grid: Grid): SimulationInitError[] {
     }
 
     for (const position of station.serviceCells) {
-      if (!isValidGridPosition(position, grid) || isObstacle(position, grid)) {
+      if (!isValidGridPosition(position, grid) || obstaclePositions.has(getPositionKey(position))) {
         errors.push({
           code: 'INVALID_SERVICE_CELL',
           message: 'Station service cell is invalid',
@@ -114,6 +114,10 @@ export function validateRobotConfigs(
 ): SimulationInitError[] {
   const errors: SimulationInitError[] = [];
 
+  // TODO: Consider reusing the obstacle set across grid validation,
+  // robot validation and connectivity initialization for large maps.
+  const obstaclePositions = new Set(grid.obstacles.map(getPositionKey));
+
   const robotIds = new Set<string>();
   const initialPositions = new Set<string>();
   const homePositions = new Set<string>();
@@ -129,10 +133,10 @@ export function validateRobotConfigs(
 
     robotIds.add(robot.id);
 
-    if (
-      !isValidGridPosition(robot.initialPosition, grid) ||
-      isObstacle(robot.initialPosition, grid)
-    ) {
+    const initialKey = getPositionKey(robot.initialPosition);
+    const homeKey = getPositionKey(robot.homePosition);
+
+    if (!isValidGridPosition(robot.initialPosition, grid) || obstaclePositions.has(initialKey)) {
       errors.push({
         code: 'INVALID_INITIAL_POSITION',
         message: 'Robot initial position is invalid',
@@ -141,7 +145,7 @@ export function validateRobotConfigs(
       });
     }
 
-    if (!isValidGridPosition(robot.homePosition, grid) || isObstacle(robot.homePosition, grid)) {
+    if (!isValidGridPosition(robot.homePosition, grid) || obstaclePositions.has(homeKey)) {
       errors.push({
         code: 'INVALID_HOME_POSITION',
         message: 'Robot home position is invalid',
@@ -149,8 +153,6 @@ export function validateRobotConfigs(
         position: robot.homePosition,
       });
     }
-
-    const initialKey = `${robot.initialPosition.x},${robot.initialPosition.y}`;
 
     if (initialPositions.has(initialKey)) {
       errors.push({
@@ -162,8 +164,6 @@ export function validateRobotConfigs(
     }
 
     initialPositions.add(initialKey);
-
-    const homeKey = `${robot.homePosition.x},${robot.homePosition.y}`;
 
     if (homePositions.has(homeKey)) {
       errors.push({

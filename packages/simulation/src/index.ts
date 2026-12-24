@@ -17,6 +17,8 @@ export type {
 export type {
   Position,
   Grid,
+  SimulationGrid,
+  ConnectivityIndex,
   Station,
   Direction,
   RobotConfig,

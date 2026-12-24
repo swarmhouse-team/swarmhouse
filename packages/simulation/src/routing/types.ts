@@ -1,7 +1,7 @@
 import type {
   Position,
   Direction,
-  Grid,
+  SimulationGrid,
   RobotState,
   RobotRoute,
   RoutingFailureReason,
@@ -13,7 +13,7 @@ export type RoutingGoal = {
   direction?: Direction;
 };
 export type RoutingRequest = {
-  grid: Grid;
+  grid: SimulationGrid;
   robot: RobotState;
   goal: RoutingGoal;
   currentTick: number;

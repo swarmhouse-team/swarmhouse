@@ -1,8 +1,15 @@
-import type { RobotRoute, RobotState, Position, Grid, Direction, RouteStep } from '../contracts';
+import type {
+  RobotRoute,
+  RobotState,
+  Position,
+  SimulationGrid,
+  Direction,
+  RouteStep,
+} from '../contracts';
 
 import type { SimulationState } from './types';
 
-import { isInsideGrid, isObstacle, turnLeft, turnRight, getForwardPosition } from '../utils';
+import { isInsideGrid, isStaticObstacle, turnLeft, turnRight, getForwardPosition } from '../utils';
 
 export function validateRouteStep(
   currentPosition: Position,
@@ -45,7 +52,11 @@ export function validateRouteStep(
 
   return false;
 }
-export function validateRouteActions(robot: RobotState, route: RobotRoute, grid: Grid): boolean {
+export function validateRouteActions(
+  robot: RobotState,
+  route: RobotRoute,
+  grid: SimulationGrid,
+): boolean {
   let currentPosition = robot.position;
   let currentDirection = robot.direction;
 
@@ -54,7 +65,7 @@ export function validateRouteActions(robot: RobotState, route: RobotRoute, grid:
       return false;
     }
 
-    if (isObstacle(step.position, grid)) {
+    if (isStaticObstacle(step.position, grid)) {
       return false;
     }
 

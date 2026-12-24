@@ -1,21 +1,23 @@
-import type { Grid, Position } from '../contracts';
+import type { SimulationGrid, Position } from '../contracts';
 import type { RoutingRequest } from './types';
 
-import { bfs } from '../utils';
-
-function getPositionKey(position: Position): string {
-  return `${position.x},${position.y}`;
-}
+import { bfs, getPositionKey, isStaticObstacle } from '../utils';
 
 export function isAnyPositionReachable(
-  grid: Grid,
+  grid: SimulationGrid,
   startPosition: Position,
   goalPositions: readonly Position[],
   blockedPositions: readonly Position[] = [],
 ): boolean {
   const goalKeys = new Set(goalPositions.map(getPositionKey));
+  const blockedKeys = new Set(blockedPositions.map(getPositionKey));
 
-  for (const position of bfs(grid, startPosition, blockedPositions)) {
+  blockedKeys.delete(getPositionKey(startPosition));
+
+  const isPassable = (position: Position): boolean =>
+    !isStaticObstacle(position, grid) && !blockedKeys.has(getPositionKey(position));
+
+  for (const position of bfs(grid, startPosition, isPassable)) {
     if (goalKeys.has(getPositionKey(position))) {
       return true;
     }

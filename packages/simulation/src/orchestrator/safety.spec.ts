@@ -1,29 +1,36 @@
 import { describe, it, expect } from 'vitest';
+import { createSimulationGrid } from '../test-utils/create-simulation-grid';
 
-import type { RobotState, RobotWaitingReason, RobotRoute, Task } from '../contracts';
+import type { Grid, RobotState, RobotWaitingReason, RobotRoute, Task } from '../contracts';
 import type { SimulationState } from '../core';
 import type { OrchestratorResult } from './types';
 
 import { findUnsafeRouteRobotIds, cancelUnsafeRoutes } from './safety';
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
+
   return {
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: {
-      width: 20,
-      height: 20,
-      obstacles: [],
-      stations: [],
-    },
+    grid: createSimulationGrid(
+      grid ?? {
+        width: 20,
+        height: 20,
+        obstacles: [],
+        stations: [],
+      },
+    ),
     robotConfigs: [],
     robots: [],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 

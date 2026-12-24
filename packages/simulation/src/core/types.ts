@@ -1,5 +1,5 @@
 import type {
-  Grid,
+  SimulationGrid,
   RobotConfig,
   RobotState,
   RobotRoute,
@@ -14,7 +14,7 @@ import type {
 export type SimulationState = {
   tick: number;
   config: SimulationConfig;
-  grid: Grid;
+  grid: SimulationGrid;
   robotConfigs: readonly RobotConfig[];
   robots: readonly RobotState[];
   routes: readonly RobotRoute[];
