@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { cn } from '../lib/cn';
 
 const iconPaths = {
+  paperPlane: <path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3" />,
   arrowLeft: (
     <>
       <path d="m12 19-7-7 7-7" />

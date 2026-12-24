@@ -4,6 +4,11 @@ import { defineConfig } from 'steiger';
 export default defineConfig([
   ...fsd.configs.recommended,
   {
+    // По ТЗ привязка Telegram выделена в feature, пока используется только в профиле.
+    files: ['./src/features/link-telegram/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // Тесты лежат рядом с кодом и не являются частью публичного API слайса.
     ignores: ['**/*.spec.ts', '**/*.spec.tsx'],
   },
