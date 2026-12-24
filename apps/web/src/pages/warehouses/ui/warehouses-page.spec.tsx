@@ -24,14 +24,28 @@ const warehouseUrl = `${collectionUrl}/${warehouse.warehouseId}`;
 const initialList = { items: [warehouse], total: 1 };
 const currentUserUrl = '*/api/auth/me';
 const currentUser = {
-  id: 'user-1',
+  id: '44444444-4444-4444-8444-444444444444',
   name: 'Анна Иванова',
   email: 'anna@example.com',
   createdAt: null,
 };
+const membersResponse = {
+  members: [
+    {
+      userId: currentUser.id,
+      name: currentUser.name,
+      email: currentUser.email,
+      role: 'owner',
+    },
+  ],
+  invitations: [],
+};
 const server = setupServer(
   http.get(collectionUrl, () => HttpResponse.json(initialList)),
   http.get(currentUserUrl, () => HttpResponse.json(currentUser)),
+  http.get(`*/api/warehouses/${warehouse.warehouseId}/members`, () =>
+    HttpResponse.json(membersResponse),
+  ),
 );
 
 vi.mock('next/navigation', async (importOriginal) => ({
