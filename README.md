@@ -10,15 +10,47 @@
 
 ## Быстрый старт
 
-### Telegram в Docker
+### Проверка Telegram-бота
 
-В корневом `.env` укажите токен от BotFather в `TELEGRAM_BOT_TOKEN`, имя бота без `@` в `TELEGRAM_BOT_USERNAME`, случайный сервисный секрет в `BOT_INTERNAL_SECRET` и секрет API в `JWT_ACCESS_SECRET`. Остановите запущенный на порту 3000 локальный frontend и другие экземпляры бота с тем же токеном.
+Все команды выполняются из корня репозитория. Запустите Docker Desktop. Для первой проверки создайте своего тестового бота командой `/newbot` в чате с `@BotFather`. Один токен должен использовать только один запущенный экземпляр бота, в том числе у других участников команды.
+
+Если корневого `.env` ещё нет, скопируйте [.env.example](.env.example) в `.env`. Заполните `TELEGRAM_BOT_TOKEN` токеном от BotFather и `TELEGRAM_BOT_USERNAME` именем этого же бота без `@`. Для `BOT_INTERNAL_SECRET` и `JWT_ACCESS_SECRET` сгенерируйте два отдельных значения (выполните команду дважды):
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Секреты храните в локальном `.env`. Выберите один из двух режимов запуска.
+
+**Вариант 1 — всё в Docker.** Освободите порт 3000 и запустите:
 
 ```bash
 docker compose --profile telegram up --build -d --wait
 ```
 
-Compose запускает PostgreSQL и Redis, применяет миграции и ждёт готовности API перед запуском web и бота. Откройте http://localhost:3000, войдите в профиль и нажмите «Привязать Telegram». Нажмите Start в чате и вернитесь в профиль для проверки статуса. Для отвязки используйте кнопку в профиле или команду `/unlink`. Остановить сервисы с сохранением данных можно командой `docker compose --profile telegram down`.
+Проверить сервисы можно командой `docker compose --profile telegram ps`, посмотреть ошибки — `docker compose --profile telegram logs --tail 50 api bot`. Для остановки с сохранением данных выполните `docker compose --profile telegram down`.
+
+**Вариант 2 — через pnpm.** В корневом `.env` укажите `REDIS_URL=redis://localhost:6379` (при стандартном порте) даже при `CACHE_DRIVER=memory`. Если запускали первый вариант, сначала остановите его. В первом терминале:
+
+```bash
+corepack enable
+pnpm install
+pnpm dev
+```
+
+Когда API запустится, откройте второй терминал:
+
+```bash
+pnpm --filter @robots/bot build
+pnpm --filter @robots/bot start
+```
+
+**Что проверить в каждом режиме**
+
+1. Войдите в Swarmhouse на http://localhost:3000 и откройте профиль. Нажмите «Привязать Telegram», перейдите в личный чат и нажмите Start. Бот подтвердит привязку, а после возврата в профиль появится статус с вашим `@username` (или «Telegram привязан», если имени нет).
+2. Отправьте `/start` без токена. Бот должен сообщить, что аккаунт уже привязан, и подсказать, как его отвязать.
+3. Нажмите «Отвязать» **в профиле**. Статус изменится на «Telegram не привязан», а в чат придёт подтверждение отвязки через профиль.
+4. Привяжите аккаунт заново и отправьте `/unlink` **в чате**. Бот подтвердит отвязку. Вернитесь на вкладку профиля и проверьте статус. Теперь `/start` должен показать инструкцию по привязке.
 
 ### Разработка на хосте
 
@@ -40,6 +72,7 @@ pnpm dev               # shared (watch) + api + web; Postgres и миграци�
 ```
 apps/
   api/        NestJS + Prisma (PostgreSQL)
+  bot/        Telegram-бот на grammY
   web/        Next.js (App Router) + FSD
 packages/
   shared/     zod-схемы и типы, общие для api и web (собирается tsup в dist/)
