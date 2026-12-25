@@ -1,9 +1,9 @@
-import type { ConnectivityIndex, Grid, Position } from '../contracts';
+import type { ConnectivityIndex, GridConfig, Position } from '../contracts';
 
 import { bfs, getPositionIndex, getPositionKey } from '../utils';
 
 function buildStationComponents(
-  grid: Grid,
+  grid: GridConfig,
   componentIds: readonly number[],
 ): ConnectivityIndex['stationComponents'] {
   return Object.fromEntries(
@@ -24,7 +24,7 @@ function buildStationComponents(
   );
 }
 
-export function buildConnectivityIndex(grid: Grid): ConnectivityIndex {
+export function buildConnectivityIndex(grid: GridConfig): ConnectivityIndex {
   const obstacleKeys = new Set(grid.obstacles.map(getPositionKey));
 
   const componentIds = new Array<number>(grid.width * grid.height).fill(0);

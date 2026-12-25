@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSimulationGrid } from '../test-utils/create-simulation-grid';
-import type { Grid, RobotState, RobotWaitingReason } from '../contracts';
+import { buildGrid } from '../connectivity';
+import type { GridConfig, RobotState, RobotWaitingReason } from '../contracts';
 import type { RoutingRequest } from './types';
 
 import { isGoalReachable, isAnyPositionReachable } from './reachability';
@@ -42,13 +42,13 @@ function createRobot(
 }
 
 function createRequest(
-  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: GridConfig } = {},
 ): RoutingRequest {
   const { grid, ...requestOverrides } = overrides;
   const robot = overrides.robot ?? createRobot();
 
   return {
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 5,
         height: 5,
@@ -68,8 +68,8 @@ function createRequest(
   };
 }
 
-function createGrid(overrides: Partial<Grid> = {}): RoutingRequest['grid'] {
-  return createSimulationGrid({
+function createTestGrid(overrides: Partial<GridConfig> = {}): RoutingRequest['grid'] {
+  return buildGrid({
     width: 3,
     height: 1,
     obstacles: [],
@@ -299,13 +299,13 @@ describe('isAnyPositionReachable', () => {
   const goal = { x: 2, y: 0 };
 
   it('should return true when the path is clear', () => {
-    const grid = createGrid();
+    const grid = createTestGrid();
 
     expect(isAnyPositionReachable(grid, start, [goal])).toBe(true);
   });
 
   it('should respect static obstacles', () => {
-    const grid = createGrid({
+    const grid = createTestGrid({
       obstacles: [middle],
     });
 
@@ -313,13 +313,13 @@ describe('isAnyPositionReachable', () => {
   });
 
   it('should respect dynamically blocked positions', () => {
-    const grid = createGrid();
+    const grid = createTestGrid();
 
     expect(isAnyPositionReachable(grid, start, [goal], [middle])).toBe(false);
   });
 
   it('should find a path around a dynamically blocked position', () => {
-    const grid = createGrid({
+    const grid = createTestGrid({
       height: 2,
     });
 
@@ -327,13 +327,13 @@ describe('isAnyPositionReachable', () => {
   });
 
   it('should allow traversal from a dynamically blocked start position', () => {
-    const grid = createGrid();
+    const grid = createTestGrid();
 
     expect(isAnyPositionReachable(grid, start, [goal], [start])).toBe(true);
   });
 
   it('should reject a start position on a static obstacle', () => {
-    const grid = createGrid({
+    const grid = createTestGrid({
       obstacles: [start],
     });
 
@@ -341,7 +341,7 @@ describe('isAnyPositionReachable', () => {
   });
 
   it('should prioritize static obstacles over the blocked start exception', () => {
-    const grid = createGrid({
+    const grid = createTestGrid({
       obstacles: [start],
     });
 
@@ -349,13 +349,13 @@ describe('isAnyPositionReachable', () => {
   });
 
   it('should reject a dynamically blocked goal', () => {
-    const grid = createGrid();
+    const grid = createTestGrid();
 
     expect(isAnyPositionReachable(grid, start, [goal], [goal])).toBe(false);
   });
 
   it('should restore reachability after a dynamic obstacle is removed', () => {
-    const grid = createGrid();
+    const grid = createTestGrid();
 
     expect(isAnyPositionReachable(grid, start, [goal], [middle])).toBe(false);
 
@@ -363,7 +363,7 @@ describe('isAnyPositionReachable', () => {
   });
 
   it('should respect static and dynamic obstacles together', () => {
-    const grid = createGrid({
+    const grid = createTestGrid({
       height: 2,
       obstacles: [middle],
     });
@@ -376,7 +376,7 @@ describe('isAnyPositionReachable', () => {
   });
 
   it('should not mutate input data', () => {
-    const grid = createGrid({
+    const grid = createTestGrid({
       height: 2,
       obstacles: [middle],
     });

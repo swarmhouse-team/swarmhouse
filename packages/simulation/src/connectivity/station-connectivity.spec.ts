@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SimulationGrid } from '../contracts';
+import type { Grid } from '../contracts';
 
 import { areStationsConnected, getCommonStationComponentIds } from './station-connectivity';
 
-function createGrid(): SimulationGrid {
+function createGrid(): Grid {
   return {
     width: 7,
     height: 2,

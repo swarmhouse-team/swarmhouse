@@ -2,15 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as core from '../core';
 import * as orchestrator from '../orchestrator';
-import { createSimulationGrid } from '../test-utils/create-simulation-grid';
+import { buildGrid } from '../connectivity';
 import { dispatch } from './dispatch';
 
-import type { Grid } from '../contracts';
+import type { GridConfig } from '../contracts';
 import type { SimulationState } from '../core';
 import type { ApiCommand } from './types';
 
 function createState(
-  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: GridConfig } = {},
 ): SimulationState {
   const { grid, ...stateOverrides } = overrides;
 
@@ -20,7 +20,7 @@ function createState(
       cargoHandlingTicks: 2,
       maxSearchTicks: 30,
     },
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 10,
         height: 10,

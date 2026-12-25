@@ -85,6 +85,7 @@ packages/simulation/
 │   │   ├── dispatch.ts
 │   │   ├── step.ts
 │   │   ├── validation.ts
+│   │   ├── createGrid.ts
 │   │   ├── types.ts
 │   │   └── index.ts
 │   │
@@ -102,6 +103,7 @@ packages/simulation/
 │   │   ├── build-connectivity-index.ts
 │   │   ├── position-connectivity.ts
 │   │   ├── station-connectivity.ts
+│   │   ├── build-grid.ts
 │   │   └── index.ts
 │   │
 │   ├── core/
@@ -229,7 +231,7 @@ interface Station {
   serviceCells: readonly Position[];
 }
 
-interface Grid {
+interface GridConfig {
   width: number;
   height: number;
   obstacles: readonly Position[];
@@ -259,7 +261,30 @@ interface Grid {
 
 ### Статическая связность
 
-После валидации `createSimulation()` вызывает `buildConnectivityIndex(grid)` и помещает результат в `state.grid.connectivity`. Движок принимает обычный `Grid`. Функции подмодуля `connectivity` доступны внутри пакета.
+`GridConfig` описывает исходную конфигурацию карты.
+`Grid` содержит подготовленную карту с рассчитанным индексом связности.
+
+Движок предоставляет две точки создания карты:
+
+- `createGrid()` — самостоятельная подготовка карты без запуска симуляции.
+- `createSimulation()` — подготовка карты при инициализации симуляции.
+
+Обе функции используют общую валидацию `validateGrid()` и внутреннюю
+функцию `buildGrid()`, которая создаёт независимую копию данных карты
+и рассчитывает индекс связности через `buildConnectivityIndex()`.
+
+Валидация и расчёт связности выполняются однократно при каждом
+успешном создании карты.
+
+Через корневой публичный API пакета доступны функции:
+
+- `createGrid()`;
+- `getComponentId()`;
+- `areStationsConnected()`;
+- `getCommonStationComponentIds()`.
+
+Вспомогательные функции построения карты, расчёта индекса
+и алгоритм BFS остаются внутренними деталями реализации.
 
 ```ts
 type ConnectivityIndex = {
@@ -268,7 +293,7 @@ type ConnectivityIndex = {
   readonly stationComponents: Readonly<Record<string, readonly number[]>>;
 };
 
-type SimulationGrid = Grid & {
+type Grid = GridConfig & {
   readonly connectivity: ConnectivityIndex;
 };
 ```
@@ -280,7 +305,10 @@ type SimulationGrid = Grid & {
 - `stationComponents` хранит уникальные номера секторов каждой станции в порядке обхода её `serviceCells`. Станция с клетками по обе стороны стены не соединяет эти сектора.
 - `getCommonStationComponentIds()` возвращает пересечение секторов. Для разобщённых станций оно пустое, а `areStationsConnected()` возвращает `false`. Если ID отсутствует в индексе, обе функции возвращают `undefined`.
 
-Изолированные сектора допустимы. При старте движок не формирует отдельного предупреждения. Проверка конкретной пары станций выполняется при обработке задания.
+Изолированные сектора допустимы. При старте движок не формирует
+отдельного предупреждения. Проверка связности станций доступна
+через публичный API без запуска симуляции и используется
+при обработке заданий внутри движка.
 
 ## Модель времени
 
@@ -331,7 +359,7 @@ tick = 0
 interface SimulationState {
   tick: number;
   config: SimulationConfig;
-  grid: SimulationGrid;
+  grid: Grid;
   robotConfigs: readonly RobotConfig[];
   robots: readonly RobotState[];
   routes: readonly RobotRoute[];

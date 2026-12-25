@@ -1,11 +1,4 @@
-import type {
-  RobotRoute,
-  RobotState,
-  Position,
-  SimulationGrid,
-  Direction,
-  RouteStep,
-} from '../contracts';
+import type { RobotRoute, RobotState, Position, Grid, Direction, RouteStep } from '../contracts';
 
 import type { SimulationState } from './types';
 
@@ -52,11 +45,7 @@ export function validateRouteStep(
 
   return false;
 }
-export function validateRouteActions(
-  robot: RobotState,
-  route: RobotRoute,
-  grid: SimulationGrid,
-): boolean {
+export function validateRouteActions(robot: RobotState, route: RobotRoute, grid: Grid): boolean {
   let currentPosition = robot.position;
   let currentDirection = robot.direction;
 

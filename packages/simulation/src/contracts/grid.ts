@@ -5,7 +5,7 @@ export type Station = {
   serviceCells: readonly Position[];
 };
 
-export type Grid = {
+export type GridConfig = {
   width: number;
   height: number;
   obstacles: readonly Position[];
@@ -18,6 +18,6 @@ export type ConnectivityIndex = {
   readonly stationComponents: Readonly<Record<string, readonly number[]>>;
 };
 
-export type SimulationGrid = Grid & {
+export type Grid = GridConfig & {
   readonly connectivity: ConnectivityIndex;
 };

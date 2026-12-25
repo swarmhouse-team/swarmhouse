@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { createSimulationGrid } from './test-utils/create-simulation-grid';
+import { buildGrid } from './connectivity';
 
 import { applyCommand, tick } from './core';
 import { orchestrate } from './orchestrator/orchestrator';
 
 import type { SimulationState, SimulationCommand, SimulationEvent } from './core';
 
-import type { Grid, RobotConfig, RobotState, Position, Task } from './contracts';
+import type { GridConfig, RobotConfig, RobotState, Position, Task } from './contracts';
 
 import type { OrchestratorConfig } from './orchestrator/types';
 
@@ -52,7 +52,7 @@ function createTask(
 }
 
 function createState(
-  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: GridConfig } = {},
 ): SimulationState {
   const { grid, ...stateOverrides } = overrides;
   const robotConfig = createRobotConfig('robot-1', { x: 0, y: 1 });
@@ -63,7 +63,7 @@ function createState(
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 7,
         height: 5,

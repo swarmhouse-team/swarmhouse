@@ -64,7 +64,7 @@ createSimulation(config: SimulationInitConfig): CreateSimulationResult
 
 ```ts
 type SimulationInitConfig = {
-  grid: Grid;
+  grid: GridConfig;
   robotConfigs: readonly RobotConfig[];
   config: SimulationConfig;
 };
@@ -76,7 +76,8 @@ type SimulationInitConfig = {
 
 После валидации движок один раз делит карту на секторы. Соседние по стороне свободные клетки принадлежат одному сектору. Стены и другие статические препятствия разделяют сектора, а роботы и резервации на них не влияют. Наличие изолированных секторов допускается. Отдельных предупреждений при запуске нет.
 
-Входная карта имеет тип `Grid`. В `state.grid` движок возвращает `SimulationGrid` с индексом `connectivity`. Поле `stationComponents` содержит для каждого ID станции все уникальные номера секторов её клеток обслуживания. Геометрия и индекс остаются неизменными до конца запуска.
+Входная карта имеет тип `GridConfig`. В `state.grid` движок возвращает
+подготовленную карту `Grid` с рассчитанным индексом `connectivity`.
 
 Начальное состояние:
 
@@ -207,6 +208,45 @@ type StepResult =
 `OrchestratorError` является внутренним типом, доступным через структуру `DispatchResult` и `StepResult`, а не отдельным корневым экспортом.
 
 При ошибке промежуточное состояние и события не возвращаются. Вызывающая сторона сохраняет исходное состояние. Ранее успешно выполненные внешние команды не отменяются.
+
+### Проверка связности карты
+
+Проверка связности доступна через публичный API без запуска симуляции.
+
+| Функция                          | Назначение                                |
+| -------------------------------- | ----------------------------------------- |
+| `createGrid()`                   | Валидирует карту и рассчитывает связность |
+| `getComponentId()`               | Возвращает сектор указанной клетки        |
+| `areStationsConnected()`         | Проверяет наличие пути между станциями    |
+| `getCommonStationComponentIds()` | Возвращает общие сектора двух станций     |
+
+Пример использования:
+
+```typescript
+import { createGrid, areStationsConnected } from '@robots/simulation';
+import type { GridConfig } from '@robots/simulation';
+
+function checkConnectivity(config: GridConfig) {
+  const result = createGrid(config);
+
+  if (!result.success) {
+    return result.errors;
+  }
+
+  return areStationsConnected(result.grid, 'station-1', 'station-2');
+}
+```
+
+`createGrid()` возвращает `CreateGridResult`:
+
+- При успехе — `success: true` и подготовленную карту `grid`.
+- При ошибке — `success: false` и массив ошибок `errors`.
+
+Индекс связности рассчитывается один раз и может переиспользоваться
+до изменения геометрии карты или конфигурации станций.
+
+Позиции роботов и резервирования маршрутов не влияют
+на статическую связность.
 
 ### Состояние и события
 

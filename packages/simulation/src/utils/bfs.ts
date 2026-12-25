@@ -1,4 +1,4 @@
-import type { Grid, Position } from '../contracts';
+import type { GridConfig, Position } from '../contracts';
 
 import { isInsideGrid } from './grid';
 import { getPositionKey } from './position';
@@ -11,7 +11,7 @@ const offsets: readonly Position[] = [
 ];
 
 export function* bfs(
-  grid: Pick<Grid, 'width' | 'height'>,
+  grid: Pick<GridConfig, 'width' | 'height'>,
   startPosition: Position,
   isPassable: (position: Position) => boolean,
 ): Generator<Position, void, unknown> {

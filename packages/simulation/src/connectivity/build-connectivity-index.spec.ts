@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Grid } from '../contracts';
+import type { GridConfig } from '../contracts';
 
 import { buildConnectivityIndex } from './build-connectivity-index';
 
-function createGrid(overrides: Partial<Grid> = {}): Grid {
+function createGrid(overrides: Partial<GridConfig> = {}): GridConfig {
   return {
     width: 3,
     height: 3,

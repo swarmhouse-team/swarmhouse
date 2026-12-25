@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 
-import type { Grid, Position } from '../contracts';
+import type { GridConfig, Position } from '../contracts';
 
 import { bfs } from './bfs';
 
-function createGrid(width = 3, height = 3): Pick<Grid, 'width' | 'height'> {
+function createGrid(width = 3, height = 3): Pick<GridConfig, 'width' | 'height'> {
   return { width, height };
 }
 

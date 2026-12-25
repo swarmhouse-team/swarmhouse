@@ -1,7 +1,7 @@
-import type { SimulationGrid } from '../contracts';
+import type { Grid } from '../contracts';
 
 export function getCommonStationComponentIds(
-  grid: SimulationGrid,
+  grid: Grid,
   firstStationId: string,
   secondStationId: string,
 ): ReadonlySet<number> | undefined {
@@ -34,7 +34,7 @@ export function getCommonStationComponentIds(
 }
 
 export function areStationsConnected(
-  grid: SimulationGrid,
+  grid: Grid,
   firstStationId: string,
   secondStationId: string,
 ): boolean | undefined {

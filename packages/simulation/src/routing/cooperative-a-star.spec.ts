@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import * as reservations from './reservations';
 import * as heuristic from './heuristic';
 import * as reachability from './reachability';
-import { createSimulationGrid } from '../test-utils/create-simulation-grid';
-import type { Grid, RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
+import { buildGrid } from '../connectivity';
+import type { GridConfig, RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
 import type { RoutingRequest, RoutingResult } from './types';
 
 import { findRoute } from './cooperative-a-star';
@@ -45,13 +45,13 @@ function createRobot(
 }
 
 function createRequest(
-  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: GridConfig } = {},
 ): RoutingRequest {
   const { grid, ...requestOverrides } = overrides;
   const robot = overrides.robot ?? createRobot();
 
   return {
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 5,
         height: 5,

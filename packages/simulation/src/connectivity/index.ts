@@ -1,4 +1,4 @@
-export { buildConnectivityIndex } from './build-connectivity-index';
+export { buildGrid } from './build-grid';
 
 export { getComponentId, arePositionsConnected } from './position-connectivity';
 

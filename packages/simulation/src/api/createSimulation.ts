@@ -3,7 +3,7 @@ import type { SimulationState } from '../core';
 
 import type { SimulationInitConfig, CreateSimulationResult, SimulationInitError } from './types';
 
-import { buildConnectivityIndex } from '../connectivity';
+import { buildGrid } from '../connectivity';
 import { validateConfig, validateGrid, validateRobotConfigs } from './validation';
 
 export function createSimulation(initConfig: SimulationInitConfig): CreateSimulationResult {
@@ -25,8 +25,6 @@ export function createSimulation(initConfig: SimulationInitConfig): CreateSimula
     };
   }
 
-  const connectivity = buildConnectivityIndex(grid);
-
   const robots: RobotState[] = robotConfigs.map((robotConfig) => ({
     id: robotConfig.id,
     position: { ...robotConfig.initialPosition },
@@ -37,19 +35,7 @@ export function createSimulation(initConfig: SimulationInitConfig): CreateSimula
   const state: SimulationState = {
     tick: 0,
     config: { ...config },
-    grid: {
-      ...grid,
-      obstacles: grid.obstacles.map((obstacle) => ({
-        ...obstacle,
-      })),
-      stations: grid.stations.map((station) => ({
-        ...station,
-        serviceCells: station.serviceCells.map((cell) => ({
-          ...cell,
-        })),
-      })),
-      connectivity,
-    },
+    grid: buildGrid(grid),
     robotConfigs: robotConfigs.map((robotConfig) => ({
       ...robotConfig,
       initialPosition: { ...robotConfig.initialPosition },

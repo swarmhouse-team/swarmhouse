@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSimulationGrid } from '../test-utils/create-simulation-grid';
-import type { Grid, RobotState, RobotWaitingReason } from '../contracts';
+import { buildGrid } from '../connectivity';
+import type { GridConfig, RobotState, RobotWaitingReason } from '../contracts';
 import type { RoutingRequest, SearchNode } from './types';
 import type { ReservationTable } from './reservations';
 
@@ -43,13 +43,13 @@ function createRobot(
 }
 
 function createRequest(
-  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: GridConfig } = {},
 ): RoutingRequest {
   const { grid, ...requestOverrides } = overrides;
   const robot = overrides.robot ?? createRobot();
 
   return {
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 10,
         height: 10,

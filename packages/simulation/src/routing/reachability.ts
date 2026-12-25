@@ -1,10 +1,10 @@
-import type { SimulationGrid, Position } from '../contracts';
+import type { Grid, Position } from '../contracts';
 import type { RoutingRequest } from './types';
 
 import { bfs, getPositionKey, isStaticObstacle } from '../utils';
 
 export function isAnyPositionReachable(
-  grid: SimulationGrid,
+  grid: Grid,
   startPosition: Position,
   goalPositions: readonly Position[],
   blockedPositions: readonly Position[] = [],

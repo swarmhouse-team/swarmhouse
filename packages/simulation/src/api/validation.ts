@@ -1,8 +1,8 @@
-import type { SimulationConfig, Grid, Position, RobotConfig } from '../contracts';
+import type { SimulationConfig, GridConfig, Position, RobotConfig } from '../contracts';
 import type { SimulationInitError } from './types';
 import { getPositionKey, isInsideGrid } from '../utils';
 
-function isValidGridPosition(position: Position, grid: Grid): boolean {
+function isValidGridPosition(position: Position, grid: GridConfig): boolean {
   return (
     Number.isInteger(position.x) && Number.isInteger(position.y) && isInsideGrid(position, grid)
   );
@@ -32,7 +32,7 @@ export function validateConfig(config: SimulationConfig): SimulationInitError[] 
 
   return errors;
 }
-export function validateGrid(grid: Grid): SimulationInitError[] {
+export function validateGrid(grid: GridConfig): SimulationInitError[] {
   const errors: SimulationInitError[] = [];
 
   if (
@@ -110,7 +110,7 @@ export function validateGrid(grid: Grid): SimulationInitError[] {
 }
 export function validateRobotConfigs(
   robotConfigs: readonly RobotConfig[],
-  grid: Grid,
+  grid: GridConfig,
 ): SimulationInitError[] {
   const errors: SimulationInitError[] = [];
 

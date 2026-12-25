@@ -1,8 +1,8 @@
-import type { Position, SimulationGrid } from '../contracts';
+import type { Position, Grid } from '../contracts';
 
 import { getPositionIndex, isInsideGrid } from '../utils';
 
-export function getComponentId(grid: SimulationGrid, position: Position): number | undefined {
+export function getComponentId(grid: Grid, position: Position): number | undefined {
   if (!isInsideGrid(position, grid)) {
     return undefined;
   }
@@ -13,11 +13,7 @@ export function getComponentId(grid: SimulationGrid, position: Position): number
   return componentId === 0 ? undefined : componentId;
 }
 
-export function arePositionsConnected(
-  grid: SimulationGrid,
-  first: Position,
-  second: Position,
-): boolean {
+export function arePositionsConnected(grid: Grid, first: Position, second: Position): boolean {
   const firstComponentId = getComponentId(grid, first);
 
   if (firstComponentId === undefined) {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as routing from '../routing';
-import { createSimulationGrid } from '../test-utils/create-simulation-grid';
+import { buildGrid } from '../connectivity';
 
 import { orchestrate } from './orchestrator';
 import { applyCommand, tick } from '../core';
@@ -8,7 +8,7 @@ import { applyCommand, tick } from '../core';
 import type { OrchestratorConfig } from './types';
 import type { SimulationState } from '../core';
 import type {
-  Grid,
+  GridConfig,
   RobotState,
   RobotRoute,
   RouteStep,
@@ -22,7 +22,7 @@ const config: OrchestratorConfig = {
 };
 
 function createState(
-  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: GridConfig } = {},
 ): SimulationState {
   const { grid, ...stateOverrides } = overrides;
 
@@ -32,7 +32,7 @@ function createState(
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 20,
         height: 20,
@@ -352,7 +352,7 @@ describe('orchestrate', () => {
 
     const state = createState();
 
-    state.grid = createSimulationGrid({
+    state.grid = buildGrid({
       ...state.grid,
       obstacles: Array.from({ length: 20 }, (_, y) => ({
         x: 4,
@@ -412,7 +412,7 @@ describe('orchestrate', () => {
   });
 
   describe('Static pickup reachability', () => {
-    const grid: Grid = {
+    const grid: GridConfig = {
       width: 7,
       height: 1,
       obstacles: [{ x: 2, y: 0 }],
@@ -548,7 +548,7 @@ describe('orchestrate', () => {
   });
 
   describe('Static delivery reachability', () => {
-    const grid: Grid = {
+    const grid: GridConfig = {
       width: 7,
       height: 3,
       obstacles: [

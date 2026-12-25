@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { createSimulationGrid } from '../test-utils/create-simulation-grid';
+import { buildGrid } from '../connectivity';
 import { tick } from './tick';
 import type { SimulationState } from './types';
 import type {
-  Grid,
+  GridConfig,
   RobotState,
   RobotRoute,
   RouteStep,
@@ -13,7 +13,7 @@ import type {
 import { applyCommand } from './commands';
 
 function createState(
-  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: Grid } = {},
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: GridConfig } = {},
 ): SimulationState {
   const { grid, ...stateOverrides } = overrides;
 
@@ -23,7 +23,7 @@ function createState(
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: createSimulationGrid(
+    grid: buildGrid(
       grid ?? {
         width: 20,
         height: 20,
