@@ -1,6 +1,6 @@
 export type { Position } from './position';
 
-export type { Grid, Station } from './grid';
+export type { GridConfig, Station, ConnectivityIndex, Grid } from './grid';
 
 export type { Direction, RobotConfig, RobotState, RobotStatus, RobotWaitingReason } from './robot';
 

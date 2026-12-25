@@ -1,11 +1,11 @@
-import type { Grid, RobotConfig, SimulationConfig, Position } from '../contracts';
+import type { GridConfig, RobotConfig, SimulationConfig, Position, Grid } from '../contracts';
 
 import type { SimulationState, SimulationEvent, SimulationError, CommandError } from '../core';
 
 import type { OrchestratorError } from '../orchestrator';
 
 export type SimulationInitConfig = {
-  grid: Grid;
+  grid: GridConfig;
   robotConfigs: readonly RobotConfig[];
   config: SimulationConfig;
 };
@@ -32,6 +32,16 @@ export type SimulationInitError = {
   stationId?: string;
   position?: Position;
 };
+
+export type CreateGridResult =
+  | {
+      success: true;
+      grid: Grid;
+    }
+  | {
+      success: false;
+      errors: readonly SimulationInitError[];
+    };
 
 export type CreateSimulationResult =
   | {

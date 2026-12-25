@@ -2,7 +2,7 @@ import type { RobotRoute, RobotState, Position, Grid, Direction, RouteStep } fro
 
 import type { SimulationState } from './types';
 
-import { isInsideGrid, isObstacle, turnLeft, turnRight, getForwardPosition } from '../utils';
+import { isInsideGrid, isStaticObstacle, turnLeft, turnRight, getForwardPosition } from '../utils';
 
 export function validateRouteStep(
   currentPosition: Position,
@@ -54,7 +54,7 @@ export function validateRouteActions(robot: RobotState, route: RobotRoute, grid:
       return false;
     }
 
-    if (isObstacle(step.position, grid)) {
+    if (isStaticObstacle(step.position, grid)) {
       return false;
     }
 

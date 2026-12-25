@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import type { Grid, RobotConfig, Direction, Position, SimulationConfig } from '../contracts';
+import type { GridConfig, RobotConfig, Direction, Position, SimulationConfig } from '../contracts';
 
 import { validateConfig, validateGrid, validateRobotConfigs } from './validation';
 
@@ -12,7 +12,7 @@ function createConfig(overrides: Partial<SimulationConfig> = {}): SimulationConf
   };
 }
 
-function createGrid(overrides: Partial<Grid> = {}): Grid {
+function createGrid(overrides: Partial<GridConfig> = {}): GridConfig {
   return {
     width: 10,
     height: 10,

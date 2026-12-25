@@ -63,7 +63,7 @@ describe('createSimulation', () => {
       expect(result.state.config).toEqual(initConfig.config);
     });
 
-    it('should preserve the grid', () => {
+    it('should preserve the grid and initialize connectivity', () => {
       const initConfig = createInitConfig();
       const result = createSimulation(initConfig);
 
@@ -71,7 +71,61 @@ describe('createSimulation', () => {
         throw new Error('Simulation initialization failed');
       }
 
-      expect(result.state.grid).toEqual(initConfig.grid);
+      expect(result.state.grid).toEqual({
+        ...initConfig.grid,
+        connectivity: {
+          componentCount: 1,
+          componentIds: new Array<number>(100).fill(1),
+          stationComponents: {},
+        },
+      });
+    });
+
+    it('should calculate connectivity for disconnected areas and stations', () => {
+      const initConfig = createInitConfig({
+        grid: {
+          width: 5,
+          height: 3,
+          obstacles: [
+            { x: 2, y: 0 },
+            { x: 2, y: 1 },
+            { x: 2, y: 2 },
+          ],
+          stations: [
+            {
+              id: 'station-A',
+              serviceCells: [
+                { x: 1, y: 0 },
+                { x: 3, y: 0 },
+              ],
+            },
+            {
+              id: 'station-B',
+              serviceCells: [{ x: 4, y: 2 }],
+            },
+            {
+              id: 'station-C',
+              serviceCells: [{ x: 0, y: 2 }],
+            },
+          ],
+        },
+      });
+
+      const result = createSimulation(initConfig);
+
+      if (!result.success) {
+        throw new Error('Simulation initialization failed');
+      }
+
+      expect(result.state.grid.connectivity).toEqual({
+        componentCount: 2,
+        componentIds: [1, 1, 0, 2, 2, 1, 1, 0, 2, 2, 1, 1, 0, 2, 2],
+        stationComponents: {
+          'station-A': [1, 2],
+          'station-B': [2],
+          'station-C': [1],
+        },
+      });
     });
 
     it('should preserve robot configurations', () => {
@@ -290,7 +344,19 @@ describe('createSimulation', () => {
 
       station.serviceCells.push({ x: 6, y: 6 });
 
-      expect(result.state.grid).toEqual(originalGrid);
+      const expectedComponentIds = new Array<number>(100).fill(1);
+      expectedComponentIds[44] = 0;
+
+      expect(result.state.grid).toEqual({
+        ...originalGrid,
+        connectivity: {
+          componentCount: 1,
+          componentIds: expectedComponentIds,
+          stationComponents: {
+            'station-1': [1],
+          },
+        },
+      });
     });
 
     it('should isolate robot configurations from external changes', () => {
@@ -362,6 +428,19 @@ describe('createSimulation', () => {
 
       expect(first.state.config).not.toBe(second.state.config);
       expect(first.state.grid).not.toBe(second.state.grid);
+      expect(first.state.grid.connectivity).not.toBe(second.state.grid.connectivity);
+
+      expect(first.state.grid.connectivity.componentIds).not.toBe(
+        second.state.grid.connectivity.componentIds,
+      );
+
+      expect(first.state.grid.connectivity.stationComponents).not.toBe(
+        second.state.grid.connectivity.stationComponents,
+      );
+
+      expect(first.state.grid.connectivity.stationComponents['station-1']).not.toBe(
+        second.state.grid.connectivity.stationComponents['station-1'],
+      );
 
       expect(first.state.grid.obstacles).not.toBe(second.state.grid.obstacles);
 

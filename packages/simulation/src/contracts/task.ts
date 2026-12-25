@@ -1,6 +1,6 @@
 export type TaskPhase = 'TO_PICKUP' | 'LOADING' | 'TO_DELIVERY' | 'UNLOADING';
 
-export type TaskFailureReason = 'NO_PATH';
+export type TaskFailureReason = 'NO_PATH' | 'NO_ROBOT_IN_COMPONENT';
 
 export type Task = {
   id: string;

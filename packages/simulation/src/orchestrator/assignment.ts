@@ -1,7 +1,9 @@
-import type { RobotState, RobotRoute, Position } from '../contracts';
-import { getDeliverablePickupCells } from './task-reachability';
+import type { RobotRoute, Position, Task } from '../contracts';
 import type { SimulationState } from '../core';
+
+import { getCommonStationComponentIds, getComponentId } from '../connectivity';
 import { findRoute } from '../routing';
+
 import type { OrchestratorConfig, OrchestratorResult } from './types';
 import { executeCommand } from './utils';
 
@@ -9,37 +11,59 @@ type AssignmentCandidate = {
   robotId: string;
   route: RobotRoute;
 };
+
 type AssignmentSearchResult =
   | {
       status: 'FOUND';
       candidate: AssignmentCandidate;
     }
   | {
-      status: 'NO_PATH';
+      status: 'NO_ROBOT_IN_COMPONENT';
     }
   | {
       status: 'UNAVAILABLE';
     };
 
-function getAvailableRobots(state: SimulationState): readonly RobotState[] {
-  return state.robots.filter(
-    (robot) =>
-      robot.status === 'idle' &&
-      !state.tasks.some((task) => task.status === 'in_progress' && task.robotId === robot.id),
-  );
+function prepareAssignment(state: SimulationState) {
+  const queuedTasks: Extract<Task, { status: 'queued' }>[] = [];
+  const busyRobotIds = new Set<string>();
+
+  for (const task of state.tasks) {
+    if (task.status === 'queued') {
+      queuedTasks.push(task);
+    }
+
+    if (task.status === 'in_progress') {
+      busyRobotIds.add(task.robotId);
+    }
+  }
+
+  return { queuedTasks, busyRobotIds };
 }
 
 function findBestCandidate(
   state: SimulationState,
   pickupCells: readonly Position[],
+  commonComponents: ReadonlySet<number>,
+  busyRobotIds: ReadonlySet<string>,
   config: OrchestratorConfig,
 ): AssignmentSearchResult {
-  const availableRobots = getAvailableRobots(state);
-
   let bestCandidate: AssignmentCandidate | null = null;
-  let noPathCount = 0;
+  let hasRobotInComponent = false;
 
-  for (const robot of availableRobots) {
+  for (const robot of state.robots) {
+    const componentId = getComponentId(state.grid, robot.position);
+
+    if (componentId === undefined || !commonComponents.has(componentId)) {
+      continue;
+    }
+
+    hasRobotInComponent = true;
+
+    if (robot.status !== 'idle' || busyRobotIds.has(robot.id)) {
+      continue;
+    }
+
     const routingResult = findRoute({
       grid: state.grid,
       robot,
@@ -53,10 +77,6 @@ function findBestCandidate(
     });
 
     if (!routingResult.success) {
-      if (routingResult.reason === 'NO_PATH') {
-        noPathCount++;
-      }
-
       continue;
     }
 
@@ -78,9 +98,9 @@ function findBestCandidate(
     };
   }
 
-  if (state.robots.length > 0 && noPathCount === state.robots.length) {
+  if (!hasRobotInComponent) {
     return {
-      status: 'NO_PATH',
+      status: 'NO_ROBOT_IN_COMPONENT',
     };
   }
 
@@ -95,22 +115,22 @@ export function assignTasks(
 ): OrchestratorResult {
   let nextResult = result;
 
-  const queuedTasks = result.state.tasks.filter((task) => task.status === 'queued');
+  const { queuedTasks, busyRobotIds } = prepareAssignment(result.state);
 
   for (const task of queuedTasks) {
     const { grid } = nextResult.state;
 
-    const pickupStation = grid.stations.find((station) => station.id === task.pickupStationId);
+    const commonComponents = getCommonStationComponentIds(
+      grid,
+      task.pickupStationId,
+      task.deliveryStationId,
+    );
 
-    const deliveryStation = grid.stations.find((station) => station.id === task.deliveryStationId);
-
-    if (!pickupStation || !deliveryStation) {
+    if (commonComponents === undefined) {
       continue;
     }
 
-    const pickupCells = getDeliverablePickupCells(grid, pickupStation, deliveryStation);
-
-    if (pickupCells.length === 0) {
+    if (commonComponents.size === 0) {
       nextResult = executeCommand(nextResult, {
         type: 'FAIL_TASK',
         taskId: task.id,
@@ -120,13 +140,25 @@ export function assignTasks(
       continue;
     }
 
-    const searchResult = findBestCandidate(nextResult.state, pickupCells, config);
+    const pickupStation = grid.stations.find((station) => station.id === task.pickupStationId);
 
-    if (searchResult.status === 'NO_PATH') {
+    if (!pickupStation) {
+      continue;
+    }
+
+    const searchResult = findBestCandidate(
+      nextResult.state,
+      pickupStation.serviceCells,
+      commonComponents,
+      busyRobotIds,
+      config,
+    );
+
+    if (searchResult.status === 'NO_ROBOT_IN_COMPONENT') {
       nextResult = executeCommand(nextResult, {
         type: 'FAIL_TASK',
         taskId: task.id,
-        failureReason: 'NO_PATH',
+        failureReason: 'NO_ROBOT_IN_COMPONENT',
       });
 
       continue;
@@ -137,7 +169,6 @@ export function assignTasks(
     }
 
     const candidate = searchResult.candidate;
-
     const previousErrorCount = nextResult.errors.length;
 
     nextResult = executeCommand(nextResult, {
@@ -149,6 +180,8 @@ export function assignTasks(
     if (nextResult.errors.length > previousErrorCount) {
       continue;
     }
+
+    busyRobotIds.add(candidate.robotId);
 
     if (candidate.route.steps.length > 0) {
       nextResult = executeCommand(nextResult, {

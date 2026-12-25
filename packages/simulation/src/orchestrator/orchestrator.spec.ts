@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as routing from '../routing';
+import { buildGrid } from '../connectivity';
 
 import { orchestrate } from './orchestrator';
 import { applyCommand, tick } from '../core';
@@ -6,6 +8,7 @@ import { applyCommand, tick } from '../core';
 import type { OrchestratorConfig } from './types';
 import type { SimulationState } from '../core';
 import type {
+  GridConfig,
   RobotState,
   RobotRoute,
   RouteStep,
@@ -18,37 +21,43 @@ const config: OrchestratorConfig = {
   maxSearchTicks: 50,
 };
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: GridConfig } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
+
   return {
     tick: 0,
     config: {
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: {
-      width: 20,
-      height: 20,
-      obstacles: [],
-      stations: [
-        {
-          id: 'pickup-1',
-          serviceCells: [{ x: 5, y: 5 }],
-        },
-        {
-          id: 'pickup-2',
-          serviceCells: [{ x: 15, y: 5 }],
-        },
-        {
-          id: 'delivery-1',
-          serviceCells: [{ x: 10, y: 10 }],
-        },
-      ],
-    },
+    grid: buildGrid(
+      grid ?? {
+        width: 20,
+        height: 20,
+        obstacles: [],
+        stations: [
+          {
+            id: 'pickup-1',
+            serviceCells: [{ x: 5, y: 5 }],
+          },
+          {
+            id: 'pickup-2',
+            serviceCells: [{ x: 15, y: 5 }],
+          },
+          {
+            id: 'delivery-1',
+            serviceCells: [{ x: 10, y: 10 }],
+          },
+        ],
+      },
+    ),
     robotConfigs: [],
     robots: [],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 
@@ -134,7 +143,7 @@ describe('orchestrate', () => {
     expect(result.errors).toEqual([]);
   });
 
-  it('should keep tasks queued when there are no robots', () => {
+  it('should fail a connected task when there are no robots', () => {
     const task = createTask();
 
     const state = createState({
@@ -143,9 +152,13 @@ describe('orchestrate', () => {
 
     const result = orchestrate(state, config);
 
-    expect(result.state.tasks).toEqual([task]);
+    expect(result.state.tasks).toEqual([
+      { ...task, status: 'failed', failureReason: 'NO_ROBOT_IN_COMPONENT' },
+    ]);
     expect(result.state.routes).toEqual([]);
-    expect(result.events).toEqual([]);
+    expect(result.events).toEqual([
+      { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_ROBOT_IN_COMPONENT' },
+    ]);
     expect(result.errors).toEqual([]);
   });
 
@@ -339,13 +352,13 @@ describe('orchestrate', () => {
 
     const state = createState();
 
-    state.grid = {
+    state.grid = buildGrid({
       ...state.grid,
       obstacles: Array.from({ length: 20 }, (_, y) => ({
         x: 4,
         y,
       })),
-    };
+    });
 
     state.robots = [robotA, robotB];
     state.tasks = [createTask()];
@@ -399,7 +412,7 @@ describe('orchestrate', () => {
   });
 
   describe('Static pickup reachability', () => {
-    const grid: SimulationState['grid'] = {
+    const grid: GridConfig = {
       width: 7,
       height: 1,
       obstacles: [{ x: 2, y: 0 }],
@@ -429,10 +442,10 @@ describe('orchestrate', () => {
 
         expect(result.state).toEqual({
           ...state,
-          tasks: [{ ...task, status: 'failed', failureReason: 'NO_PATH' }],
+          tasks: [{ ...task, status: 'failed', failureReason: 'NO_ROBOT_IN_COMPONENT' }],
         });
         expect(result.events).toEqual([
-          { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_PATH' },
+          { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_ROBOT_IN_COMPONENT' },
         ]);
         expect(result.errors).toEqual([]);
         expect(state).toEqual(original);
@@ -472,7 +485,7 @@ describe('orchestrate', () => {
       },
     );
 
-    it('should keep a task queued when one robot has NO_PATH and another is blocked', () => {
+    it('should keep a task queued when one robot is outside the common sector and another is blocked', () => {
       const task = createTask();
       const state = createState({
         grid,
@@ -492,7 +505,7 @@ describe('orchestrate', () => {
       expect(result.errors).toEqual([]);
     });
 
-    it('should keep a task queued when one robot has NO_PATH and another reaches SEARCH_LIMIT', () => {
+    it('should keep a task queued when one robot is outside the common sector and another reaches SEARCH_LIMIT', () => {
       const task = createTask();
       const state = createState({
         grid,
@@ -520,13 +533,13 @@ describe('orchestrate', () => {
       const result = orchestrate(state, shortConfig);
 
       expect(result.state.tasks).toEqual([
-        { ...taskA, status: 'failed', failureReason: 'NO_PATH' },
+        { ...taskA, status: 'failed', failureReason: 'NO_ROBOT_IN_COMPONENT' },
         { ...taskB, status: 'in_progress', robotId: leftRobot.id, phase: 'TO_PICKUP' },
       ]);
       expect(result.state.routes).toHaveLength(1);
       expect(result.state.routes[0]?.robotId).toBe(leftRobot.id);
       expect(result.events).toEqual([
-        { type: 'TASK_FAILED', taskId: taskA.id, failureReason: 'NO_PATH' },
+        { type: 'TASK_FAILED', taskId: taskA.id, failureReason: 'NO_ROBOT_IN_COMPONENT' },
         { type: 'TASK_ASSIGNED', taskId: taskB.id, robotId: leftRobot.id },
       ]);
       expect(result.state.tick).toBe(state.tick);
@@ -535,7 +548,7 @@ describe('orchestrate', () => {
   });
 
   describe('Static delivery reachability', () => {
-    const grid: SimulationState['grid'] = {
+    const grid: GridConfig = {
       width: 7,
       height: 3,
       obstacles: [
@@ -633,6 +646,93 @@ describe('orchestrate', () => {
       },
     );
 
+    it('should skip routing when only the pickup sector has a robot', () => {
+      const task = createTask();
+      const robot = createRobot({ position: { x: 2, y: 1 } });
+      const state = createState({ grid, robots: [robot], tasks: [task] });
+      const search = vi.spyOn(routing, 'findRoute');
+
+      try {
+        const result = orchestrate(state, shortConfig);
+
+        expect(search).not.toHaveBeenCalled();
+        expect(result.state.tasks).toEqual([
+          { ...task, status: 'failed', failureReason: 'NO_ROBOT_IN_COMPONENT' },
+        ]);
+        expect(result.events).toEqual([
+          { type: 'TASK_FAILED', taskId: task.id, failureReason: 'NO_ROBOT_IN_COMPONENT' },
+        ]);
+        expect(result.errors).toEqual([]);
+      } finally {
+        search.mockRestore();
+      }
+    });
+
+    it.each([
+      { robotX: 1, pickupX: 2, direction: 'RIGHT' as const },
+      { robotX: 5, pickupX: 4, direction: 'LEFT' as const },
+    ])(
+      'should assign a task to a robot in either shared component at x=$robotX',
+      ({ robotX, pickupX, direction }) => {
+        const robot = createRobot({
+          position: { x: robotX, y: 1 },
+          direction,
+        });
+
+        const task = createTask();
+
+        const state = createState({
+          grid: {
+            width: 7,
+            height: 3,
+            obstacles: [
+              { x: 3, y: 0 },
+              { x: 3, y: 1 },
+              { x: 3, y: 2 },
+            ],
+            stations: [
+              {
+                id: 'pickup-1',
+                serviceCells: [
+                  { x: 2, y: 1 },
+                  { x: 4, y: 1 },
+                ],
+              },
+              {
+                id: 'delivery-1',
+                serviceCells: [
+                  { x: 2, y: 2 },
+                  { x: 4, y: 2 },
+                ],
+              },
+            ],
+          },
+          robots: [robot],
+          tasks: [task],
+        });
+
+        const original = structuredClone(state);
+
+        const result = orchestrate(state, shortConfig);
+
+        expect(result.state.tasks[0]).toEqual({
+          ...task,
+          status: 'in_progress',
+          robotId: robot.id,
+          phase: 'TO_PICKUP',
+        });
+
+        expect(result.state.routes).toHaveLength(1);
+        expect(result.state.routes[0].steps.at(-1)?.position).toEqual({
+          x: pickupX,
+          y: 1,
+        });
+
+        expect(result.errors).toEqual([]);
+        expect(state).toEqual(original);
+      },
+    );
+
     it('should select a robot that can reach a deliverable pickup cell', () => {
       const robotA = createRobot({
         id: 'robot-a',
@@ -653,7 +753,14 @@ describe('orchestrate', () => {
         tasks: [task],
       });
 
-      const result = orchestrate(state, shortConfig);
+      const search = vi.spyOn(routing, 'findRoute');
+      let result: ReturnType<typeof orchestrate>;
+      try {
+        result = orchestrate(state, shortConfig);
+        expect(search.mock.calls.map(([request]) => request.robot.id)).toEqual([robotB.id]);
+      } finally {
+        search.mockRestore();
+      }
 
       expect(result.state.tasks[0]).toEqual({
         ...task,
@@ -829,6 +936,77 @@ describe('orchestrate', () => {
     expect(result.state.tasks[1]).toEqual(taskB);
     expect(result.state.routes).toHaveLength(1);
     expect(result.errors).toEqual([]);
+  });
+
+  it('should exclude an idle robot that already has an active task from assignment', () => {
+    const robotA = createRobot({
+      id: 'robot-a',
+      status: 'idle',
+      position: { x: 5, y: 5 },
+      direction: 'RIGHT',
+    });
+
+    const robotB = createRobot({
+      id: 'robot-b',
+      status: 'idle',
+      position: { x: 15, y: 17 },
+      direction: 'UP',
+    });
+
+    const activeTask: Task = {
+      ...createTask({ id: 'active-task' }),
+      robotId: robotA.id,
+      status: 'in_progress',
+      phase: 'LOADING',
+      remainingHandlingTicks: 2,
+    };
+
+    const queuedTask = createTask({
+      id: 'queued-task',
+      pickupStationId: 'pickup-2',
+    });
+
+    const state = createState({
+      robots: [robotA, robotB],
+      tasks: [activeTask, queuedTask],
+    });
+
+    const original = structuredClone(state);
+    const search = vi.spyOn(routing, 'findRoute');
+
+    try {
+      const result = orchestrate(state, config);
+
+      expect(search.mock.calls.map(([request]) => request.robot.id)).toEqual([robotB.id]);
+
+      expect(result.state.tasks[0]).toEqual(activeTask);
+
+      expect(result.state.tasks[1]).toEqual({
+        ...queuedTask,
+        status: 'in_progress',
+        robotId: robotB.id,
+        phase: 'TO_PICKUP',
+      });
+
+      expect(result.state.robots[0]).toEqual(robotA);
+      expect(result.state.robots[1].status).toBe('busy');
+
+      expect(result.state.routes).toHaveLength(1);
+      expect(result.state.routes[0].robotId).toBe(robotB.id);
+
+      expect(result.events).toEqual([
+        {
+          type: 'TASK_ASSIGNED',
+          taskId: queuedTask.id,
+          robotId: robotB.id,
+        },
+      ]);
+
+      expect(result.errors).toEqual([]);
+      expect(state).toEqual(original);
+    } finally {
+      search.mockRestore();
+    }
   });
 
   // Special cases
@@ -1487,7 +1665,7 @@ describe('orchestrate home routes', () => {
     };
   }
 
-  function parkingState(robot = createRobot(), overrides: Partial<SimulationState> = {}) {
+  function parkingState(robot = createRobot(), overrides: Parameters<typeof createState>[0] = {}) {
     return createState({ robots: [robot], robotConfigs: [homeConfig(robot)], ...overrides });
   }
 

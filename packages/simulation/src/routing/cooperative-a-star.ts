@@ -1,10 +1,12 @@
 import type { RobotRoute, RouteStep } from '../contracts';
 import type { SearchNode, RoutingGoal, RoutingRequest, RoutingResult } from './types';
 import type { ReservationTable } from './reservations';
-
+import { getPositionKey } from '../utils/position';
+import { getComponentId } from '../connectivity';
 import { calculateHeuristic } from './heuristic';
 import {
   buildReservationTable,
+  getStationaryGoalBlockers,
   getStationaryRobotPositions,
   isVertexReserved,
 } from './reservations';
@@ -100,7 +102,48 @@ function reconstructRoute(goalNode: SearchNode, request: RoutingRequest): RobotR
     steps,
   };
 }
-export function findRoute(request: RoutingRequest): RoutingResult {
+export function findRoute(input: RoutingRequest): RoutingResult {
+  const robotComponentId = getComponentId(input.grid, input.robot.position);
+
+  if (robotComponentId === undefined) {
+    return {
+      success: false,
+      reason: 'NO_PATH',
+    };
+  }
+
+  const reachablePositions = input.goal.positions.filter(
+    (position) => getComponentId(input.grid, position) === robotComponentId,
+  );
+
+  if (reachablePositions.length === 0) {
+    return {
+      success: false,
+      reason: 'NO_PATH',
+    };
+  }
+
+  const blockers = getStationaryGoalBlockers(input, reachablePositions);
+  const availablePositions =
+    blockers.size === 0
+      ? reachablePositions
+      : reachablePositions.filter((position) => !blockers.has(getPositionKey(position)));
+
+  if (availablePositions.length === 0) {
+    return {
+      success: false,
+      reason: 'BLOCKED',
+    };
+  }
+
+  const request: RoutingRequest = {
+    ...input,
+    goal: {
+      ...input.goal,
+      positions: availablePositions,
+    },
+  };
+
   const reservations = buildReservationTable(request);
   const startNode = createStartNode(request);
 
@@ -142,13 +185,6 @@ export function findRoute(request: RoutingRequest): RoutingResult {
       discoveredSet.add(neighborKey);
       openSet.push(neighbor);
     }
-  }
-
-  if (!isGoalReachable(request)) {
-    return {
-      success: false,
-      reason: 'NO_PATH',
-    };
   }
 
   const stationaryRobotPositions = getStationaryRobotPositions(request);

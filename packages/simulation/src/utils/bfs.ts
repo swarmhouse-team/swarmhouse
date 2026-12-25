@@ -1,6 +1,7 @@
-import type { Grid, Position } from '../contracts';
+import type { GridConfig, Position } from '../contracts';
 
-import { isInsideGrid, isObstacle } from './grid';
+import { isInsideGrid } from './grid';
+import { getPositionKey } from './position';
 
 const offsets: readonly Position[] = [
   { x: 0, y: -1 },
@@ -9,20 +10,15 @@ const offsets: readonly Position[] = [
   { x: -1, y: 0 },
 ];
 
-function getPositionKey(position: Position): string {
-  return `${position.x},${position.y}`;
-}
-
 export function* bfs(
-  grid: Grid,
+  grid: Pick<GridConfig, 'width' | 'height'>,
   startPosition: Position,
-  blockedPositions: readonly Position[] = [],
+  isPassable: (position: Position) => boolean,
 ): Generator<Position, void, unknown> {
-  if (!isInsideGrid(startPosition, grid) || isObstacle(startPosition, grid)) {
+  if (!isInsideGrid(startPosition, grid) || !isPassable(startPosition)) {
     return;
   }
 
-  const blockedKeys = new Set(blockedPositions.map(getPositionKey));
   const queue: Position[] = [startPosition];
   const visited = new Set<string>([getPositionKey(startPosition)]);
 
@@ -43,13 +39,9 @@ export function* bfs(
         continue;
       }
 
-      if (isObstacle(nextPosition, grid)) {
-        continue;
-      }
-
       const key = getPositionKey(nextPosition);
 
-      if (visited.has(key) || blockedKeys.has(key)) {
+      if (visited.has(key) || !isPassable(nextPosition)) {
         continue;
       }
 
