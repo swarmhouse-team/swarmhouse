@@ -366,6 +366,73 @@ describe('findRoute', () => {
 
   // Stationary robots
 
+  it('skips reservations and search when every connected goal is blocked', () => {
+    const robot = createRobot();
+    const first = createRobot({ id: 'b', position: { x: 1, y: 0 } });
+    const second = createRobot({ id: 'c', status: 'fault', position: { x: 2, y: 0 } });
+    const request = createRequest({
+      robot,
+      robots: [robot, first, second],
+      grid: { width: 5, height: 1, obstacles: [{ x: 3, y: 0 }], stations: [] },
+      goal: { positions: [first.position, second.position, { x: 4, y: 0 }] },
+    });
+    const build = vi.spyOn(reservations, 'buildReservationTable');
+
+    try {
+      expect(findRoute(request)).toEqual({ success: false, reason: 'BLOCKED' });
+      expect(build).not.toHaveBeenCalled();
+    } finally {
+      build.mockRestore();
+    }
+  });
+
+  it('keeps only available goals for the heuristic without changing the request', () => {
+    const robot = createRobot();
+    const blocker = createRobot({ id: 'b', position: { x: 1, y: 0 } });
+    const free = { x: 0, y: 2 };
+    const request = createRequest({
+      robot,
+      robots: [robot, blocker],
+      goal: { positions: [blocker.position, free], direction: 'DOWN' },
+    });
+    const estimate = vi.spyOn(heuristic, 'calculateHeuristic');
+
+    try {
+      const route = getRoute(findRoute(request));
+      expect(estimate).toHaveBeenNthCalledWith(1, robot.position, {
+        positions: [free],
+        direction: 'DOWN',
+      });
+      expect(route.steps.at(-1)?.position).toEqual(free);
+      expect(request.goal.positions).toEqual([blocker.position, free]);
+    } finally {
+      estimate.mockRestore();
+    }
+  });
+
+  it('reconsiders a blocked goal once the other robot has a departure route', () => {
+    const robot = createRobot();
+    const blocker = createRobot({ id: 'b', position: { x: 1, y: 0 } });
+    const request = createRequest({
+      robot,
+      robots: [robot, blocker],
+      goal: { positions: [blocker.position] },
+      maxSearchTicks: 3,
+    });
+    expect(findRoute(request)).toEqual({ success: false, reason: 'BLOCKED' });
+
+    const departure: RobotRoute = {
+      robotId: blocker.id,
+      startTick: 0,
+      steps: [
+        { tick: 1, action: 'WAIT', position: blocker.position, direction: 'RIGHT' },
+        { tick: 2, action: 'FORWARD', position: { x: 2, y: 0 }, direction: 'RIGHT' },
+      ],
+    };
+    const route = getRoute(findRoute({ ...request, routes: [departure] }));
+    expect(route.steps.map((step) => step.action)).toEqual(['WAIT', 'FORWARD']);
+  });
+
   it('finds a route around a stationary robot', () => {
     const robot = createRobot();
 
