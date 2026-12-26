@@ -908,11 +908,11 @@ describe('Simulation integration', () => {
       pickupStationId: 'station-1',
       deliveryStationId: 'station-2',
       status: 'failed',
-      failureReason: 'NO_PATH',
+      failureReason: 'NO_ROBOT_IN_COMPONENT',
     });
     expect(created.events).toEqual([
       { type: 'TASK_CREATED', taskId: 'task-1' },
-      { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_PATH' },
+      { type: 'TASK_FAILED', taskId: 'task-1', failureReason: 'NO_ROBOT_IN_COMPONENT' },
     ]);
 
     const result = advanceTicks(created.state, 3);

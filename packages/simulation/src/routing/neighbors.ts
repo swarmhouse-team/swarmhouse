@@ -5,7 +5,7 @@ import type { ReservationTable } from './reservations';
 import { isVertexReserved, isEdgeConflict } from './reservations';
 import { calculateHeuristic } from './heuristic';
 
-import { turnLeft, turnRight, getForwardPosition, isInsideGrid, isObstacle } from '../utils';
+import { turnLeft, turnRight, getForwardPosition, isInsideGrid, isStaticObstacle } from '../utils';
 
 const actions: readonly RobotAction[] = ['FORWARD', 'TURN_LEFT', 'TURN_RIGHT', 'WAIT'];
 
@@ -40,7 +40,7 @@ export function generateNeighbors(
         continue;
       }
 
-      if (isObstacle(position, request.grid)) {
+      if (isStaticObstacle(position, request.grid)) {
         continue;
       }
     }

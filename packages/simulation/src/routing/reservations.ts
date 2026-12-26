@@ -1,4 +1,5 @@
 import type { Position, RobotState } from '../contracts';
+import { getPositionKey } from '../utils/position';
 import type { RoutingRequest } from './types';
 
 export type ReservationTable = {
@@ -19,6 +20,28 @@ function getReservedRoute(request: RoutingRequest, robot: RobotState) {
   }
 
   return request.routes.find((route) => route.robotId === robot.id);
+}
+
+export function getStationaryGoalBlockers(
+  request: RoutingRequest,
+  goals: readonly Position[],
+): ReadonlyMap<string, RobotState['id']> {
+  const goalKeys = new Set(goals.map(getPositionKey));
+  const blockers = new Map<string, RobotState['id']>();
+
+  for (const robot of request.robots) {
+    if (robot.id === request.robot.id) {
+      continue;
+    }
+
+    const key = getPositionKey(robot.position);
+
+    if (goalKeys.has(key) && getReservedRoute(request, robot) === undefined) {
+      blockers.set(key, robot.id);
+    }
+  }
+
+  return blockers;
 }
 
 export function getStationaryRobotPositions(request: RoutingRequest): readonly Position[] {

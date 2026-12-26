@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { buildGrid } from './connectivity';
 
 import { applyCommand, tick } from './core';
 import { orchestrate } from './orchestrator/orchestrator';
 
 import type { SimulationState, SimulationCommand, SimulationEvent } from './core';
 
-import type { RobotConfig, RobotState, Position, Task } from './contracts';
+import type { GridConfig, RobotConfig, RobotState, Position, Task } from './contracts';
 
 import type { OrchestratorConfig } from './orchestrator/types';
 
@@ -50,7 +51,10 @@ function createTask(
   };
 }
 
-function createState(overrides: Partial<SimulationState> = {}): SimulationState {
+function createState(
+  overrides: Partial<Omit<SimulationState, 'grid'>> & { grid?: GridConfig } = {},
+): SimulationState {
+  const { grid, ...stateOverrides } = overrides;
   const robotConfig = createRobotConfig('robot-1', { x: 0, y: 1 });
 
   return {
@@ -59,34 +63,36 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
       cargoHandlingTicks: 2,
       maxSearchTicks: 100,
     },
-    grid: {
-      width: 7,
-      height: 5,
-      obstacles: [],
-      stations: [
-        {
-          id: 'pickup-1',
-          serviceCells: [{ x: 2, y: 1 }],
-        },
-        {
-          id: 'delivery-1',
-          serviceCells: [{ x: 5, y: 1 }],
-        },
-        {
-          id: 'pickup-2',
-          serviceCells: [{ x: 5, y: 3 }],
-        },
-        {
-          id: 'delivery-2',
-          serviceCells: [{ x: 2, y: 3 }],
-        },
-      ],
-    },
+    grid: buildGrid(
+      grid ?? {
+        width: 7,
+        height: 5,
+        obstacles: [],
+        stations: [
+          {
+            id: 'pickup-1',
+            serviceCells: [{ x: 2, y: 1 }],
+          },
+          {
+            id: 'delivery-1',
+            serviceCells: [{ x: 5, y: 1 }],
+          },
+          {
+            id: 'pickup-2',
+            serviceCells: [{ x: 5, y: 3 }],
+          },
+          {
+            id: 'delivery-2',
+            serviceCells: [{ x: 2, y: 3 }],
+          },
+        ],
+      },
+    ),
     robotConfigs: [robotConfig],
     robots: [createRobot(robotConfig)],
     routes: [],
     tasks: [],
-    ...overrides,
+    ...stateOverrides,
   };
 }
 

@@ -1,6 +1,6 @@
 import type { Task, Position, RobotState, RobotWaitingReason } from '../contracts';
-import { getDeliverablePickupCells } from './task-reachability';
 import type { SimulationState } from '../core';
+import { getComponentId } from '../connectivity';
 import { findRoute } from '../routing';
 import type { OrchestratorConfig, OrchestratorResult } from './types';
 import { executeCommand } from './utils';
@@ -27,34 +27,43 @@ function getTasksRequiringRoute(state: SimulationState): readonly Task[] {
   });
 }
 
-function getTargetPositions(state: SimulationState, task: Task): readonly Position[] | undefined {
+function getTargetPositions(
+  state: SimulationState,
+  task: Task,
+  robot: RobotState,
+): readonly Position[] | undefined {
   if (task.status !== 'in_progress') {
     return undefined;
   }
 
+  const { grid } = state;
+
   if (task.phase === 'TO_PICKUP') {
-    const pickupStation = state.grid.stations.find(
-      (station) => station.id === task.pickupStationId,
-    );
+    const pickupStation = grid.stations.find((station) => station.id === task.pickupStationId);
 
-    const deliveryStation = state.grid.stations.find(
-      (station) => station.id === task.deliveryStationId,
-    );
+    const { stationComponents } = grid.connectivity;
 
-    if (!pickupStation || !deliveryStation) {
+    if (!pickupStation || !Object.hasOwn(stationComponents, task.deliveryStationId)) {
       return undefined;
     }
 
-    return getDeliverablePickupCells(state.grid, pickupStation, deliveryStation);
+    const robotComponentId = getComponentId(grid, robot.position);
+    const deliveryComponents = stationComponents[task.deliveryStationId];
+
+    if (robotComponentId === undefined || !deliveryComponents?.includes(robotComponentId)) {
+      return [];
+    }
+
+    return pickupStation.serviceCells;
   }
 
   if (task.phase === 'TO_DELIVERY') {
-    return state.grid.stations.find((station) => station.id === task.deliveryStationId)
-      ?.serviceCells;
+    return grid.stations.find((station) => station.id === task.deliveryStationId)?.serviceCells;
   }
 
   return undefined;
 }
+
 function handleRoutingFailure(
   result: OrchestratorResult,
   task: Task,
@@ -96,7 +105,7 @@ export function planTaskRoutes(
       continue;
     }
 
-    const targetPositions = getTargetPositions(nextResult.state, task);
+    const targetPositions = getTargetPositions(nextResult.state, task, robot);
 
     if (!targetPositions) {
       continue;

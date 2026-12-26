@@ -1,7 +1,7 @@
 import type { SimulationState, TickResult, SimulationEvent } from './types';
 import type { RobotState } from '../contracts';
 
-import { isInsideGrid, isObstacle } from '../utils';
+import { isInsideGrid, isStaticObstacle } from '../utils';
 import { validateRouteStep, isHandlingCargo } from './utils';
 import { processTasks } from './tasks';
 
@@ -72,7 +72,7 @@ export function tick(state: SimulationState): TickResult {
       };
     }
 
-    if (isObstacle(robot.position, state.grid)) {
+    if (isStaticObstacle(robot.position, state.grid)) {
       return {
         success: false,
         error: {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
+import { buildGrid } from '../connectivity';
+import type { GridConfig, RobotState, RobotWaitingReason, RobotRoute } from '../contracts';
 
 import type { RoutingRequest } from './types';
 
@@ -41,16 +42,21 @@ function createRobot(
   };
 }
 
-function createRequest(overrides: Partial<RoutingRequest> = {}): RoutingRequest {
+function createRequest(
+  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: GridConfig } = {},
+): RoutingRequest {
+  const { grid, ...requestOverrides } = overrides;
   const robot = createRobot();
 
   return {
-    grid: {
-      width: 10,
-      height: 10,
-      obstacles: [],
-      stations: [],
-    },
+    grid: buildGrid(
+      grid ?? {
+        width: 10,
+        height: 10,
+        obstacles: [],
+        stations: [],
+      },
+    ),
     robot,
     goal: {
       positions: [{ x: 9, y: 9 }],
@@ -59,7 +65,7 @@ function createRequest(overrides: Partial<RoutingRequest> = {}): RoutingRequest 
     robots: [robot],
     routes: [],
     maxSearchTicks: 5,
-    ...overrides,
+    ...requestOverrides,
   };
 }
 

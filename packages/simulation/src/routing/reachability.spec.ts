@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RobotState, RobotWaitingReason } from '../contracts';
+import { buildGrid } from '../connectivity';
+import type { GridConfig, RobotState, RobotWaitingReason } from '../contracts';
 import type { RoutingRequest } from './types';
 
-import { isGoalReachable } from './reachability';
+import { isGoalReachable, isAnyPositionReachable } from './reachability';
 
 function createRobot(
   overrides: Partial<Pick<RobotState, 'id' | 'position' | 'direction'>> &
@@ -40,16 +41,21 @@ function createRobot(
   };
 }
 
-function createRequest(overrides: Partial<RoutingRequest> = {}): RoutingRequest {
+function createRequest(
+  overrides: Partial<Omit<RoutingRequest, 'grid'>> & { grid?: GridConfig } = {},
+): RoutingRequest {
+  const { grid, ...requestOverrides } = overrides;
   const robot = overrides.robot ?? createRobot();
 
   return {
-    grid: {
-      width: 5,
-      height: 5,
-      obstacles: [],
-      stations: [],
-    },
+    grid: buildGrid(
+      grid ?? {
+        width: 5,
+        height: 5,
+        obstacles: [],
+        stations: [],
+      },
+    ),
     robot,
     goal: {
       positions: [{ x: 4, y: 4 }],
@@ -58,8 +64,18 @@ function createRequest(overrides: Partial<RoutingRequest> = {}): RoutingRequest 
     robots: [robot],
     routes: [],
     maxSearchTicks: 10,
-    ...overrides,
+    ...requestOverrides,
   };
+}
+
+function createTestGrid(overrides: Partial<GridConfig> = {}): RoutingRequest['grid'] {
+  return buildGrid({
+    width: 3,
+    height: 1,
+    obstacles: [],
+    stations: [],
+    ...overrides,
+  });
 }
 
 describe('isGoalReachable', () => {
@@ -274,5 +290,109 @@ describe('isGoalReachable', () => {
     isGoalReachable(request);
 
     expect(request).toEqual(original);
+  });
+});
+
+describe('isAnyPositionReachable', () => {
+  const start = { x: 0, y: 0 };
+  const middle = { x: 1, y: 0 };
+  const goal = { x: 2, y: 0 };
+
+  it('should return true when the path is clear', () => {
+    const grid = createTestGrid();
+
+    expect(isAnyPositionReachable(grid, start, [goal])).toBe(true);
+  });
+
+  it('should respect static obstacles', () => {
+    const grid = createTestGrid({
+      obstacles: [middle],
+    });
+
+    expect(isAnyPositionReachable(grid, start, [goal])).toBe(false);
+  });
+
+  it('should respect dynamically blocked positions', () => {
+    const grid = createTestGrid();
+
+    expect(isAnyPositionReachable(grid, start, [goal], [middle])).toBe(false);
+  });
+
+  it('should find a path around a dynamically blocked position', () => {
+    const grid = createTestGrid({
+      height: 2,
+    });
+
+    expect(isAnyPositionReachable(grid, start, [goal], [middle])).toBe(true);
+  });
+
+  it('should allow traversal from a dynamically blocked start position', () => {
+    const grid = createTestGrid();
+
+    expect(isAnyPositionReachable(grid, start, [goal], [start])).toBe(true);
+  });
+
+  it('should reject a start position on a static obstacle', () => {
+    const grid = createTestGrid({
+      obstacles: [start],
+    });
+
+    expect(isAnyPositionReachable(grid, start, [goal])).toBe(false);
+  });
+
+  it('should prioritize static obstacles over the blocked start exception', () => {
+    const grid = createTestGrid({
+      obstacles: [start],
+    });
+
+    expect(isAnyPositionReachable(grid, start, [goal], [start])).toBe(false);
+  });
+
+  it('should reject a dynamically blocked goal', () => {
+    const grid = createTestGrid();
+
+    expect(isAnyPositionReachable(grid, start, [goal], [goal])).toBe(false);
+  });
+
+  it('should restore reachability after a dynamic obstacle is removed', () => {
+    const grid = createTestGrid();
+
+    expect(isAnyPositionReachable(grid, start, [goal], [middle])).toBe(false);
+
+    expect(isAnyPositionReachable(grid, start, [goal], [])).toBe(true);
+  });
+
+  it('should respect static and dynamic obstacles together', () => {
+    const grid = createTestGrid({
+      height: 2,
+      obstacles: [middle],
+    });
+
+    const blockedPositions = [{ x: 1, y: 1 }];
+
+    expect(isAnyPositionReachable(grid, start, [goal])).toBe(true);
+
+    expect(isAnyPositionReachable(grid, start, [goal], blockedPositions)).toBe(false);
+  });
+
+  it('should not mutate input data', () => {
+    const grid = createTestGrid({
+      height: 2,
+      obstacles: [middle],
+    });
+
+    const blockedPositions = [start, { x: 1, y: 1 }];
+    const goals = [goal];
+
+    const original = structuredClone({
+      grid,
+      start,
+      goals,
+      blockedPositions,
+    });
+
+    isAnyPositionReachable(grid, start, goals, blockedPositions);
+
+    expect({ grid, start, goals, blockedPositions }).toEqual(original);
   });
 });
