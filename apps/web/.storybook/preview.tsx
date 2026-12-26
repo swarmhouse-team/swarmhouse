@@ -13,16 +13,12 @@ import { LocalIntlProvider, UiIntlProvider } from '@/shared/i18n';
 
 import { mswLoader } from './msw';
 
-/** Как в приложении: QueryClient с тостами на текущем языке. Новый на каждую историю. */
 function QueryProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClientWithI18n();
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
-/**
- * Провайдеры приложения (см. src/app/providers): словари next-intl, тексты UI kit, TanStack Query.
- * Язык переключается в тулбаре, часовой пояс — UTC, чтобы даты не зависели от машины.
- */
+/** Провайдеры приложения, см. src/app/providers. QueryClient — новый на каждую историю. */
 const withAppProviders: Decorator = (Story, { globals, id }) => {
   const locale = (globals.locale ?? DEFAULT_LOCALE) as Locale;
 
@@ -38,10 +34,7 @@ const withAppProviders: Decorator = (Story, { globals, id }) => {
   );
 };
 
-/**
- * Состояние сессии без обращения к API: `parameters.session = 'authenticated'`.
- * По умолчанию — гость.
- */
+/** Сессия истории: `parameters.session = 'authenticated'`, по умолчанию — гость. */
 const sessionLoader: Loader = ({ parameters }) => {
   const status = (parameters.session ?? 'anonymous') as SessionStatus;
   useSessionStore.setState({
@@ -51,7 +44,7 @@ const sessionLoader: Loader = ({ parameters }) => {
   return {};
 };
 
-/** Тосты живут в глобальном состоянии sonner: закрываем оставшиеся от прошлой истории. */
+/** Закрывает тосты прошлой истории: sonner хранит их глобально. */
 const toastLoader: Loader = () => {
   toast.dismiss();
   return {};
@@ -59,12 +52,10 @@ const toastLoader: Loader = () => {
 
 const preview: Preview = {
   parameters: {
-    // Компоненты написаны под App Router: next/navigation мокается Storybook.
     nextjs: { appDirectory: true },
     controls: {
       matchers: { color: /(background|color)$/i, date: /Date$/i },
     },
-    // Нарушения доступности — на вкладке Accessibility каждой истории.
     a11y: { test: 'todo' },
   },
   globalTypes: {
@@ -82,7 +73,6 @@ const preview: Preview = {
   loaders: [mswLoader, sessionLoader, toastLoader],
   decorators: [
     withAppProviders,
-    // Тёмная тема — класс `.dark` на <html>, как в theme.css UI kit.
     withThemeByClassName({ themes: { light: '', dark: 'dark' }, defaultTheme: 'light' }),
   ],
   tags: ['autodocs'],

@@ -1,9 +1,6 @@
 import type { StorybookConfig } from '@storybook/nextjs';
 
-/**
- * Один Storybook на весь фронтенд: истории UI kit (packages/ui) и приложения (apps/web/src)
- * собираются вместе. Истории лежат рядом с компонентами, здесь — только пути к ним.
- */
+/** Один Storybook на UI kit (packages/ui) и приложение (apps/web/src). */
 const config: StorybookConfig = {
   stories: [
     {
@@ -17,10 +14,12 @@ const config: StorybookConfig = {
     },
   ],
   addons: ['@storybook/addon-docs', '@storybook/addon-a11y', '@storybook/addon-themes'],
-  // Webpack-сборка Next: next.config.ts, алиасы tsconfig и postcss.config.mjs (Tailwind) — из apps/web.
   framework: '@storybook/nextjs',
-  // ./public — mockServiceWorker.js для моков API (см. .storybook/msw.ts), ../public — иконки карты.
-  staticDirs: ['./public', '../public'],
+  staticDirs: [
+    '../public',
+    // Воркер для моков API (msw.ts) — прямо из пакета, чтобы версия всегда совпадала.
+    { from: '../node_modules/msw/lib/mockServiceWorker.js', to: '/mockServiceWorker.js' },
+  ],
   core: { disableTelemetry: true },
 };
 

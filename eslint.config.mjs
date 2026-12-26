@@ -18,8 +18,6 @@ export default defineConfig(
     '**/next-env.d.ts',
     'apps/api/src/generated/**',
     '**/storybook-static/**',
-    // Генерирует msw (`msw init`), не редактируется руками.
-    'apps/web/.storybook/public/mockServiceWorker.js',
   ]),
   js.configs.recommended,
   ...[
