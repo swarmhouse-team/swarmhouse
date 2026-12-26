@@ -339,6 +339,7 @@
       "STATION_NOT_FOUND": "Station not found on the map",
       "STATION_IN_USE": "Station is used by tasks",
       "TASK_NOT_FOUND": "Task not found",
+      "TASK_ORDER_CONFLICT": "The tasks in the queue have changed. Refresh the page and try again",
       "IDEMPOTENCY_KEY_CONFLICT": "This key was already used for a different route",
       "TASK_SAME_STATIONS": "Pickup and drop-off stations must be different",
       "TOO_MANY_REQUESTS": "Too many requests. Please wait a moment",
