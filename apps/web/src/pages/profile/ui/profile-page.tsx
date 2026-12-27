@@ -20,6 +20,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 
 import { currentUserQueryKey, getCurrentUser, getUserInitials } from '@/entities/session';
 import { useLogout } from '@/features/auth/logout';
+import { TelegramCard } from '@/features/link-telegram';
 import { SiteHeader } from '@/widgets/site-header';
 
 export function ProfilePage() {
@@ -61,6 +62,7 @@ export function ProfilePage() {
           </Card>
         )}
 
+        {user && <TelegramCard userId={user.id} />}
         <Card className="flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <CardHeader>
             <CardTitle asChild>

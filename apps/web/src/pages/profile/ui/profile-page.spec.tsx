@@ -8,6 +8,7 @@ import { renderWithProviders } from '@/shared/lib/test-utils';
 import { ProfilePage } from './profile-page';
 
 vi.mock('@/widgets/site-header', () => ({ SiteHeader: () => null }));
+vi.mock('@/features/link-telegram', () => ({ TelegramCard: () => null }));
 
 const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock('@/shared/i18n/routing/navigation', () => ({

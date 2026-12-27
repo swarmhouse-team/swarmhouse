@@ -23,6 +23,7 @@ export interface Env {
   DATABASE_URL: string;
   JWT_ACCESS_SECRET: string;
   JWT_ACCESS_TTL: string;
+  TELEGRAM_BOT_TOKEN?: string;
   CACHE_DRIVER: 'memory' | 'redis';
   REDIS_URL?: string;
   CACHE_KEY_PREFIX?: string;
@@ -38,6 +39,27 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
 
   const parsed = result.data;
+  const botName = raw.TELEGRAM_BOT_USERNAME;
+  const botSecret = raw.BOT_INTERNAL_SECRET;
+  const telegramEnabled = Boolean(botName || botSecret);
+  if (
+    telegramEnabled &&
+    (typeof botName !== 'string' ||
+      !/^[A-Za-z0-9_]+$/.test(botName) ||
+      typeof botSecret !== 'string' ||
+      !botSecret.trim())
+  ) {
+    throw new Error('Для Telegram укажите TELEGRAM_BOT_USERNAME и BOT_INTERNAL_SECRET');
+  }
+  const telegram = telegramEnabled
+    ? {
+        TELEGRAM_BOT_USERNAME: botName as string,
+        TELEGRAM_BOT_TOKEN:
+          typeof raw.TELEGRAM_BOT_TOKEN === 'string' ? raw.TELEGRAM_BOT_TOKEN.trim() : undefined,
+        BOT_INTERNAL_SECRET: botSecret as string,
+        REDIS_URL: parseRedisUrl(parsed.REDIS_URL),
+      }
+    : {};
   if (parsed.CACHE_DRIVER === 'memory') {
     return {
       NODE_ENV: parsed.NODE_ENV,
@@ -46,6 +68,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       JWT_ACCESS_SECRET: parsed.JWT_ACCESS_SECRET,
       JWT_ACCESS_TTL: parsed.JWT_ACCESS_TTL,
       CACHE_DRIVER: 'memory',
+      ...telegram,
       CACHE_MEMORY_MAX_ENTRIES: parseMaxEntries(parsed.CACHE_MEMORY_MAX_ENTRIES),
     };
   }
@@ -57,6 +80,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     JWT_ACCESS_SECRET: parsed.JWT_ACCESS_SECRET,
     JWT_ACCESS_TTL: parsed.JWT_ACCESS_TTL,
     CACHE_DRIVER: 'redis',
+    ...telegram,
     REDIS_URL: parseRedisUrl(parsed.REDIS_URL),
     CACHE_KEY_PREFIX: parseKeyPrefix(parsed.CACHE_KEY_PREFIX),
   };

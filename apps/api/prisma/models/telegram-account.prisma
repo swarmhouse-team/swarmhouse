@@ -1,0 +1,7 @@
+model TelegramAccount {
+  userId   String   @id
+  chatId   BigInt   @unique
+  username String?
+  linkedAt DateTime @default(now()) @db.Timestamptz(3)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

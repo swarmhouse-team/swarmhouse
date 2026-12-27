@@ -30,6 +30,63 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    profiles: [telegram]
+    build:
+      context: .
+      target: api
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-robots}:${POSTGRES_PASSWORD:-robots}@postgres:5432/${POSTGRES_DB:-robots}
+      REDIS_URL: redis://redis:6379
+      CACHE_DRIVER: redis
+      CACHE_KEY_PREFIX: 'robots:'
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      BOT_INTERNAL_SECRET: ${BOT_INTERNAL_SECRET:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ['sh', '-ec', 'prisma migrate deploy && exec node dist/main.js']
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  web:
+    profiles: [telegram]
+    build:
+      context: .
+      target: web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:3000:3000'
+
+  bot:
+    profiles: [telegram]
+    build:
+      context: .
+      dockerfile: apps/bot/Dockerfile
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      BOT_INTERNAL_SECRET: ${BOT_INTERNAL_SECRET:-}
+      BOT_API_URL: http://api:3001
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   redis-data:
