@@ -13,6 +13,7 @@ const envSchema = z.object({
   JWT_ACCESS_TTL: z.string().min(1).default('15m'),
   CACHE_DRIVER: z.enum(['memory', 'redis']),
   REDIS_URL: z.string().optional(),
+  PUBSUB_CHANNEL_PREFIX: z.string().min(1).default('swarmhouse:events:'),
   CACHE_KEY_PREFIX: z.string().optional(),
   CACHE_MEMORY_MAX_ENTRIES: z.string().optional(),
 });
@@ -25,6 +26,7 @@ export interface Env {
   JWT_ACCESS_TTL: string;
   CACHE_DRIVER: 'memory' | 'redis';
   REDIS_URL?: string;
+  PUBSUB_CHANNEL_PREFIX: string;
   CACHE_KEY_PREFIX?: string;
   CACHE_MEMORY_MAX_ENTRIES?: number;
 }
@@ -46,6 +48,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       JWT_ACCESS_SECRET: parsed.JWT_ACCESS_SECRET,
       JWT_ACCESS_TTL: parsed.JWT_ACCESS_TTL,
       CACHE_DRIVER: 'memory',
+      ...(parsed.REDIS_URL === undefined ? {} : { REDIS_URL: parseRedisUrl(parsed.REDIS_URL) }),
+      PUBSUB_CHANNEL_PREFIX: parsed.PUBSUB_CHANNEL_PREFIX,
       CACHE_MEMORY_MAX_ENTRIES: parseMaxEntries(parsed.CACHE_MEMORY_MAX_ENTRIES),
     };
   }
@@ -58,6 +62,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     JWT_ACCESS_TTL: parsed.JWT_ACCESS_TTL,
     CACHE_DRIVER: 'redis',
     REDIS_URL: parseRedisUrl(parsed.REDIS_URL),
+    PUBSUB_CHANNEL_PREFIX: parsed.PUBSUB_CHANNEL_PREFIX,
     CACHE_KEY_PREFIX: parseKeyPrefix(parsed.CACHE_KEY_PREFIX),
   };
 }
