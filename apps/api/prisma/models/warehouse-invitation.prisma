@@ -1,0 +1,15 @@
+/// Pending invitation to a warehouse by email. It does not create a membership until accepted (out of scope).
+/// The id is assigned by the application (UUID v7), as for WarehouseRecord.
+model WarehouseInvitation {
+  id          String          @id @db.Uuid
+  warehouseId String          @map("warehouse_id") @db.Uuid
+  email       String
+  role        WarehouseRole
+  invitedBy   String          @map("invited_by")
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  warehouse   WarehouseRecord @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  inviter     User            @relation(fields: [invitedBy], references: [id], onDelete: Restrict)
+
+  @@unique([warehouseId, email])
+  @@map("warehouse_invitations")
+}

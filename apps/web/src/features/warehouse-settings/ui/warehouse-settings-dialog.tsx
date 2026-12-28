@@ -1,6 +1,6 @@
 'use client';
 
-import { SimulationStatus, type Warehouse, type WarehouseMember } from '@/entities/warehouse';
+import { SimulationStatus, type Warehouse } from '@/entities/warehouse';
 import { useZodResolver } from '@/shared/i18n';
 import { WarehouseUsersTab } from './warehouse-users-tab';
 import {
@@ -45,7 +45,6 @@ type WarehouseSettingsDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (warehouseId: string, name: string) => Promise<void>;
-  onMembersChange?: (warehouseId: string, members: readonly WarehouseMember[]) => void;
 };
 
 export function WarehouseSettingsDialog({
@@ -53,7 +52,6 @@ export function WarehouseSettingsDialog({
   open,
   onOpenChange,
   onSave,
-  onMembersChange,
 }: WarehouseSettingsDialogProps) {
   const t = useTranslations('warehouses.settings');
   const format = useFormatter();
@@ -119,15 +117,6 @@ export function WarehouseSettingsDialog({
       }
     },
     [isSubmitting, onOpenChange],
-  );
-
-  const handleMembersChange = useCallback(
-    (members: readonly WarehouseMember[]) => {
-      if (warehouse) {
-        onMembersChange?.(warehouse.warehouseId, members);
-      }
-    },
-    [onMembersChange, warehouse],
   );
 
   const handleDone = useCallback(() => onOpenChange(false), [onOpenChange]);
@@ -300,24 +289,7 @@ export function WarehouseSettingsDialog({
             </TabsContent>
 
             <TabsContent value="users" className="flex min-h-0 flex-1 flex-col">
-              {warehouse.members && onMembersChange ? (
-                <WarehouseUsersTab
-                  members={warehouse.members}
-                  onMembersChange={handleMembersChange}
-                  onDone={handleDone}
-                />
-              ) : (
-                <>
-                  <DialogBody className="flex-1">
-                    <Text variant="muted">{t('users.unavailable')}</Text>
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button type="button" variant="outline" onClick={handleDone}>
-                      {t('users.done')}
-                    </Button>
-                  </DialogFooter>
-                </>
-              )}
+              <WarehouseUsersTab warehouseId={warehouse.warehouseId} onDone={handleDone} />
             </TabsContent>
           </div>
         </Tabs>

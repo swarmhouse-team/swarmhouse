@@ -34,8 +34,9 @@ export function WarehousesPage() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [settingsId, setSettingsId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const selectedWarehouse =
+  const selectedWarehouseBase =
     warehouses.find(({ warehouseId }) => warehouseId === settingsId) ?? null;
+  const selectedWarehouse = selectedWarehouseBase;
   const warehouseToDelete = warehouses.find(({ warehouseId }) => warehouseId === deleteId) ?? null;
 
   const handleFilterChange = useCallback((nextFilter: WarehouseFilter) => {

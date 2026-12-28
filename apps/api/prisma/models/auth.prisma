@@ -1,10 +1,11 @@
 model User {
-  id           String           @id @default(uuid())
-  email        String           @unique
+  id           String                @id @default(uuid())
+  email        String                @unique
   passwordHash String
   name         String
-  createdAt    DateTime?        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt    DateTime?             @default(now()) @map("created_at") @db.Timestamptz(3)
   memberships  WarehouseMember[]
+  invitations  WarehouseInvitation[]
   sessions     RefreshSession[]
 }
 

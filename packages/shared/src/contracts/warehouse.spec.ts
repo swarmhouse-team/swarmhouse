@@ -6,14 +6,20 @@ import {
   createWarehouseResponseSchema,
   editWarehouseMapRequestSchema,
   editWarehouseMapResponseSchema,
+  WAREHOUSE_HTTP_ERROR_CODES,
+  changeWarehouseMemberRoleRequestSchema,
   inviteWarehouseMemberSchema,
+  listWarehouseMembersResponseSchema,
   renameWarehouseRequestSchema,
   renameWarehouseResponseSchema,
   mapVersionConflictErrorSchema,
   listWarehousesResponseSchema,
   warehouseDetailsSchema,
+  warehouseInvitationPathParamsSchema,
+  warehouseInvitationSchema,
   warehouseMapBodySchema,
   warehouseMapPathParamsSchema,
+  warehouseMemberPathParamsSchema,
   warehousePathParamsSchema,
   type EditWarehouseMapRequest,
 } from './warehouse';
@@ -65,17 +71,108 @@ describe('warehouse requests', () => {
     expect(editWarehouseMapRequestSchema.safeParse({ expectedVersion: '0' }).success).toBe(false);
   });
 
-  it('validates an email for a warehouse invitation', () => {
-    expect(inviteWarehouseMemberSchema.parse({ email: 'observer@example.com' })).toEqual({
-      email: 'observer@example.com',
-    });
-    expect(inviteWarehouseMemberSchema.safeParse({ email: 'not-an-email' }).success).toBe(false);
+  it('validates an email and a role for a warehouse invitation', () => {
+    expect(
+      inviteWarehouseMemberSchema.parse({ email: 'observer@example.com', role: 'observer' }),
+    ).toEqual({ email: 'observer@example.com', role: 'observer' });
+    expect(
+      inviteWarehouseMemberSchema.parse({ email: 'owner@example.com', role: 'owner' }),
+    ).toEqual({ email: 'owner@example.com', role: 'owner' });
+    expect(
+      inviteWarehouseMemberSchema.safeParse({ email: 'not-an-email', role: 'observer' }).success,
+    ).toBe(false);
+    expect(inviteWarehouseMemberSchema.safeParse({ email: 'observer@example.com' }).success).toBe(
+      false,
+    );
     expect(
       inviteWarehouseMemberSchema.safeParse({
         email: 'observer@example.com',
-        role: 'owner',
+        role: 'OBSERVER',
       }).success,
     ).toBe(false);
+    expect(
+      inviteWarehouseMemberSchema.safeParse({
+        email: 'observer@example.com',
+        role: 'observer',
+        extra: true,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('warehouse members and invitations', () => {
+  const member = {
+    userId: UUID_V4,
+    name: 'Ivan',
+    email: 'ivan@example.com',
+    role: 'owner',
+  };
+  const invitation = {
+    invitationId: UUID_V7,
+    email: 'observer@example.com',
+    role: 'observer',
+    status: 'pending',
+  };
+
+  it('accepts members and pending invitations in one list response', () => {
+    const list = { members: [member], invitations: [invitation] };
+
+    expect(listWarehouseMembersResponseSchema.parse(list)).toEqual(list);
+    expect(listWarehouseMembersResponseSchema.parse({ members: [], invitations: [] })).toEqual({
+      members: [],
+      invitations: [],
+    });
+  });
+
+  it('rejects an invitation that is not pending and a member without an email', () => {
+    expect(warehouseInvitationSchema.safeParse({ ...invitation, status: 'active' }).success).toBe(
+      false,
+    );
+    expect(
+      listWarehouseMembersResponseSchema.safeParse({
+        members: [{ ...member, email: 'not-an-email' }],
+        invitations: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a role change request and rejects an unknown role', () => {
+    expect(changeWarehouseMemberRoleRequestSchema.parse({ role: 'observer' })).toEqual({
+      role: 'observer',
+    });
+    expect(changeWarehouseMemberRoleRequestSchema.safeParse({ role: 'operator' }).success).toBe(
+      false,
+    );
+    expect(changeWarehouseMemberRoleRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('validates member and invitation path params', () => {
+    expect(
+      warehouseMemberPathParamsSchema.parse({ warehouseId: UUID_V4, userId: UUID_V7 }),
+    ).toEqual({ warehouseId: UUID_V4, userId: UUID_V7 });
+    expect(
+      warehouseMemberPathParamsSchema.safeParse({ warehouseId: UUID_V4, userId: 'user-1' }).success,
+    ).toBe(false);
+    expect(
+      warehouseInvitationPathParamsSchema.parse({ warehouseId: UUID_V4, invitationId: UUID_V7 }),
+    ).toEqual({ warehouseId: UUID_V4, invitationId: UUID_V7 });
+    expect(
+      warehouseInvitationPathParamsSchema.safeParse({
+        warehouseId: UUID_V4,
+        invitationId: 'inv-1',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('lists the error codes for members and invitations', () => {
+    expect(WAREHOUSE_HTTP_ERROR_CODES).toMatchObject({
+      MEMBER_ALREADY_EXISTS: 'MEMBER_ALREADY_EXISTS',
+      INVITATION_ALREADY_EXISTS: 'INVITATION_ALREADY_EXISTS',
+      INVITATION_NOT_FOUND: 'INVITATION_NOT_FOUND',
+      MEMBER_NOT_FOUND: 'MEMBER_NOT_FOUND',
+      CANNOT_MODIFY_SELF: 'CANNOT_MODIFY_SELF',
+      LAST_OWNER: 'LAST_OWNER',
+    });
   });
 });
 

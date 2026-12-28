@@ -114,11 +114,85 @@ export const renameWarehouseRequestSchema = z.strictObject({
 
 export type RenameWarehouseRequest = z.infer<typeof renameWarehouseRequestSchema>;
 
+/** Роль участника склада в публичном API. Совпадает со значениями `myRole` в списке складов. */
+export const warehouseMemberRoleSchema = z.enum(['owner', 'observer']);
+
+export type WarehouseMemberRole = z.infer<typeof warehouseMemberRoleSchema>;
+
 export const inviteWarehouseMemberSchema = z.strictObject({
   email: z.email(),
+  role: warehouseMemberRoleSchema,
 });
 
 export type InviteWarehouseMember = z.infer<typeof inviteWarehouseMemberSchema>;
+
+export const changeWarehouseMemberRoleRequestSchema = z.strictObject({
+  role: warehouseMemberRoleSchema,
+});
+
+export type ChangeWarehouseMemberRoleRequest = z.infer<
+  typeof changeWarehouseMemberRoleRequestSchema
+>;
+
+export const warehouseMemberPathParamsSchema = z.strictObject({
+  warehouseId: uuidSchema,
+  userId: uuidSchema,
+});
+
+export type WarehouseMemberPathParams = z.infer<typeof warehouseMemberPathParamsSchema>;
+
+export const warehouseInvitationPathParamsSchema = z.strictObject({
+  warehouseId: uuidSchema,
+  invitationId: uuidSchema,
+});
+
+export type WarehouseInvitationPathParams = z.infer<typeof warehouseInvitationPathParamsSchema>;
+
+/** Активный участник склада. */
+export const warehouseMemberSchema = z.strictObject({
+  userId: uuidSchema,
+  name: z.string(),
+  email: z.email(),
+  role: warehouseMemberRoleSchema,
+});
+
+export type WarehouseMember = z.infer<typeof warehouseMemberSchema>;
+
+/** Ожидающее приглашение. Оно не создаёт членство, поэтому помечено как `pending`. */
+export const warehouseInvitationSchema = z.strictObject({
+  invitationId: uuidSchema,
+  email: z.email(),
+  role: warehouseMemberRoleSchema,
+  status: z.literal('pending'),
+});
+
+export type WarehouseInvitation = z.infer<typeof warehouseInvitationSchema>;
+
+/** Активные участники и ожидающие приглашения одним ответом. */
+export const listWarehouseMembersResponseSchema = z.strictObject({
+  members: z.array(warehouseMemberSchema),
+  invitations: z.array(warehouseInvitationSchema),
+});
+
+export type ListWarehouseMembersResponse = z.infer<typeof listWarehouseMembersResponseSchema>;
+
+export const listWarehouseInvitationsResponseSchema = z.strictObject({
+  invitations: z.array(warehouseInvitationSchema),
+});
+
+export type ListWarehouseInvitationsResponse = z.infer<
+  typeof listWarehouseInvitationsResponseSchema
+>;
+
+export const inviteWarehouseMemberResponseSchema = warehouseInvitationSchema;
+
+export type InviteWarehouseMemberResponse = z.infer<typeof inviteWarehouseMemberResponseSchema>;
+
+export const changeWarehouseMemberRoleResponseSchema = warehouseMemberSchema;
+
+export type ChangeWarehouseMemberRoleResponse = z.infer<
+  typeof changeWarehouseMemberRoleResponseSchema
+>;
 
 export const warehousePathParamsSchema = z.strictObject({
   warehouseId: uuidSchema,
@@ -277,6 +351,13 @@ export const WAREHOUSE_HTTP_ERROR_CODES = {
   DUPLICATE_ROBOT_NAME: 'DUPLICATE_ROBOT_NAME',
   DUPLICATE_STATION_NAME: 'DUPLICATE_STATION_NAME',
   MAP_OBJECT_NOT_FOUND: 'MAP_OBJECT_NOT_FOUND',
+  MEMBER_ALREADY_EXISTS: 'MEMBER_ALREADY_EXISTS',
+  INVITATION_ALREADY_EXISTS: 'INVITATION_ALREADY_EXISTS',
+  USER_NOT_REGISTERED: 'USER_NOT_REGISTERED',
+  INVITATION_NOT_FOUND: 'INVITATION_NOT_FOUND',
+  MEMBER_NOT_FOUND: 'MEMBER_NOT_FOUND',
+  CANNOT_MODIFY_SELF: 'CANNOT_MODIFY_SELF',
+  LAST_OWNER: 'LAST_OWNER',
   INTERNAL_ERROR: API_ERROR_CODES.INTERNAL_ERROR,
 } as const;
 
