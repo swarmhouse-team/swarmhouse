@@ -1,6 +1,6 @@
 'use client';
 import { Text, VStack } from '@robots/ui';
-import type { WarehouseMapBody, CellPlacement } from '@robots/shared';
+import { checkCellPlacement, type WarehouseMapBody, type CellPlacement } from '@robots/shared';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
@@ -15,13 +15,13 @@ import { NativeDragImage } from './native-drag-image';
 import { clientPointToCell } from '../lib/viewport';
 import { mapDragSourceAt, type MapDragSource } from '../model/moving-object';
 
-const HINT_KEY: Record<EditorTool, 'select' | 'obstacle' | 'station' | 'robot' | 'erase'> = {
+const TOOL_KIND = {
   [EditorTool.SELECT]: 'select',
   [EditorTool.OBSTACLE]: 'obstacle',
   [EditorTool.STATION]: 'station',
   [EditorTool.ROBOT]: 'robot',
   [EditorTool.ERASE]: 'erase',
-};
+} as const;
 
 /** Кнопки мыши по стандарту DOM: 0 — левая, 2 — правая. */
 const BUTTON_LEFT = 0;
@@ -39,7 +39,7 @@ const ToolHint = () => {
   return (
     <div className="absolute top-4 right-4 rounded-lg border border-border bg-background px-3 py-2 shadow-sm">
       <Text as="span" size="sm" variant="subtle">
-        {t(`hints.${HINT_KEY[activeTool]}`)}
+        {t(`hints.${TOOL_KIND[activeTool]}`)}
       </Text>
     </div>
   );
@@ -201,15 +201,33 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
               store.getState().pan(-e.evt.deltaX, -e.evt.deltaY);
             }}
             onClick={(e) => {
-              // Выделение только по левой кнопке. Клик по пустому месту снимает выбор.
               if (e.evt.button !== BUTTON_LEFT) return;
-              if (e.target === e.target.getStage()) store.getState().select(null);
+              const state = store.getState();
+              const kind = TOOL_KIND[state.activeTool];
+              if (kind === 'select' || kind === 'erase') {
+                if (e.target === e.target.getStage()) state.select(null);
+                return;
+              }
+              if (!slotRef.current) return;
+              const cell = clientPointToCell(
+                { x: e.evt.clientX, y: e.evt.clientY },
+                slotRef.current.getBoundingClientRect(),
+                state.position,
+                state.zoom,
+              );
+              const placement = checkCellPlacement(state.map, cell);
+              setFailure(placement.valid ? null : placement);
+              if (placement.valid) state.addObject(kind, cell);
             }}
           >
             <MapCanvas
               map={map}
               selectedId={selectedId}
-              onSelect={(id) => store.getState().select(id)}
+              onSelect={(id) => {
+                const state = store.getState();
+                if (state.activeTool === EditorTool.SELECT || state.activeTool === EditorTool.ERASE)
+                  state.select(id);
+              }}
             />
           </Stage>
         )}

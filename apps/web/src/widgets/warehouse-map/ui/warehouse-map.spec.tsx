@@ -7,6 +7,7 @@ import { validWarehouseMap } from '@robots/shared';
 import { renderWithProviders } from '@/shared/lib/test-utils';
 
 import { WarehouseMap } from './warehouse-map';
+import { WarehouseMapToolbar } from './warehouse-map-controls';
 import { AddObjectsPanel } from './add-objects-panel';
 import { warehouseMapStore } from '../model/warehouse-map-store';
 import { CELL } from '../lib/viewport';
@@ -278,6 +279,47 @@ describe('WarehouseMap wheel', () => {
 });
 
 describe('WarehouseMap mouse', () => {
+  it.each([
+    ['Препятствие', 'obstacles'],
+    ['Станция', 'stations'],
+    ['Робот', 'robots'],
+  ] as const)(
+    'инструмент «%s» добавляет объект кликом только в свободную клетку',
+    (label, list) => {
+      function Draft() {
+        const map = warehouseMapStore.useStore((s) => s.map);
+        return (
+          <>
+            <WarehouseMapToolbar />
+            <WarehouseMap map={map} />
+            <output>{JSON.stringify(map[list])}</output>
+          </>
+        );
+      }
+      renderWithProviders(
+        <WarehouseMapProvider map={validWarehouseMap}>
+          <Draft />
+        </WarehouseMapProvider>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      wheel({ deltaY: -10, ctrlKey: true });
+      wheel({ deltaX: 35, deltaY: -10 });
+      const stage = lastStageProps() as { x: number; y: number; scaleX: number };
+      const point = {
+        clientX: stage.x + 2.5 * CELL * stage.scaleX,
+        clientY: stage.y + 1.5 * CELL * stage.scaleX,
+      };
+      mouse('onClick', { ...point, button: 2 });
+      expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual(validWarehouseMap[list]);
+      mouse('onClick', { ...point, button: 0 });
+      mouse('onClick', { ...point, button: 0 });
+      expect(screen.getByRole('alert')).toHaveTextContent('Клетка занята');
+      expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual([
+        ...validWarehouseMap[list],
+        expect.objectContaining({ x: 2, y: 1 }),
+      ]);
+    },
+  );
   beforeEach(() => {
     mocks.stage.mockClear();
     vi.stubGlobal('ResizeObserver', ResizeObserverMock);
