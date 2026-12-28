@@ -3,7 +3,8 @@ import { it, expect, vi, beforeEach } from 'vitest';
 import { renderWithProviders } from '@/shared/lib/test-utils';
 import { MapEditor } from './map-editor';
 import { describePlan } from '../model/editor';
-import type { CreateTaskRequest } from '@robots/shared';
+import { HttpError } from '@/shared/api';
+import type { CreateTaskRequest, ReorderTasksRequest } from '@robots/shared';
 
 const stations = Array.from({ length: 20 }, (_, i) => ({
   id: '10000000-0000-4000-8000-' + String(i).padStart(12, '0'),
@@ -26,6 +27,10 @@ const draft = {
   version: 0,
 };
 let plan: (typeof first & { id: string })[], owner: boolean;
+const put = vi.fn();
+const firstId = crypto.randomUUID(),
+  secondId = crypto.randomUUID(),
+  createdId = crypto.randomUUID();
 const remove = vi.fn();
 const get = vi.fn();
 
@@ -58,14 +63,24 @@ vi.mock('@/entities/warehouse', () => ({
 }));
 vi.mock('@/shared/api', async (original) => ({
   ...(await original<typeof import('@/shared/api')>()),
-  http: async (url: string, options: { method?: string; body?: CreateTaskRequest }) => {
+  http: async (
+    url: string,
+    options:
+      | { method: 'PUT'; body: ReorderTasksRequest }
+      | { method?: 'GET' | 'POST' | 'DELETE'; body?: CreateTaskRequest },
+  ) => {
     if (url === '/warehouses/room/map') return draft;
     if (options.method === 'POST' && options.body) {
       post(url, options.body);
       const { fromStationId, toStationId } = options.body;
-      const task = { id: 'created', fromStationId, toStationId };
-      plan.unshift(task);
+      const task = { id: createdId, fromStationId, toStationId };
+      plan.push(task);
       return task;
+    }
+    if (options.method === 'PUT') {
+      put(url, options.body);
+      plan = options.body.taskIds.map((id) => plan.find((task) => task.id === id)!);
+      return { items: plan, total: plan.length };
     }
     if (options.method === 'DELETE') {
       remove(url);
@@ -79,10 +94,11 @@ vi.mock('@/shared/api', async (original) => ({
 }));
 beforeEach(() => {
   owner = true;
-  plan = [{ ...first, id: 'first' }];
+  plan = [{ ...first, id: firstId }];
   remove.mockClear();
   get.mockClear();
   post.mockClear();
+  put.mockClear();
 });
 async function open() {
   const view = renderWithProviders(<MapEditor roomId="room" />);
@@ -120,9 +136,13 @@ it('validates, searches 20 stations, picks on map, reorders, saves, reloads and 
     idempotencyKey: expect.any(String),
   });
   expect(get).toHaveBeenCalledWith('/warehouses/room/tasks?limit=100&offset=0');
+  await screen.findByText('Все изменения сохранены');
+  expect(put).toHaveBeenCalledWith('/warehouses/room/tasks/order', {
+    taskIds: [createdId, firstId],
+  });
   expect(plan).toEqual([
-    { ...second, id: 'created' },
-    { ...first, id: 'first' },
+    { ...second, id: createdId },
+    { ...first, id: firstId },
   ]);
   view.unmount();
   await open();
@@ -133,8 +153,8 @@ it('validates, searches 20 stations, picks on map, reorders, saves, reloads and 
   expect(screen.getByText('Пункт 19 → Пункт 20')).toBeInTheDocument();
   click('Повторить');
   fireEvent.click(screen.getByText('Сохранить карту'));
-  await waitFor(() => expect(remove).toHaveBeenCalledWith('/warehouses/room/tasks/created'));
-  expect(plan).toEqual([{ ...first, id: 'first' }]);
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('/warehouses/room/tasks/' + createdId));
+  expect(plan).toEqual([{ ...first, id: firstId }]);
   expect(screen.queryByText('Пункт 19 → Пункт 20')).toBeNull();
 });
 it('observer can preview routes without editing', async () => {
@@ -145,12 +165,21 @@ it('observer can preview routes without editing', async () => {
   fireEvent.click(screen.getByText('Пункт 20 → Пункт 19'));
   expect(screen.getByRole('img')).toBeInTheDocument();
 });
-it('keeps reordering local without recreating persisted tasks', async () => {
-  plan.push({ ...second, id: 'second' });
+it('saves reordering without recreating persisted tasks', async () => {
+  plan.push({ ...second, id: secondId });
   await open();
   click('Ниже 1');
   expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Пункт 19 → Пункт 20');
-  expect(screen.getByText('Порядок изменён только в черновике')).toBeInTheDocument();
+  const save = screen.getByText('Сохранить карту');
+  expect(save).toBeEnabled();
+  click('Отменить');
+  expect(save).toBeDisabled();
+  click('Повторить');
+  fireEvent.click(save);
+  await screen.findByText('Все изменения сохранены');
+  expect(put).toHaveBeenCalledWith('/warehouses/room/tasks/order', {
+    taskIds: [secondId, firstId],
+  });
   expect(screen.getByText('Сохранить карту')).toBeDisabled();
   expect(post).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
@@ -189,11 +218,38 @@ it('retries only outstanding writes after a partial save', async () => {
   await screen.findByText('Все изменения сохранены');
   expect(remove).toHaveBeenCalledTimes(2);
   expect(post).toHaveBeenCalledTimes(1);
-  expect(plan).toEqual([{ ...second, id: 'created' }]);
+  expect(plan).toEqual([{ ...second, id: createdId }]);
 });
 it('loads every page of the task list', async () => {
-  plan = Array.from({ length: 101 }, (_, i) => ({ ...first, id: String(i) }));
+  plan = Array.from({ length: 101 }, () => ({ ...first, id: crypto.randomUUID() }));
   await open();
   expect(get).toHaveBeenCalledWith('/warehouses/room/tasks?limit=100&offset=100');
   expect(screen.getAllByRole('listitem')).toHaveLength(101);
+  const ids = plan.map((task) => task.id);
+  [ids[99], ids[100]] = [ids[100]!, ids[99]!];
+  click('Выше 101');
+  fireEvent.click(screen.getByText('Сохранить карту'));
+  await screen.findByText('Все изменения сохранены');
+  expect(put).toHaveBeenCalledWith('/warehouses/room/tasks/order', { taskIds: ids });
+});
+
+it('retains the draft and retries only PUT after a queue conflict', async () => {
+  await open();
+  click('Выбрать на карте — Откуда забрать груз');
+  fireEvent.click(screen.getByTitle('Пункт 19 (1, 1)'));
+  click('Выбрать на карте — Куда доставить');
+  fireEvent.click(screen.getByTitle('Пункт 20 (0, 1)'));
+  fireEvent.click(screen.getByText('Добавить задание'));
+  click('Выше 2');
+  put.mockImplementationOnce(() => {
+    throw new HttpError(409, { code: 'TASK_ORDER_CONFLICT', message: 'stale' });
+  });
+  fireEvent.click(screen.getByText('Сохранить карту'));
+  await screen.findByText('Состав очереди изменился. Обновите страницу и попробуйте снова');
+  expect(screen.getByText('Есть несохранённые изменения')).toBeInTheDocument();
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Пункт 19 → Пункт 20');
+  fireEvent.click(screen.getByText('Сохранить карту'));
+  await screen.findByText('Все изменения сохранены');
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(put).toHaveBeenCalledTimes(2);
 });

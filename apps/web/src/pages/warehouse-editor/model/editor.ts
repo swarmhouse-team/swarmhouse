@@ -77,7 +77,8 @@ export function changes(draft: Draft, saved: SavedTask[]) {
   const remove = saved.filter((t) => !wanted.has(t.key));
   const dirty =
     draft.plan.length !== saved.length || draft.plan.some((task, i) => task.key !== saved[i]?.key);
-  return { add, remove, dirty };
+  const order = draft.plan.map((task) => task.key);
+  return { add, remove, dirty, order };
 }
 // Static shortest path. Robots can move, so only permanent obstacles block cells.
 export function route(map: Draft, start: Station, end: Station) {

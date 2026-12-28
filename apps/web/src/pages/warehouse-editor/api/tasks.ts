@@ -1,6 +1,8 @@
 import {
   API_ERROR_CODES,
   createTaskResponseSchema,
+  reorderTasksRequestSchema,
+  reorderTasksResponseSchema,
   listTasksResponseSchema,
   type Task,
 } from '@robots/shared';
@@ -32,13 +34,13 @@ export async function saveTasks(
   checkpoint: (tasks: SavedTask[]) => void,
 ) {
   let current = saved;
-  for (const { key, fromStationId, toStationId } of [...delta.add].reverse()) {
+  for (const { key, fromStationId, toStationId } of delta.add) {
     const task = await http(path(roomId), {
       method: 'POST',
       body: { fromStationId, toStationId, idempotencyKey: key },
       schema: createTaskResponseSchema,
     });
-    current = [{ key, id: task.id }, ...current];
+    current = [...current, { key, id: task.id }];
     checkpoint(current);
   }
   for (const { id } of delta.remove) {
@@ -51,4 +53,22 @@ export async function saveTasks(
     current = current.filter((t) => t.id !== id);
     checkpoint(current);
   }
+  // GET loads every page, so omit offset to check membership of the entire queue.
+  const byKey = new Map(current.map((task) => [task.key, task]));
+  const ordered = delta.order.flatMap((key) => byKey.get(key) ?? []);
+  if (ordered.every((task, index) => task.id === current[index]?.id)) return;
+  const body = reorderTasksRequestSchema.parse({ taskIds: ordered.map((task) => task.id) });
+  const result = await http(path(roomId) + '/order', {
+    method: 'PUT',
+    body,
+    schema: reorderTasksResponseSchema,
+  });
+  if (
+    result.total !== ordered.length ||
+    result.items.length !== ordered.length ||
+    result.items.some((task, index) => task.id !== ordered[index]?.id)
+  ) {
+    throw new Error('Unexpected task order response');
+  }
+  checkpoint(ordered);
 }

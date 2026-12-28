@@ -13,9 +13,13 @@ import {
   VStack,
 } from '@robots/ui';
 import { useWarehouses } from '@/entities/warehouse';
-import { http } from '@/shared/api';
+import { http, HttpError, useErrorMessage } from '@/shared/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { getWarehouseMapResponseSchema, type WarehouseMapBody } from '@robots/shared';
+import {
+  API_ERROR_CODES,
+  getWarehouseMapResponseSchema,
+  type WarehouseMapBody,
+} from '@robots/shared';
 import { listTasks, saveTasks } from '../api/tasks';
 import { editor, describePlan, changes, type Field, type PlanTask } from '../model/editor';
 import { EditorMap } from './editor-map';
@@ -118,12 +122,15 @@ function Editor({
 
   const { draft, saved, past, future, change, checkpoint, undo, redo } = editor.useStore((s) => s);
   const delta = changes(draft, saved);
-  const canSave = delta.add.length + delta.remove.length > 0;
+  const errorMessage = useErrorMessage();
   const saveState = delta.dirty ? 'unsaved' : 'saved';
   const [selected, select] = useState<PlanTask | null>(null);
   const [picking, pick] = useState<Field | null>(null);
   const [values, update] = useState({ fromStationId: '', toStationId: '' });
-  const save = useMutation({ mutationFn: () => saveTasks(roomId, saved, delta, checkpoint) });
+  const save = useMutation({
+    meta: { silent: true },
+    mutationFn: () => saveTasks(roomId, saved, delta, checkpoint),
+  });
   const editable = owner && !save.isPending;
   const rows = useMemo(() => describePlan(draft), [draft]);
   const tasks = activeTab === EditorTabType.TASKS;
@@ -175,7 +182,7 @@ function Editor({
             <HStack className="gap-1.5">
               <SaveStateDot state={saveState} />
               <Text as="span" size="xs" variant="subtle" className="whitespace-nowrap">
-                {delta.dirty && !canSave ? t('tasks.localOrder') : t(`saveState.${saveState}`)}
+                {t(`saveState.${saveState}`)}
               </Text>
             </HStack>
           </VStack>
@@ -210,7 +217,7 @@ function Editor({
 
           <Button
             variant="secondary"
-            disabled={!editable || !canSave}
+            disabled={!editable || !delta.dirty}
             onClick={() => save.mutate()}
           >
             {t('save')}
@@ -254,7 +261,10 @@ function Editor({
 
             {save.isError && (
               <p role="alert" className="p-3 text-red-600">
-                {t('tasks.saveError')}
+                {save.error instanceof HttpError &&
+                save.error.code === API_ERROR_CODES.TASK_ORDER_CONFLICT
+                  ? errorMessage(save.error)
+                  : t('tasks.saveError')}
               </p>
             )}
             <TabsContent value={EditorTabType.TASKS} className="flex min-h-0 flex-col">
