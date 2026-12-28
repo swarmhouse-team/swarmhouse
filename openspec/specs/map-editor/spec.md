@@ -2,95 +2,137 @@
 
 ## Purpose
 
-Диспетчер открывает страницу редактора склада и видит шапку, тулбар инструментов, карту склада в центральной области, боковую панель, сводку и контролы зума. Карта рисуется виджетом `warehouse-map`, данные берутся из фикстуры контракта `WarehouseMapBody`, координаты объектов — из полей `x` и `y`.
+The warehouse editor lets a dispatcher place and move objects on a warehouse map. The page includes a header, toolbar, map canvas, side panel, summary, and zoom controls. The `warehouse-map` widget renders objects at their `x` and `y` coordinates using data from a `WarehouseMapBody` fixture.
 
 ## Requirements
 
-### Requirement: Раскладка страницы
+### Requirement: Page layout
 
-Страница редактора SHALL показывать шапку, тулбар инструментов слева, центральную область с картой и боковую панель с вкладками справа. Сводка и контролы зума SHALL выводиться поверх центральной области.
+The editor SHALL display a header, a toolbar on the left, a central map canvas, and a tabbed panel on the right. The summary and zoom controls SHALL appear over the canvas.
 
-#### Scenario: Открытие страницы
+#### Scenario: Open the editor
 
-- **WHEN** пользователь открывает `/[locale]/warehouses/[roomId]`
-- **THEN** на странице видны шапка, тулбар, центральная область с картой, панель и сводка с контролами зума
+- **WHEN** the user opens `/[locale]/warehouses/[roomId]`
+- **THEN** the header, toolbar, map, side panel, summary, and zoom controls are visible
 
-### Requirement: Шапка
+### Requirement: Header
 
-Шапка SHALL содержать кнопку «назад», название склада, статус сохранения, кнопки отмены и повтора и кнопку «Сохранить карту».
+The header SHALL display a back button, the warehouse name, the save status, undo and redo buttons, and a Save map button. Switching between the editor and dispatch views is outside the scope of this change.
 
-> Примечание: переключатель режимов «Редактор» и «Диспетчерская» в текущей версии не реализован и в этот change не входит.
+#### Scenario: Initial save button state
 
-#### Scenario: Кнопка сохранения
+- **WHEN** the editor opens
+- **THEN** the Save map button is disabled
 
-- **WHEN** страница открыта
-- **THEN** кнопка «Сохранить карту» недоступна
+### Requirement: Active tool
 
-### Requirement: Активный инструмент
+The toolbar SHALL offer five tools: Select, Obstacle, Station, Robot, and Eraser. Exactly one tool SHALL be active at a time, with Eraser active initially. Clicking a tool SHALL activate it. A hint over the map SHALL describe the active tool.
 
-Тулбар SHALL показывать пять инструментов: выбор, препятствие, станция, робот и ластик. Ровно один инструмент SHALL быть активен. Клик по инструменту SHALL делать его активным. По умолчанию активен «Ластик». Над картой SHALL показываться подсказка для активного инструмента.
+#### Scenario: Switch tools
 
-#### Scenario: Переключение инструмента
+- **WHEN** the user clicks Station
+- **THEN** Station becomes the only active tool
 
-- **WHEN** пользователь нажимает инструмент «Станция»
-- **THEN** «Станция» становится активной, остальные инструменты становятся неактивными
+### Requirement: Place an object by clicking
 
-### Requirement: Центральная область
+With Obstacle, Station, or Robot active, the editor SHALL place an object of that type when the user left-clicks an empty cell. The editor SHALL determine the cell using the canvas position, zoom level, and pan offset. The selected tool SHALL remain active after placement.
 
-Центральная область SHALL занимать всё свободное место между шапкой и боковой панелью и SHALL подстраиваться под размер окна без перезагрузки страницы. Карта SHALL загружаться динамически и SHALL NOT рендериться на сервере.
+#### Scenario: Place two stations in succession
 
-#### Scenario: Изменение размера окна
+- **WHEN** the user selects Station, zooms and pans the map, then clicks two different empty cells
+- **THEN** each cell contains a station with its own ID and default name, the station count increases by two, and the header displays “Unsaved changes”
 
-- **WHEN** пользователь меняет размер окна браузера
-- **THEN** центральная область меняет размер вместе с окном, раскладка остаётся прежней
+#### Scenario: Click an invalid location
 
-### Requirement: Боковая панель
+- **WHEN** the user clicks an occupied cell or outside the grid with a placement tool active
+- **THEN** the editor explains why placement failed and preserves the objects, counts, and save status
 
-Панель SHALL содержать вкладки «Добавить», «Объект», «Список» и «Проверка». Вкладки SHALL переключаться, но их содержимое в текущей версии не выводится.
+#### Scenario: Pan with a placement tool active
 
-#### Scenario: Переключение вкладки
+- **WHEN** the user drags with the right mouse button while Robot is active
+- **THEN** the map pans and the robot count stays the same
 
-- **WHEN** пользователь нажимает вкладку «Список»
-- **THEN** вкладка «Список» становится активной
+### Requirement: Map viewport
 
-### Requirement: Сводка и контролы зума
+The map viewport SHALL fill the available space below the header beside the side panel and resize with the browser window without a page reload. The editor SHALL load the map dynamically on the client and SHALL NOT render it on the server.
 
-Сводка SHALL показывать размер карты, число станций, роботов и препятствий, посчитанные из фикстуры. Контролы зума «–», процент, «+» и «центрировать» SHALL менять масштаб карты. Начальный масштаб — 100%. Кнопки «+» и «–» SHALL менять масштаб в 1.25 раза. Масштаб SHALL оставаться в диапазоне 25–300%; кнопка, которая вывела бы масштаб за границы, SHALL быть недоступна. Кнопка «центрировать» SHALL ставить масштаб 100% и центрировать карту в холсте.
+#### Scenario: Resize the window
 
-#### Scenario: Сводка по фикстуре
+- **WHEN** the user resizes the browser window
+- **THEN** the viewport resizes while the editor retains its layout
 
-- **WHEN** страница отрисована с фикстурой `warehouseMapMock`
-- **THEN** сводка показывает «20 × 20», 3 станции, 3 робота и 48 препятствий
+### Requirement: Side panel
 
-#### Scenario: Изменение масштаба кнопками
+The side panel SHALL provide Add, Object, List, and Check tabs. The Add tab SHALL display draggable cards for obstacles, stations, and robots. Each card SHALL show the icon used on the map and the current count for that object type.
 
-- **WHEN** пользователь нажимает «+» на 100%
-- **THEN** масштаб становится 125%
+#### Scenario: Place an object using the keyboard
 
-#### Scenario: Граница масштаба
+- **WHEN** the user presses Enter on a focused card and the map has an empty cell
+- **THEN** the editor places the object in an empty cell nearest the center of the map
 
-- **WHEN** масштаб равен 25%
-- **THEN** кнопка «–» недоступна
+#### Scenario: Switch tabs
 
-#### Scenario: Центрирование
+- **WHEN** the user clicks List
+- **THEN** the List tab becomes active
 
-- **WHEN** пользователь нажимает «центрировать» при любом масштабе
-- **THEN** масштаб становится 100% и карта центрируется в холсте
+### Requirement: Map summary and zoom controls
 
-### Requirement: Моковые данные
+The summary SHALL display the map dimensions and the count of each object type from the current Zustand editor draft. The zoom controls SHALL show the current percentage and provide zoom out, zoom in, and center actions. Zoom SHALL start at 100%. Zoom in and zoom out SHALL multiply and divide the scale by 1.25, respectively. Zoom SHALL stay within 25–300%, with the corresponding control disabled at each limit. Center SHALL restore 100% zoom and center the map in the viewport.
 
-Страница SHALL брать данные карты из фикстуры `warehouseMapMock` в формате `WarehouseMapBody` из `@robots/shared`. Координаты SHALL браться из полей `x` и `y`. Собственный формат координат (например, `col/row`) SHALL NOT вводиться.
+#### Scenario: Initial fixture summary
 
-#### Scenario: Контракт
+- **WHEN** the editor displays the `warehouseMapMock` fixture
+- **THEN** the summary shows a 20 × 20 map, 3 stations, 3 robots, and 48 obstacles
 
-- **WHEN** фикстура проверяется схемой `warehouseMapBodySchema`
-- **THEN** проверка проходит без ошибок
+#### Scenario: Zoom in
 
-### Requirement: Загрузка без ошибок SSR
+- **WHEN** the user clicks zoom in at 100%
+- **THEN** the zoom level becomes 125%
 
-Страница SHALL открываться по своему маршруту без ошибок серверного рендера.
+#### Scenario: Reach minimum zoom
 
-#### Scenario: Открытие страницы
+- **WHEN** the zoom level is 25%
+- **THEN** zoom out is disabled
 
-- **WHEN** пользователь открывает `/[locale]/warehouses/[roomId]`
-- **THEN** страница отдаётся с кодом 200 без ошибок SSR
+#### Scenario: Center the map
+
+- **WHEN** the user clicks Center at any zoom level
+- **THEN** the editor restores 100% zoom and centers the map in the viewport
+
+### Requirement: Drag and drop
+
+When the user drags a card or an existing map object, the editor SHALL display a translucent copy in the cell under the pointer. The preview SHALL use blue for an available cell and red for an occupied cell or a location outside the grid. The editor SHALL mark the moving object's original cell with a dashed outline and treat it as a valid destination for that object.
+
+#### Scenario: Add an object from the panel
+
+- **WHEN** the user drops a card on an empty cell
+- **THEN** the editor adds the object to the draft, updates the summary, and marks the map as having unsaved changes
+- **AND** a new station or robot receives a new ID and an unused default name in the form `Станция N` or `RN`, respectively, where `N` is a number
+
+#### Scenario: Move an existing object
+
+- **WHEN** the user drops an existing object on a different empty cell
+- **THEN** the object's coordinates change, the object counts stay the same, and a station or robot keeps its name and ID
+
+#### Scenario: Cancel, return to the original cell, or drop at an invalid location
+
+- **WHEN** the user cancels the drag, returns the object to its original cell, or drops it at an invalid location
+- **THEN** the editor preserves the map, object counts, and save status
+
+### Requirement: Fixture data
+
+The editor SHALL initialize the map from the `warehouseMapMock` fixture in `@robots/shared`, using the `WarehouseMapBody` contract. The editor SHALL use the contract's `x` and `y` fields for coordinates and SHALL NOT introduce a separate format such as `col/row`.
+
+#### Scenario: Validate the fixture
+
+- **WHEN** the fixture is validated against `warehouseMapBodySchema`
+- **THEN** validation succeeds
+
+### Requirement: Server-side rendering
+
+The editor route SHALL load without server-side rendering errors.
+
+#### Scenario: Request the editor route
+
+- **WHEN** the user opens `/[locale]/warehouses/[roomId]`
+- **THEN** the server returns HTTP 200 without a server-side rendering error
