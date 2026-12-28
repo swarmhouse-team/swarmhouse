@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
+import { http, HttpResponse } from 'msw';
 import { expect, fireEvent, fn, screen, waitFor } from 'storybook/test';
 
 import type { Warehouse } from '@/entities/warehouse';
@@ -13,33 +14,37 @@ const warehouse: Warehouse = {
   role: 'owner',
   mapSize: { width: 20, height: 12 },
   simulationStatus: 'running',
+};
+
+/** Ответ `GET /api/warehouses/:id/members`: участники и ожидающие приглашения. */
+const membersResponse = {
   members: [
     {
-      id: 'u1',
+      userId: '11111111-1111-4111-8111-111111111111',
       name: 'Игорь Петров',
       email: 'owner@example.com',
       role: 'owner',
-      status: 'active',
-      isCurrentUser: true,
     },
     {
-      id: 'u2',
+      userId: '22222222-2222-4222-8222-222222222222',
       name: 'Анна Смирнова',
       email: 'anna@example.com',
       role: 'observer',
-      status: 'active',
-      isCurrentUser: false,
     },
+  ],
+  invitations: [
     {
-      id: 'u3',
-      name: 'guest@example.com',
+      invitationId: '33333333-3333-4333-8333-333333333333',
       email: 'guest@example.com',
       role: 'observer',
       status: 'pending',
-      isCurrentUser: false,
     },
   ],
 };
+
+const membersHandler = http.get(`*/api/warehouses/${warehouse.warehouseId}/members`, () =>
+  HttpResponse.json(membersResponse),
+);
 
 const meta = {
   title: 'Features/WarehouseSettings/WarehouseSettingsDialog',
@@ -49,7 +54,9 @@ const meta = {
     open: true,
     onOpenChange: fn(),
     onSave: fn(async () => undefined),
-    onMembersChange: fn(),
+  },
+  parameters: {
+    msw: [membersHandler],
   },
 } satisfies Meta<typeof WarehouseSettingsDialog>;
 
@@ -80,13 +87,19 @@ export const Users: Story = {
   },
 };
 
-/** Участников API пока не отдаёт: вкладка показывает заглушку. */
-export const UsersUnavailable: Story = {
-  args: { warehouse: { ...warehouse, members: undefined }, onMembersChange: undefined },
+/** Ошибка загрузки участников: вкладка показывает alert с повтором. */
+export const UsersLoadError: Story = {
+  parameters: {
+    msw: [
+      http.get(`*/api/warehouses/${warehouse.warehouseId}/members`, () =>
+        HttpResponse.json({ code: 'INTERNAL_ERROR', message: 'boom' }, { status: 500 }),
+      ),
+    ],
+  },
   play: async ({ userEvent }) => {
     await userEvent.click(await screen.findByRole('tab', { name: /Пользователи/ }));
-    const placeholder = await screen.findByText('Данные об участниках пока недоступны.');
-    await waitFor(() => expect(placeholder).toBeVisible());
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('Не удалось загрузить участников'));
   },
 };
 
