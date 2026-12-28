@@ -94,7 +94,7 @@ export function useInviteWarehouseMember(warehouseId: string) {
 
   return useMutation({
     mutationFn: (body: InviteWarehouseMember) => inviteWarehouseMember(warehouseId, body),
-    onSuccess: invalidate,
+    onSettled: invalidate,
     // Ошибку показывает форма вкладки: поле для дубля/незарегистрированного, тост для остального.
     meta: { silent: true },
   });
@@ -105,7 +105,7 @@ export function useRevokeWarehouseInvitation(warehouseId: string) {
 
   return useMutation({
     mutationFn: (invitationId: string) => revokeWarehouseInvitation(warehouseId, invitationId),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
@@ -115,7 +115,7 @@ export function useChangeWarehouseMemberRole(warehouseId: string) {
   return useMutation({
     mutationFn: ({ userId, body }: { userId: string; body: ChangeWarehouseMemberRoleRequest }) =>
       changeWarehouseMemberRole(warehouseId, userId, body),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
@@ -124,6 +124,6 @@ export function useRemoveWarehouseMember(warehouseId: string) {
 
   return useMutation({
     mutationFn: (userId: string) => removeWarehouseMember(warehouseId, userId),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }

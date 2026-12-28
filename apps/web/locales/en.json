@@ -326,7 +326,14 @@
         "loading": "Loading members…",
         "loadError": "Could not load members",
         "retry": "Try again",
-        "done": "Done"
+        "done": "Done",
+        "cancel": "Cancel",
+        "removeTitle": "Remove user?",
+        "removeDescription": "{name} will lose access to the warehouse.",
+        "revokeTitle": "Revoke invitation?",
+        "revokeDescription": "The invitation for {email} will be revoked.",
+        "removeConfirm": "Remove",
+        "revokeConfirm": "Revoke"
       }
     }
   },

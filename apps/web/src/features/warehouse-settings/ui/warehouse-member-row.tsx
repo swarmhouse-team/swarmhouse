@@ -29,6 +29,7 @@ type WarehouseMemberRowProps = {
   member: WarehouseMember;
   roleLabels: RoleLabels;
   onRoleChange: (member: WarehouseMember, role: WarehouseMemberRole) => void;
+  isBusy: boolean;
   onRemove: (member: WarehouseMember) => void;
 };
 
@@ -36,6 +37,7 @@ export function WarehouseMemberRow({
   member,
   roleLabels,
   onRoleChange,
+  isBusy,
   onRemove,
 }: WarehouseMemberRowProps) {
   const t = useTranslations('warehouses.settings.users');
@@ -76,7 +78,7 @@ export function WarehouseMemberRow({
           <Select
             size="sm"
             value={member.role}
-            disabled={isPending}
+            disabled={isPending || isBusy}
             onValueChange={handleRoleChange}
           >
             <SelectTrigger aria-label={t('roleLabel', { name: member.name })} className="min-w-28">
@@ -109,6 +111,7 @@ export function WarehouseMemberRow({
               variant="ghost-destructive"
               size="icon-sm"
               aria-label={t('removeLabel', { name: isPending ? member.email : member.name })}
+              disabled={isBusy}
               onClick={handleRemove}
             >
               <Icon name="x" />

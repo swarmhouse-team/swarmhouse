@@ -326,7 +326,14 @@
         "loading": "Загружаем участников…",
         "loadError": "Не удалось загрузить участников",
         "retry": "Повторить",
-        "done": "Готово"
+        "done": "Готово",
+        "cancel": "Отмена",
+        "removeTitle": "Удалить пользователя?",
+        "removeDescription": "{name} потеряет доступ к складу.",
+        "revokeTitle": "Отозвать приглашение?",
+        "revokeDescription": "Приглашение для {email} будет отозвано.",
+        "removeConfirm": "Удалить",
+        "revokeConfirm": "Отозвать"
       }
     }
   },

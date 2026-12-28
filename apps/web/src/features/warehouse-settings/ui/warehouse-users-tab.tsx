@@ -20,8 +20,13 @@ import {
 } from '@robots/shared';
 import {
   Button,
+  Dialog,
   DialogBody,
+  DialogContent,
+  DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Form,
   FormControl,
   FormField,
@@ -81,9 +86,10 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
   });
   const membersQuery = useWarehouseMembers(warehouseId);
   const { mutate: inviteMember, isPending: isInviting } = useInviteWarehouseMember(warehouseId);
-  const { mutate: revokeInvitation } = useRevokeWarehouseInvitation(warehouseId);
+  const { mutate: revokeInvitation, isPending: isRevoking } = useRevokeWarehouseInvitation(warehouseId);
   const { mutate: changeMemberRole } = useChangeWarehouseMemberRole(warehouseId);
-  const { mutate: removeMember } = useRemoveWarehouseMember(warehouseId);
+  const { mutate: removeMember, isPending: isRemoving } = useRemoveWarehouseMember(warehouseId);
+  const [memberToRemove, setMemberToRemove] = useState<WarehouseMember | null>(null);
 
   const currentUserId = currentUser?.id;
   const members = useMemo(
@@ -141,17 +147,21 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
     [changeMemberRole],
   );
 
-  const handleRemove = useCallback(
-    (member: WarehouseMember) => {
-      if (member.status === 'pending') {
-        revokeInvitation(member.id);
-        return;
-      }
+  const handleRemove = useCallback((member: WarehouseMember) => setMemberToRemove(member), []);
 
-      removeMember(member.id);
-    },
-    [removeMember, revokeInvitation],
-  );
+  const handleConfirmRemove = useCallback(() => {
+    if (!memberToRemove) {
+      return;
+    }
+
+    const onSettled = () => setMemberToRemove(null);
+    if (memberToRemove.status === 'pending') {
+      revokeInvitation(memberToRemove.id, { onSettled });
+      return;
+    }
+
+    removeMember(memberToRemove.id, { onSettled });
+  }, [memberToRemove, removeMember, revokeInvitation]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -250,6 +260,7 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
                   member={member}
                   roleLabels={roleLabels}
                   onRoleChange={handleRoleChange}
+                  isBusy={isRemoving || isRevoking}
                   onRemove={handleRemove}
                 />
               ))}
@@ -267,6 +278,31 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
           {t('done')}
         </Button>
       </DialogFooter>
+
+      <Dialog open={memberToRemove !== null} onOpenChange={(open) => !open && setMemberToRemove(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {memberToRemove?.status === 'pending' ? t('revokeTitle') : t('removeTitle')}
+            </DialogTitle>
+            <DialogDescription>
+              {memberToRemove?.status === 'pending'
+                ? t('revokeDescription', { email: memberToRemove.email })
+                : t('removeDescription', { name: memberToRemove?.name ?? '' })}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setMemberToRemove(null)} disabled={isRemoving || isRevoking}>
+              {t('cancel')}
+            </Button>
+
+            <Button type="button" variant="destructive" onClick={handleConfirmRemove} disabled={isRemoving || isRevoking}>
+              {memberToRemove?.status === 'pending' ? t('revokeConfirm') : t('removeConfirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

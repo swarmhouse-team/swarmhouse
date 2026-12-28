@@ -206,7 +206,7 @@ it('shows the current user role as text without a select or remove action', asyn
   expect(within(row as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
 });
 
-it('removes another active participant through the API', async () => {
+it('removes another active participant only after confirmation', async () => {
   let removedUserId: string | null = null;
   server.use(
     http.delete(`*/api/warehouses/${warehouseId}/members/:userId`, ({ params }) => {
@@ -220,7 +220,31 @@ it('removes another active participant through the API', async () => {
     await screen.findByRole('button', { name: 'Удалить пользователя Дмитрий Орлов' }),
   );
 
+  const dialog = await screen.findByRole('dialog');
+  expect(removedUserId).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }));
+
   await waitFor(() => expect(removedUserId).toBe(orlovId));
+});
+
+it('does not remove a participant when the confirmation is cancelled', async () => {
+  let deleteCalls = 0;
+  server.use(
+    http.delete(`*/api/warehouses/${warehouseId}/members/:userId`, () => {
+      deleteCalls += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderTab();
+
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Удалить пользователя Дмитрий Орлов' }),
+  );
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(deleteCalls).toBe(0);
 });
 
 it('calls onDone from the footer button', async () => {
