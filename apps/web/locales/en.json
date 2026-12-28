@@ -192,6 +192,26 @@
       "zoomOut": "Zoom out",
       "zoomIn": "Zoom in",
       "center": "Center map, 100%"
+    },
+    "object": {
+      "type": {
+        "station": "Station",
+        "robot": "Robot",
+        "obstacle": "Obstacle"
+      },
+      "nameLabel": "Name",
+      "coordX": "X",
+      "coordY": "Y",
+      "saveHint": "Saved on Enter or when leaving the field",
+      "nameDuplicate": "This name is already taken",
+      "delete": "Delete",
+      "deselect": "Deselect",
+      "keys": {
+        "delete": "Del",
+        "deselect": "Esc"
+      },
+      "coords": "Coordinates",
+      "dragHint": "To move the object, drag it on the map"
     }
   },
   "tabs": {

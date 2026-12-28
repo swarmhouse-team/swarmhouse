@@ -7,7 +7,7 @@ import {
   type Point,
   type Size,
 } from '../lib/viewport';
-import { EditorTool } from './types';
+import { EditorTool, SelectionType, type Selection } from './types';
 
 /** Множитель кнопок «+» и «−». */
 export const BUTTON_ZOOM_STEP = 1.25;
@@ -33,8 +33,8 @@ const zoomTo = (
 
 export interface WarehouseMapState {
   activeTool: EditorTool;
-  /** Id выбранного объекта (станция или робот) либо null. */
-  selectedId: string | null;
+  /** Выбранный объект либо null. */
+  selection: Selection | null;
   /** Размер карты в клетках. */
   world: Size;
   /** Размер холста в пикселях. */
@@ -44,7 +44,8 @@ export interface WarehouseMapState {
   /** Позиция начала координат карты на холсте, в пикселях. Без ограничений границами. */
   position: Point;
   setActiveTool: (tool: EditorTool) => void;
-  select: (id: string | null) => void;
+  select: (type: SelectionType, id: string) => void;
+  clearSelection: () => void;
   setViewport: (view: Size) => void;
   zoomIn: () => void;
   zoomOut: () => void;
@@ -75,13 +76,14 @@ export const warehouseMapStore = createScopedStore<WarehouseMapState>()(
 
       return {
         activeTool: EditorTool.ERASE,
-        selectedId: null,
+        selection: null,
         world,
         view: emptyView,
         zoom: DEFAULT_ZOOM,
         position: ORIGIN,
         setActiveTool: (tool) => set({ activeTool: tool }, false, 'setActiveTool'),
-        select: (id) => set({ selectedId: id }, false, 'select'),
+        select: (type, id) => set({ selection: { type, id } }, false, 'select'),
+        clearSelection: () => set({ selection: null }, false, 'clearSelection'),
         setViewport: (view) =>
           set(
             (s) => ({

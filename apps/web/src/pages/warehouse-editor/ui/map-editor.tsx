@@ -1,17 +1,12 @@
 'use client';
 import { Link } from '@/shared/i18n';
-import { warehouseMapMock } from '@robots/shared';
-import { Button, cn, HStack, Icon, Tabs, TabsList, TabsTrigger, Text, VStack } from '@robots/ui';
+import { warehouseMapMock, type WarehouseMapBody } from '@robots/shared';
+import { Button, cn, HStack, Icon, Text, VStack } from '@robots/ui';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import {
-  WarehouseMap,
-  WarehouseMapProvider,
-  WarehouseMapSummary,
-  WarehouseMapToolbar,
-  WarehouseMapZoom,
-} from '@/widgets/warehouse-map';
-import { EditorTabType, isEditorTabType } from '../model/types';
+import { WarehouseMapProvider } from '@/widgets/warehouse-map';
+import { isMapChanged } from '../model/edit-map';
+import { EditorWorkspace } from './editor-workspace';
 
 type SaveState = 'saved' | 'unsaved';
 
@@ -31,33 +26,16 @@ const SaveStateDot = (props: SaveStateDotProps) => {
 
 const iconButtonClass = 'cursor-pointer disabled:pointer-events-auto disabled:cursor-not-allowed';
 
-const tabLabelKeys = {
-  [EditorTabType.ADD]: 'panel.tabs.add',
-  [EditorTabType.OBJECT]: 'panel.tabs.object',
-  [EditorTabType.LIST]: 'panel.tabs.list',
-  [EditorTabType.CHECK]: 'panel.tabs.check',
-} as const;
-
-const tabValues = Object.values(EditorTabType);
-
 export interface MapEditorProps {
-  /** Идентификатор из адреса `/warehouses/[roomId]`. */
   roomId: string;
 }
 
 export const MapEditor = (props: MapEditorProps) => {
   const { roomId } = props;
   const t = useTranslations('mapEditor');
-  const [activeTab, setActiveTab] = useState<EditorTabType>(EditorTabType.ADD);
-  const [saveState] = useState<SaveState>('saved');
-  // Пока API карты не подключено, редактор показывает мок из @robots/shared.
-  const map = warehouseMapMock;
-
-  const handleTabChange = (value: string) => {
-    if (isEditorTabType(value)) {
-      setActiveTab(value);
-    }
-  };
+  const [savedMap] = useState<WarehouseMapBody>(warehouseMapMock);
+  const [map, setMap] = useState<WarehouseMapBody>(warehouseMapMock);
+  const saveState: SaveState = isMapChanged(savedMap, map) ? 'unsaved' : 'saved';
 
   return (
     <VStack
@@ -114,35 +92,9 @@ export const MapEditor = (props: MapEditorProps) => {
           </Button>
         </HStack>
       </HStack>
-      <HStack align="stretch" className="min-h-0 flex-1">
-        <WarehouseMapProvider map={map}>
-          <div className="relative min-h-[520px] min-w-0 flex-1">
-            <WarehouseMap map={map} />
-            <WarehouseMapToolbar />
-            <WarehouseMapZoom />
-            <WarehouseMapSummary map={map} />
-          </div>
-        </WarehouseMapProvider>
-
-        <aside
-          aria-label={t('panel.label')}
-          className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-border bg-background"
-        >
-          <Tabs
-            value={activeTab}
-            onValueChange={handleTabChange}
-            className="flex-none flex-col gap-0"
-          >
-            <TabsList aria-label={t('panel.label')} variant="line" className="flex-none px-3">
-              {tabValues.map((value) => (
-                <TabsTrigger key={value} value={value}>
-                  {t(tabLabelKeys[value])}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </aside>
-      </HStack>
+      <WarehouseMapProvider map={map}>
+        <EditorWorkspace map={map} onMapChange={setMap} />
+      </WarehouseMapProvider>
     </VStack>
   );
 };

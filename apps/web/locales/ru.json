@@ -192,6 +192,26 @@
       "zoomOut": "Отдалить",
       "zoomIn": "Приблизить",
       "center": "Центрировать, 100%"
+    },
+    "object": {
+      "type": {
+        "station": "Станция",
+        "robot": "Робот",
+        "obstacle": "Препятствие"
+      },
+      "nameLabel": "Название",
+      "coordX": "X",
+      "coordY": "Y",
+      "saveHint": "Сохраняется по Enter или при выходе из поля",
+      "nameDuplicate": "Такое название уже занято",
+      "delete": "Удалить",
+      "deselect": "Снять выделение",
+      "keys": {
+        "delete": "Del",
+        "deselect": "Esc"
+      },
+      "coords": "Координаты",
+      "dragHint": "Чтобы переместить объект, перетащите его на карте"
     }
   },
   "tabs": {

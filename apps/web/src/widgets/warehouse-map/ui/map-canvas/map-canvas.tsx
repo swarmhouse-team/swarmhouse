@@ -4,6 +4,8 @@ import type Konva from 'konva';
 import { Circle, Image as MapImage, Layer, Rect, Shape, Text } from 'react-konva';
 import type { WarehouseMapBody } from '@robots/shared';
 import { CELL } from '../../lib/viewport';
+import { getSelectedObject, obstacleSelectionId } from '../../model/selection-object';
+import { SelectionType, type Selection } from '../../model/types';
 import { useMapIcons } from '../../model/use-map-icons';
 
 import { COLOR, LABEL_FONT_SIZE, ROBOT_RADIUS, STATION_INSET } from './map-palette';
@@ -40,9 +42,9 @@ const obstacleCorners = (
 
 interface MapCanvasProps {
   map: WarehouseMapBody;
-  /** Id выбранной станции или робота. */
-  selectedId: string | null;
-  onSelect: (id: string) => void;
+  /** Выбранный объект. */
+  selection: Selection | null;
+  onSelect: (type: SelectionType, id: string) => void;
 }
 
 /**
@@ -75,7 +77,7 @@ const buildGridSceneFunc =
  * memo: перерисовка только при смене карты или выделения.
  */
 export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
-  const { map, selectedId, onSelect } = props;
+  const { map, selection, onSelect } = props;
   const gridSceneFunc = useMemo(
     () => buildGridSceneFunc(map.width, map.height),
     [map.width, map.height],
@@ -88,14 +90,12 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
   const icons = useMapIcons();
 
   // Выбор только левой кнопкой: правый отпуск над объектом после перетаскивания карты не выделяет его.
-  const handleSelect = (id: string) => (e: Konva.KonvaEventObject<MouseEvent>) => {
-    if (e.evt.button === BUTTON_LEFT) onSelect(id);
-  };
+  const handleSelect =
+    (type: SelectionType, id: string) => (e: Konva.KonvaEventObject<MouseEvent>) => {
+      if (e.evt.button === BUTTON_LEFT) onSelect(type, id);
+    };
 
-  // Станции первыми, затем роботы: тот же приоритет, что и у [...stations, ...robots].find.
-  const selected =
-    map.stations.find((station) => station.id === selectedId) ??
-    map.robots.find((robot) => robot.id === selectedId);
+  const selectedPosition = getSelectedObject(map, selection);
 
   return (
     <>
@@ -123,7 +123,10 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
               y={obstacle.y * CELL}
               width={CELL}
               height={CELL}
-              listening={false}
+              onClick={handleSelect(
+                SelectionType.OBSTACLE,
+                obstacleSelectionId(obstacle.x, obstacle.y),
+              )}
             />
           ) : (
             <Rect
@@ -134,7 +137,10 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
               height={CELL + OBSTACLE_OVERLAP * 2}
               cornerRadius={obstacleCorners(obstacle.x, obstacle.y, hasObstacle)}
               fill={COLOR.obstacle}
-              listening={false}
+              onClick={handleSelect(
+                SelectionType.OBSTACLE,
+                obstacleSelectionId(obstacle.x, obstacle.y),
+              )}
             />
           ),
         )}
@@ -148,7 +154,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                 width={CELL}
                 height={CELL}
                 image={icons.station}
-                onClick={handleSelect(station.id)}
+                onClick={handleSelect(SelectionType.STATION, station.id)}
               />
             ) : (
               <Rect
@@ -158,7 +164,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                 height={CELL - STATION_INSET * 2}
                 cornerRadius={2}
                 fill={COLOR.station}
-                onClick={handleSelect(station.id)}
+                onClick={handleSelect(SelectionType.STATION, station.id)}
               />
             )}
             <Text
@@ -178,10 +184,10 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
           </Fragment>
         ))}
 
-        {selected && (
+        {selectedPosition && (
           <Rect
-            x={selected.x * CELL}
-            y={selected.y * CELL}
+            x={selectedPosition.x * CELL}
+            y={selectedPosition.y * CELL}
             width={CELL}
             height={CELL}
             stroke={COLOR.selection}
@@ -204,7 +210,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                   width={CELL}
                   height={CELL}
                   image={icons.robot}
-                  onClick={handleSelect(robot.id)}
+                  onClick={handleSelect(SelectionType.ROBOT, robot.id)}
                 />
               ) : (
                 <Circle
@@ -212,7 +218,7 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
                   y={cy}
                   radius={ROBOT_RADIUS}
                   fill={COLOR.robot}
-                  onClick={handleSelect(robot.id)}
+                  onClick={handleSelect(SelectionType.ROBOT, robot.id)}
                 />
               )}
               <Text

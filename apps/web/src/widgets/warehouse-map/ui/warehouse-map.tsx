@@ -60,9 +60,9 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
   const { map } = props;
 
   // Одна подписка на все читаемые поля; действия берём из API стора без подписки.
-  const { selectedId, view, zoom, position } = warehouseMapStore.useStore(
+  const { selection, view, zoom, position } = warehouseMapStore.useStore(
     useShallow((s) => ({
-      selectedId: s.selectedId,
+      selection: s.selection,
       view: s.view,
       zoom: s.zoom,
       position: s.position,
@@ -154,13 +154,13 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             onClick={(e) => {
               // Выделение только по левой кнопке. Клик по пустому месту снимает выбор.
               if (e.evt.button !== BUTTON_LEFT) return;
-              if (e.target === e.target.getStage()) store.getState().select(null);
+              if (e.target === e.target.getStage()) store.getState().clearSelection();
             }}
           >
             <MapCanvas
               map={map}
-              selectedId={selectedId}
-              onSelect={(id) => store.getState().select(id)}
+              selection={selection}
+              onSelect={(type, id) => store.getState().select(type, id)}
             />
           </Stage>
         )}

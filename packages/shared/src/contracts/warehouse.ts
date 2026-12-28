@@ -6,7 +6,7 @@ import { API_ERROR_CODES, apiErrorSchema } from '../api-error';
 export const MIN_WAREHOUSE_NAME_LENGTH = 1;
 export const MAX_WAREHOUSE_NAME_LENGTH = 100;
 
-const warehouseNameSchema = z
+export const warehouseNameSchema = z
   .string()
   .trim()
   .min(MIN_WAREHOUSE_NAME_LENGTH)

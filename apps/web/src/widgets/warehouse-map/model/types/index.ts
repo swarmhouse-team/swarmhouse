@@ -5,3 +5,14 @@ export enum EditorTool {
   ROBOT = 'ROBOT',
   ERASE = 'ERASE',
 }
+
+export enum SelectionType {
+  OBSTACLE = 'OBSTACLE',
+  STATION = 'STATION',
+  ROBOT = 'ROBOT',
+}
+
+export interface Selection {
+  type: SelectionType;
+  id: string;
+}

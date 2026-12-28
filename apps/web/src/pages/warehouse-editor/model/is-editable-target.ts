@@ -1,0 +1,6 @@
+const EDITABLE_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'];
+
+export const isEditableTarget = (target: EventTarget | null): boolean => {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || EDITABLE_TAGS.includes(target.tagName);
+};
