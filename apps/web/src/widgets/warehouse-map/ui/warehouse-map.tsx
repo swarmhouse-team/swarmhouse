@@ -11,6 +11,7 @@ import { EditorTool } from '../model/types';
 import { warehouseMapStore } from '../model/warehouse-map-store';
 import { MapCanvas } from './map-canvas/map-canvas';
 import { MapDropZone } from './map-drop-zone';
+import { NativeDragImage } from './native-drag-image';
 import { clientPointToCell } from '../lib/viewport';
 import { mapDragSourceAt, type MapDragSource } from '../model/moving-object';
 
@@ -86,6 +87,7 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
 
   const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
   const stageRef = useRef<Konva.Stage | null>(null);
+  const dragImage = useRef<HTMLImageElement>(null);
   // Последняя точка указателя во время перетаскивания правой кнопкой; null, когда перетаскивания нет.
   const dragFrom = useRef<{ x: number; y: number } | null>(null);
   const dragListeners = useRef<DragListeners | null>(null);
@@ -164,10 +166,7 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             'application/x-swarmhouse-map-object',
             candidate.current.object.kind,
           );
-          // Иначе браузер рисует снимок всего холста под курсором.
-          const ghost = document.createElement('canvas');
-          ghost.width = ghost.height = 1;
-          event.dataTransfer.setDragImage(ghost, 0, 0);
+          event.dataTransfer.setDragImage(dragImage.current!, 0, 0);
           setFailure(null);
           setMoving(candidate.current);
         }}
@@ -227,6 +226,7 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
         )}
       </div>
       <ToolHint />
+      <NativeDragImage ref={dragImage} />
       {failure && (
         <div
           role="alert"

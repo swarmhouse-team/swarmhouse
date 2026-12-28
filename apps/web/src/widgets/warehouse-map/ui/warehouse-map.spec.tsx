@@ -44,6 +44,14 @@ const lastStageProps = () => mocks.stage.mock.calls.at(-1)?.[0] as Record<string
 
 const lastOnWheel = () => lastStageProps().onWheel as (e: unknown) => void;
 
+function expectTransparentDragImage(setDragImage: ReturnType<typeof vi.fn>) {
+  const [image, x, y] = setDragImage.mock.calls[0]!;
+  expect(image).toBeInstanceOf(HTMLImageElement);
+  expect(image).toBeInTheDocument();
+  expect(image.getAttribute('src')).toMatch(/^data:image\/gif;base64,/);
+  expect([image.width, image.height, x, y]).toEqual([1, 1, 0, 0]);
+}
+
 /** Колесо над станцией: stage возвращает точку курсора, как у настоящего Konva. */
 const wheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) => {
   const evt = { deltaX: 0, deltaY: 0, ctrlKey: false, preventDefault: vi.fn(), ...init };
@@ -117,6 +125,8 @@ describe('перетаскивание карточки', () => {
     const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
     const card = screen.getByRole('button', { name: 'Робот' });
     fireEvent.dragStart(card, { dataTransfer });
+    expect(card.querySelector('img')).toHaveAttribute('src', '/map-icons/robot-svg/robot.svg');
+    expectTransparentDragImage(dataTransfer.setDragImage);
     const zone = screen.getByRole('region');
     const rect = new DOMRect(30, 50, 800, 640);
     vi.spyOn(zone, 'getBoundingClientRect').mockReturnValue(rect);
@@ -188,6 +198,7 @@ describe('перемещение с карты', () => {
     expect(slot.draggable).toBe(true);
     const transfer = { setData: vi.fn(), setDragImage: vi.fn() };
     fireEvent.dragStart(slot, { dataTransfer: transfer });
+    expectTransparentDragImage(transfer.setDragImage);
     const zone = screen.getByRole('region');
     vi.spyOn(zone, 'getBoundingClientRect').mockReturnValue(rect);
     expect(zone.firstElementChild).toHaveClass('border-dashed');

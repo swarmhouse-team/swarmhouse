@@ -1,20 +1,24 @@
 'use client';
 import { cn } from '@robots/ui';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useId, useRef } from 'react';
+import Image from 'next/image';
+import { MAP_ICON_PATHS } from '../model/use-map-icons';
+import { NativeDragImage } from './native-drag-image';
 import { getMapSummary } from '../model/map-summary';
 import { nearestFreeCellToCenter, nextObjectName } from '../model/map-draft';
 import { warehouseMapStore } from '../model/warehouse-map-store';
 
 const cards = [
-  { kind: 'obstacle', count: 'obstacles', shape: 'rounded bg-zinc-700' },
-  { kind: 'station', count: 'stations', shape: 'rounded bg-blue-600' },
-  { kind: 'robot', count: 'robots', shape: 'rounded-full bg-orange-600' },
+  { kind: 'obstacle', count: 'obstacles', icon: MAP_ICON_PATHS.rack },
+  { kind: 'station', count: 'stations', icon: MAP_ICON_PATHS.station },
+  { kind: 'robot', count: 'robots', icon: MAP_ICON_PATHS.robot },
 ] as const;
 
 export function AddObjectsPanel() {
   const t = useTranslations('mapEditor');
   const panelId = useId();
+  const dragImage = useRef<HTMLImageElement>(null);
   const store = warehouseMapStore.useStoreApi();
   const map = warehouseMapStore.useStore((s) => s.map);
   const dragging = warehouseMapStore.useStore((s) => s.draggingKind);
@@ -23,9 +27,10 @@ export function AddObjectsPanel() {
 
   return (
     <div className="space-y-4 p-4 text-sm">
+      <NativeDragImage ref={dragImage} />
       <p className="text-muted-foreground">{t('panel.add.instructions')}</p>
       <div className="space-y-2">
-        {cards.map(({ kind, count, shape }) => (
+        {cards.map(({ kind, count, icon }) => (
           <button
             type="button"
             key={kind}
@@ -39,11 +44,7 @@ export function AddObjectsPanel() {
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'copy';
               event.dataTransfer.setData('application/x-swarmhouse-map-object', kind);
-              event.dataTransfer.setDragImage(
-                event.currentTarget.querySelector('[data-shape]')!,
-                10,
-                10,
-              );
+              event.dataTransfer.setDragImage(dragImage.current!, 0, 0);
               store.getState().setDraggingKind(kind);
             }}
             onDragEnd={() => store.getState().setDraggingKind(null)}
@@ -62,7 +63,14 @@ export function AddObjectsPanel() {
               aria-hidden="true"
               className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted"
             >
-              <span data-shape className={cn('size-5', shape)} />
+              <Image
+                src={`/map-icons/${icon}`}
+                alt=""
+                width={28}
+                height={28}
+                unoptimized
+                draggable={false}
+              />
             </span>
             <span className="flex-1">
               <span className="block font-semibold">{t(`tools.${kind}`)}</span>
