@@ -20,6 +20,17 @@ export interface Size {
   height: number;
 }
 
+/** Клетка под клиентскими координатами указателя, включая клетки за границами карты. */
+export const clientPointToCell = (
+  pointer: Point,
+  canvasRect: { left: number; top: number },
+  position: Point,
+  zoom: number,
+): Point => ({
+  x: Math.floor((pointer.x - canvasRect.left - position.x) / (CELL * zoom)),
+  y: Math.floor((pointer.y - canvasRect.top - position.y) / (CELL * zoom)),
+});
+
 /** Ограничивает значение диапазоном [min, max]. */
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
