@@ -1,8 +1,16 @@
 'use client';
 import { Link } from '@/shared/i18n';
+import { warehouseMapMock } from '@robots/shared';
 import { Button, cn, HStack, Icon, Tabs, TabsList, TabsTrigger, Text, VStack } from '@robots/ui';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
+import {
+  WarehouseMap,
+  WarehouseMapProvider,
+  WarehouseMapSummary,
+  WarehouseMapToolbar,
+  WarehouseMapZoom,
+} from '@/widgets/warehouse-map';
 import { EditorTabType, isEditorTabType } from '../model/types';
 
 type SaveState = 'saved' | 'unsaved';
@@ -42,6 +50,8 @@ export const MapEditor = (props: MapEditorProps) => {
   const t = useTranslations('mapEditor');
   const [activeTab, setActiveTab] = useState<EditorTabType>(EditorTabType.ADD);
   const [saveState] = useState<SaveState>('saved');
+  // Пока API карты не подключено, редактор показывает мок из @robots/shared.
+  const map = warehouseMapMock;
 
   const handleTabChange = (value: string) => {
     if (isEditorTabType(value)) {
@@ -105,7 +115,14 @@ export const MapEditor = (props: MapEditorProps) => {
         </HStack>
       </HStack>
       <HStack align="stretch" className="min-h-0 flex-1">
-        <div className="relative min-h-[520px] min-w-0 flex-1" />
+        <WarehouseMapProvider map={map}>
+          <div className="relative min-h-[520px] min-w-0 flex-1">
+            <WarehouseMap map={map} />
+            <WarehouseMapToolbar />
+            <WarehouseMapZoom />
+            <WarehouseMapSummary map={map} />
+          </div>
+        </WarehouseMapProvider>
 
         <aside
           aria-label={t('panel.label')}

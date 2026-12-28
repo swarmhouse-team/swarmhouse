@@ -11,4 +11,5 @@ export type WarehouseApplicationErrorCode =
   | 'INVITATION_NOT_FOUND'
   | 'MEMBER_NOT_FOUND'
   | 'CANNOT_MODIFY_SELF'
-  | 'LAST_OWNER';
+  | 'LAST_OWNER'
+  | 'WAREHOUSE_SIMULATION_ACTIVE';

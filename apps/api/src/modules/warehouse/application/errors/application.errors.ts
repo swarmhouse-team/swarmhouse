@@ -114,3 +114,17 @@ export class LastOwnerError extends WarehouseApplicationError {
     });
   }
 }
+
+export class WarehouseSimulationActiveError extends WarehouseApplicationError {
+  constructor(details: { warehouseId: string }) {
+    super(
+      'WAREHOUSE_SIMULATION_ACTIVE',
+      'Stop the simulation before deleting the warehouse',
+      details,
+      undefined,
+      {
+        clientStatus: 409,
+      },
+    );
+  }
+}
