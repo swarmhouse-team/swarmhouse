@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { describe, it, expect } from 'vitest';
 
 import type { Grid, RobotConfig, Direction, Position, SimulationConfig } from '../contracts';
@@ -102,6 +104,7 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 1, y: 1 },
           serviceCells: [
             { x: 1, y: 2 },
             { x: 1, y: 3 },
@@ -109,6 +112,7 @@ describe('validateGrid', () => {
         },
         {
           id: 'station-2',
+          position: { x: 5, y: 4 },
           serviceCells: [{ x: 5, y: 5 }],
         },
       ],
@@ -138,6 +142,7 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 0, y: 1 },
           serviceCells: [],
         },
       ],
@@ -211,10 +216,12 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 1, y: 0 },
           serviceCells: [{ x: 1, y: 1 }],
         },
         {
           id: 'station-1',
+          position: { x: 2, y: 1 },
           serviceCells: [{ x: 2, y: 2 }],
         },
       ],
@@ -234,6 +241,7 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 0, y: 1 },
           serviceCells: [],
         },
       ],
@@ -253,6 +261,7 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 0, y: 1 },
           serviceCells: [position],
         },
       ],
@@ -274,6 +283,7 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 2, y: 1 },
           serviceCells: [{ x: 2, y: 2 }],
         },
       ],
@@ -294,6 +304,7 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 0, y: 1 },
           serviceCells: [
             { x: 0, y: 0 },
             { x: 9, y: 9 },
@@ -310,10 +321,12 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 2, y: 1 },
           serviceCells: [{ x: 2, y: 2 }],
         },
         {
           id: 'station-2',
+          position: { x: 2, y: 1 },
           serviceCells: [{ x: 2, y: 2 }],
         },
       ],
@@ -332,10 +345,12 @@ describe('validateGrid', () => {
       stations: [
         {
           id: 'station-1',
+          position: { x: 0, y: 1 },
           serviceCells: [],
         },
         {
           id: 'station-1',
+          position: { x: 2, y: 1 },
           serviceCells: [{ x: 2, y: 2 }],
         },
       ],

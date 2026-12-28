@@ -235,11 +235,11 @@ describe('createSimulation', () => {
 
     it('should isolate the grid and its nested objects from external changes', () => {
       const obstacle = { x: 4, y: 4 };
-      const serviceCell = { x: 5, y: 5 };
+      const position = { x: 5, y: 5 };
 
       const station = {
         id: 'station-1',
-        serviceCells: [serviceCell],
+        position,
       };
 
       const obstacles = [obstacle];
@@ -260,7 +260,7 @@ describe('createSimulation', () => {
         throw new Error('Simulation initialization failed');
       }
 
-      const originalGrid = structuredClone(initConfig.grid);
+      const originalGrid = structuredClone(result.state.grid);
 
       expect(result.state.grid).not.toBe(initConfig.grid);
 
@@ -270,25 +270,22 @@ describe('createSimulation', () => {
       expect(result.state.grid.stations).not.toBe(stations);
       expect(result.state.grid.stations[0]).not.toBe(station);
 
-      expect(result.state.grid.stations[0].serviceCells).not.toBe(station.serviceCells);
-
-      expect(result.state.grid.stations[0].serviceCells[0]).not.toBe(serviceCell);
+      expect(result.state.grid.stations[0].position).not.toBe(position);
+      expect(result.state.grid.obstacles[1]).not.toBe(position);
 
       initConfig.grid.width = 20;
       initConfig.grid.height = 20;
 
       obstacle.x = 7;
 
-      serviceCell.y = 8;
+      position.y = 8;
       station.id = 'modified-station';
 
       obstacles.push({ x: 8, y: 8 });
       stations.push({
         id: 'station-2',
-        serviceCells: [{ x: 9, y: 9 }],
+        position: { x: 9, y: 9 },
       });
-
-      station.serviceCells.push({ x: 6, y: 6 });
 
       expect(result.state.grid).toEqual(originalGrid);
     });
@@ -345,7 +342,7 @@ describe('createSimulation', () => {
           stations: [
             {
               id: 'station-1',
-              serviceCells: [{ x: 5, y: 5 }],
+              position: { x: 5, y: 5 },
             },
           ],
         },
@@ -370,6 +367,10 @@ describe('createSimulation', () => {
       expect(first.state.grid.stations).not.toBe(second.state.grid.stations);
 
       expect(first.state.grid.stations[0]).not.toBe(second.state.grid.stations[0]);
+
+      expect(first.state.grid.stations[0].position).not.toBe(
+        second.state.grid.stations[0].position,
+      );
 
       expect(first.state.grid.stations[0].serviceCells).not.toBe(
         second.state.grid.stations[0].serviceCells,
@@ -401,7 +402,7 @@ describe('createSimulation', () => {
           stations: [
             {
               id: 'station-1',
-              serviceCells: [{ x: 5, y: 5 }],
+              position: { x: 5, y: 5 },
             },
           ],
         },

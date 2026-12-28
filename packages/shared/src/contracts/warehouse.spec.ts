@@ -119,14 +119,58 @@ describe('map operations', () => {
     },
     {
       expectedVersion: 8,
-      operation: { type: 'removeStation', stationId: UUID_V4.toUpperCase() },
+      operation: { type: 'removeStation', stationId: UUID_V4 },
     },
   ];
 
   it.each(operations)('accepts $operation.type', (request) => {
     expect(editWarehouseMapRequestSchema.parse(request)).toEqual(request);
   });
+  it('normalizes stationId to lowercase', () => {
+    expect(
+      editWarehouseMapRequestSchema.parse({
+        expectedVersion: 8,
+        operation: {
+          type: 'removeStation',
+          stationId: UUID_V4.toUpperCase(),
+        },
+      }),
+    ).toEqual({
+      expectedVersion: 8,
+      operation: {
+        type: 'removeStation',
+        stationId: UUID_V4,
+      },
+    });
+  });
 
+  it('normalizes robotId to lowercase', () => {
+    expect(
+      editWarehouseMapRequestSchema.parse({
+        expectedVersion: 5,
+        operation: {
+          type: 'removeRobot',
+          robotId: UUID_V7.toUpperCase(),
+        },
+      }),
+    ).toEqual({
+      expectedVersion: 5,
+      operation: {
+        type: 'removeRobot',
+        robotId: UUID_V7,
+      },
+    });
+  });
+
+  it('normalizes mapId to lowercase', () => {
+    expect(
+      warehouseMapPathParamsSchema.parse({
+        mapId: UUID_V7.toUpperCase(),
+      }),
+    ).toEqual({
+      mapId: UUID_V7,
+    });
+  });
   it('rejects a missing field, an unknown operation, an invalid UUID, and stationType', () => {
     expect(
       editWarehouseMapRequestSchema.safeParse({
@@ -296,4 +340,17 @@ describe('mapVersionConflictErrorSchema', () => {
       }).success,
     ).toBe(false);
   });
+});
+
+describe('warehouse UUID normalization', () => {
+  const lowercaseId = 'aabbccdd-eeff-4abc-8def-0123456789ab';
+
+  it.each([lowercaseId, lowercaseId.toUpperCase(), 'AAbbCCdd-EEff-4aBc-8dEf-0123456789aB'])(
+    'normalizes warehouseId %s to lowercase',
+    (warehouseId) => {
+      expect(warehousePathParamsSchema.parse({ warehouseId })).toEqual({
+        warehouseId: lowercaseId,
+      });
+    },
+  );
 });

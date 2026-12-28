@@ -14,7 +14,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
-    "db:setup": "prisma migrate deploy && prisma db seed"
+    "db:setup": "prisma migrate deploy && prisma db seed",
+    "test:integration:redis": "vitest run --config vitest.redis.integration.config.mts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.9",

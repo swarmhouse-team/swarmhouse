@@ -1,33 +1,48 @@
-import type { Position } from './position';
+import { z } from 'zod';
 
-export type Direction = 'UP' | 'RIGHT' | 'DOWN' | 'LEFT';
+import { positionSchema } from './position';
 
-export type RobotConfig = {
-  id: string;
-  name: string;
+export const directionSchema = z.enum(['UP', 'RIGHT', 'DOWN', 'LEFT']);
 
-  initialPosition: Position;
-  initialDirection: Direction;
+export type Direction = z.infer<typeof directionSchema>;
 
-  homePosition: Position;
-  homeDirection: Direction;
-};
+export const robotConfigSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
 
-export type RobotStatus = 'idle' | 'busy' | 'waiting' | 'fault';
+  initialPosition: positionSchema,
+  initialDirection: directionSchema,
 
-export type RobotWaitingReason = 'WAITING_FOR_PATH' | 'BLOCKED';
+  homePosition: positionSchema,
+  homeDirection: directionSchema,
+});
 
-export type RobotState = {
-  id: string;
-  position: Position;
-  direction: Direction;
-} & (
-  | {
-      status: 'idle' | 'busy' | 'fault';
-      waitingReason?: never;
-    }
-  | {
-      status: 'waiting';
-      waitingReason: RobotWaitingReason;
-    }
-);
+export type RobotConfig = z.infer<typeof robotConfigSchema>;
+
+export const robotStatusSchema = z.enum(['idle', 'busy', 'waiting', 'fault']);
+
+export type RobotStatus = z.infer<typeof robotStatusSchema>;
+
+export const robotWaitingReasonSchema = z.enum(['WAITING_FOR_PATH', 'BLOCKED']);
+
+export type RobotWaitingReason = z.infer<typeof robotWaitingReasonSchema>;
+
+const robotStateBaseSchema = z.strictObject({
+  id: z.string(),
+  position: positionSchema,
+  direction: directionSchema,
+});
+
+export const robotStateSchema = z.discriminatedUnion('status', [
+  robotStateBaseSchema.extend({
+    status: robotStatusSchema.exclude(['waiting']),
+    waitingReason: z.never().optional(),
+  }),
+
+  robotStateBaseSchema.extend({
+    status: z.literal('waiting'),
+    waitingReason: robotWaitingReasonSchema,
+  }),
+]);
+
+export type RobotState = z.infer<typeof robotStateSchema>;
