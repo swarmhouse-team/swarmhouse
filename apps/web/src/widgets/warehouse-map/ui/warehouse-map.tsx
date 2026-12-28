@@ -25,17 +25,20 @@ const BUTTON_RIGHT = 2;
 
 export interface WarehouseMapProps {
   map: WarehouseMapBody;
+  onPickStation?: (station: WarehouseMapBody['stations'][number]) => void;
+  route?: WarehouseMapBody['obstacles'];
+  highlightedStationIds?: string[];
 }
 
 /** Подсказка к активному инструменту. Подписана только на `activeTool`, не на движение карты. */
-const ToolHint = () => {
+const ToolHint = ({ picking }: { picking: boolean }) => {
   const t = useTranslations('mapEditor');
   const activeTool = warehouseMapStore.useStore((s) => s.activeTool);
 
   return (
     <div className="absolute top-4 right-4 rounded-lg border border-border bg-background px-3 py-2 shadow-sm">
       <Text as="span" size="sm" variant="subtle">
-        {t(`hints.${HINT_KEY[activeTool]}`)}
+        {picking ? t('tasks.picking') : t(`hints.${HINT_KEY[activeTool]}`)}
       </Text>
     </div>
   );
@@ -159,13 +162,21 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
           >
             <MapCanvas
               map={map}
-              selectedId={selectedId}
-              onSelect={(id) => store.getState().select(id)}
+              selectedId={props.onPickStation || props.highlightedStationIds ? null : selectedId}
+              route={props.route}
+              highlightedStationIds={
+                props.onPickStation ? map.stations.map((s) => s.id) : props.highlightedStationIds
+              }
+              onSelect={(id) => {
+                if (!props.onPickStation) return store.getState().select(id);
+                const station = map.stations.find((s) => s.id === id);
+                if (station) props.onPickStation(station);
+              }}
             />
           </Stage>
         )}
       </div>
-      <ToolHint />
+      <ToolHint picking={!!props.onPickStation} />
     </VStack>
   );
 };

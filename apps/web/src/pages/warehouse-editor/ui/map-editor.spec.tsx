@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import ru from '@locales/ru.json';
 import { renderWithProviders } from '@/shared/lib/test-utils';
 
+import { warehouseMapMock } from '@robots/shared';
 import { MapEditor } from './map-editor';
 
 const m = ru.mapEditor;
@@ -13,6 +14,11 @@ vi.mock('@/shared/i18n/routing/navigation', () => ({
   Link: (props: ComponentProps<'a'>) => <a {...props} />,
   usePathname: () => '/',
   useRouter: () => ({ replace: vi.fn() }),
+}));
+
+vi.mock('@/shared/api', async (original) => ({
+  ...(await original<typeof import('@/shared/api')>()),
+  http: async (url: string) => (url.endsWith('/map') ? warehouseMapMock : { items: [], total: 0 }),
 }));
 
 describe('MapEditor', () => {
@@ -30,17 +36,17 @@ describe('MapEditor', () => {
     expect(screen.getByRole('button', { name: m.save })).toBeDisabled();
   });
 
-  it('монтирует карту склада и сводку по мок-карте', () => {
+  it('монтирует карту склада и сводку по мок-карте', async () => {
     renderWithProviders(<MapEditor roomId="room-1" />);
 
-    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+    expect(await screen.findByRole('toolbar')).toBeInTheDocument();
     expect(screen.getByText('20 × 20')).toBeInTheDocument();
   });
 
-  it('сводка считает станции, роботов и препятствия из мок-карты', () => {
+  it('сводка считает станции, роботов и препятствия из мок-карты', async () => {
     renderWithProviders(<MapEditor roomId="room-1" />);
 
-    expect(screen.getByText('3 станции')).toBeInTheDocument();
+    expect(await screen.findByText('3 станции')).toBeInTheDocument();
     expect(screen.getByText('3 робота')).toBeInTheDocument();
     expect(screen.getByText('48 препятствий')).toBeInTheDocument();
   });

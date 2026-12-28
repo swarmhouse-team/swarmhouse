@@ -1,7 +1,7 @@
 'use client';
 import { Fragment, memo, useMemo } from 'react';
 import type Konva from 'konva';
-import { Circle, Image as MapImage, Layer, Rect, Shape, Text } from 'react-konva';
+import { Circle, Image as MapImage, Layer, Line, Rect, Shape, Text } from 'react-konva';
 import type { WarehouseMapBody } from '@robots/shared';
 import { CELL } from '../../lib/viewport';
 import { useMapIcons } from '../../model/use-map-icons';
@@ -42,6 +42,8 @@ interface MapCanvasProps {
   map: WarehouseMapBody;
   /** Id выбранной станции или робота. */
   selectedId: string | null;
+  route?: WarehouseMapBody['obstacles'];
+  highlightedStationIds?: string[];
   onSelect: (id: string) => void;
 }
 
@@ -139,8 +141,27 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
           ),
         )}
 
+        {!!props.route?.length && (
+          <Line
+            points={props.route.flatMap(({ x, y }) => [(x + 0.5) * CELL, (y + 0.5) * CELL])}
+            stroke={COLOR.robot}
+            strokeWidth={4}
+            listening={false}
+          />
+        )}
         {map.stations.map((station) => (
           <Fragment key={station.id}>
+            {props.highlightedStationIds?.includes(station.id) && (
+              <Rect
+                x={station.x * CELL}
+                y={station.y * CELL}
+                width={CELL}
+                height={CELL}
+                stroke={COLOR.robot}
+                strokeWidth={4}
+                listening={false}
+              />
+            )}
             {icons.station ? (
               <MapImage
                 x={station.x * CELL}

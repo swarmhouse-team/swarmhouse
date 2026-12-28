@@ -1,6 +1,7 @@
 export enum EditorTabType {
   ADD = 'ADD',
   OBJECT = 'OBJECT',
+  TASKS = 'TASKS',
   LIST = 'LIST',
   CHECK = 'CHECK',
 }

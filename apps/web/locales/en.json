@@ -163,7 +163,8 @@
         "add": "Add",
         "object": "Object",
         "list": "List",
-        "check": "Check"
+        "check": "Check",
+        "tasks": "Tasks"
       }
     },
     "tools": {
@@ -191,7 +192,35 @@
       "groupLabel": "Zoom",
       "zoomOut": "Zoom out",
       "zoomIn": "Zoom in",
+      "fit": "Fit map",
       "center": "Center map, 100%"
+    },
+    "tasks": {
+      "hint": "Tasks will enter the queue in this order at startup. The simulation assigns robots.",
+      "fromStationId": "Pick up from",
+      "toStationId": "Deliver to",
+      "pick": "Select on map",
+      "swap": "Swap stations",
+      "add": "Add task",
+      "queue": "Startup queue",
+      "required": "Choose a station",
+      "different": "Choose a different station",
+      "blocked": "No route between stations",
+      "missing": "Station deleted — task will be skipped",
+      "length": "Route ≈ {n, plural, one {# cell} other {# cells}}",
+      "up": "Move up",
+      "down": "Move down",
+      "remove": "Delete",
+      "empty": "No tasks",
+      "none": "No matches",
+      "picking": "Select a station on the map · Esc to cancel",
+      "loadError": "Could not load the map or tasks",
+      "queueLoading": "Loading tasks…",
+      "queueLoadError": "Could not load the task queue",
+      "saveError": "Some changes were not saved.",
+      "search": "Find station",
+      "count": "{n, plural, one {# task} other {# tasks}}",
+      "loading": "Loading map…"
     }
   },
   "tabs": {
