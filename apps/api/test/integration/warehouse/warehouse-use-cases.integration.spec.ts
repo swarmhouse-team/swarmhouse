@@ -25,6 +25,8 @@ import { SystemClock } from '../../../src/common/infrastructure/system-clock';
 import { PrismaWarehouseRepository } from '../../../src/modules/warehouse/infrastructure/prisma/repositories/prisma-warehouse.repository';
 import { disconnectTestPrisma, getTestPrisma } from '../support/test-database';
 import { cleanWarehouseTables } from './clean-warehouse-tables';
+import { PrismaWarehouseLifecycleLock } from '../../../src/modules/warehouse/infrastructure/prisma/prisma-warehouse-lifecycle-lock';
+import type { SimulationLockService } from '../../../src/modules/simulation-runtime/application/services';
 
 const KEPT_WAREHOUSE_ID = '11111111-1111-4111-8111-11111111111a';
 const NEW_WAREHOUSE_ID = '77777777-7777-4111-8111-77777777777a';
@@ -42,6 +44,18 @@ const silentNotifier: WarehouseNotifier = {
   async mapChanged() {},
   async warehouseUpdated() {},
   async warehouseDeleted() {},
+};
+
+const idleSimulationLock: Pick<SimulationLockService, 'withLock'> = {
+  async withLock<T>(_warehouseId: string, operation: (token: string) => Promise<T>): Promise<T> {
+    return operation('test-lock-token');
+  },
+};
+
+const idleSimulationStore = {
+  async get(): Promise<null> {
+    return null;
+  },
 };
 
 function fixedIds(ids: readonly string[]): IdGenerator {
@@ -74,6 +88,7 @@ class UnusedCache extends CachePort {
 
 describe('warehouse use cases in PrismaTransaction', () => {
   let transaction: PrismaTransaction;
+  let warehouseLock: PrismaWarehouseLifecycleLock;
   let warehouses: PrismaWarehouseRepository;
   let access: WarehouseAccess;
   let members: PrismaWarehouseMemberRepository;
@@ -81,6 +96,7 @@ describe('warehouse use cases in PrismaTransaction', () => {
 
   beforeEach(async () => {
     transaction = new PrismaTransaction(getTestPrisma(), createRecordingLogger().logger);
+    warehouseLock = new PrismaWarehouseLifecycleLock(transaction);
     members = new PrismaWarehouseMemberRepository(transaction);
     access = new WarehouseAccess(members);
     warehouses = new PrismaWarehouseRepository(transaction);
@@ -255,6 +271,9 @@ describe('warehouse use cases in PrismaTransaction', () => {
           new UnusedCache(),
           silentLogger,
           silentNotifier,
+          idleSimulationLock,
+          warehouseLock,
+          idleSimulationStore,
         ).execute({ actorUserId: 'owner', warehouseId: KEPT_WAREHOUSE_ID });
         expect(await getTestPrisma().warehouseMember.count()).toBe(2);
         expect(await transaction.db.warehouseMember.count()).toBe(0);
@@ -278,6 +297,9 @@ describe('warehouse use cases in PrismaTransaction', () => {
       new UnusedCache(),
       silentLogger,
       silentNotifier,
+      idleSimulationLock,
+      warehouseLock,
+      idleSimulationStore,
     ).execute({ actorUserId: 'owner', warehouseId: KEPT_WAREHOUSE_ID });
 
     expect(await warehouses.findById(KEPT_WAREHOUSE_ID)).toBeNull();
@@ -301,6 +323,9 @@ describe('warehouse use cases in PrismaTransaction', () => {
       new UnusedCache(),
       silentLogger,
       silentNotifier,
+      idleSimulationLock,
+      warehouseLock,
+      idleSimulationStore,
     ).execute({ actorUserId: 'owner', warehouseId: KEPT_WAREHOUSE_ID });
 
     expect(await warehouses.findById(KEPT_WAREHOUSE_ID)).toBeNull();

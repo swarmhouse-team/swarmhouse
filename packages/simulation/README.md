@@ -6,13 +6,16 @@
 
 - [Подключение](#подключение)
 - [Публичный API](#публичный-api)
+- [Сериализация и восстановление состояния](#сериализация-и-восстановление-состояния)
 - [Пример запуска](#пример-запуска)
 
 Внутреннее устройство описано в [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Подключение
 
-Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не имеет runtime-зависимостей от NestJS, Next.js, базы данных, сети или системного времени. `Position` реэкспортируется из `@robots/shared` как псевдоним типа `WarehouseMapCell`. `TaskStatus` выводится из контракта задания симуляции.
+Пакет расположен в `packages/simulation` внутри pnpm monorepo SWARMHOUSE. Не зависит от NestJS, Next.js, базы данных, сети или системного времени. Runtime-зависимости — Zod и `@robots/shared`.
+
+Контракты сериализуемого состояния определяются Zod-схемами, TypeScript-типы выводятся через `z.infer`. Для `Position` переиспользуется `warehouseMapCellSchema` из Shared. Схема `taskStatusSchema` и специализированные контракты состояния определяются внутри Simulation.
 
 Из корня репозитория:
 
@@ -23,7 +26,7 @@ pnpm --filter @robots/simulation test
 pnpm --filter @robots/simulation test:typecheck
 ```
 
-`build:packages` сначала собирает `@robots/shared`, затем `@robots/simulation`. Это обеспечивает наличие деклараций общих типов при сборке Simulation.
+`build:packages` сначала собирает `@robots/shared`, затем `@robots/simulation`. Это обеспечивает наличие общих схем и деклараций типов при сборке и выполнении Simulation.
 
 Для подключения к `@robots/api` в его `package.json` необходимо добавить workspace-зависимость, если она ещё не добавлена:
 
@@ -40,7 +43,7 @@ pnpm --filter @robots/simulation test:typecheck
 Импортировать только из корневого публичного API:
 
 ```ts
-import { createSimulation, dispatch, step } from '@robots/simulation';
+import { createSimulation, dispatch, step, simulationStateSchema } from '@robots/simulation';
 import type { SimulationState, ApiCommand, DispatchResult, StepResult } from '@robots/simulation';
 ```
 
@@ -64,7 +67,7 @@ createSimulation(config: SimulationInitConfig): CreateSimulationResult
 
 ```ts
 type SimulationInitConfig = {
-  grid: Grid;
+  grid: GridConfig;
   robotConfigs: readonly RobotConfig[];
   config: SimulationConfig;
 };
@@ -72,7 +75,36 @@ type SimulationInitConfig = {
 
 При успехе возвращает `{ success: true, state }`, при ошибке — `{ success: false, errors }`.
 
-Проверяются конфигурация, размеры карты, препятствия, станции, клетки обслуживания, идентификаторы роботов, начальные и домашние позиции и направления, дублирующиеся позиции и идентификаторы в предусмотренных проверках.
+Входная карта задаётся через `GridConfig`, а станции — через `StationConfig`:
+
+```ts
+type StationConfig = {
+  id: string;
+  position: Position;
+};
+
+type GridConfig = {
+  width: number;
+  height: number;
+  obstacles: readonly Position[];
+  stations: readonly StationConfig[];
+};
+```
+
+Типы `GridConfig`, `StationConfig`, `Grid` и `Station` доступны через корневой публичный API. Контракты карты определяются Zod-схемами; здесь показана их структура.
+
+Движок сам подготавливает внутреннюю карту `Grid`:
+
+- добавляет физические позиции всех станций к статическим препятствиям;
+- вычисляет `serviceCells` для каждой станции: свободные от статических препятствий ортогональные соседи внутри карты (в порядке UP, RIGHT, DOWN, LEFT);
+- сохраняет координаты самой станции в `Station.position`;
+- не исключает клетки обслуживания из-за текущей занятости роботами.
+
+Передавать готовые `serviceCells` или заранее добавлять станции в `GridConfig.obstacles` не нужно. Пересечение станции с входным препятствием запрещено.
+
+Проверяются настройки симуляции, размеры карты, координаты и идентификаторы станций, препятствия, наличие хотя бы одной клетки обслуживания у каждой станции, идентификаторы роботов, начальные и домашние позиции и направления, предусмотренные проверки дубликатов. Начальная и домашняя позиции робота не могут совпадать с физической клеткой станции. Полностью окружённая станция приводит к ошибке `INVALID_SERVICE_CELL`. Некорректная позиция станции, совпадение позиций станций и пересечение с препятствием приводят соответственно к `INVALID_STATION_POSITION`, `DUPLICATE_STATION_POSITION` и `STATION_OBSTACLE_COLLISION`.
+
+Подготовка карты выполняется один раз при инициализации; `dispatch()` и `step()` используют уже сформированный `state.grid`.
 
 Начальное состояние:
 
@@ -205,15 +237,15 @@ type StepResult =
 
 `SimulationState` содержит:
 
-| Поле           | Описание                  |
-| -------------- | ------------------------- |
-| `tick`         | Текущий тик симуляции     |
-| `config`       | Конфигурация симуляции    |
-| `grid`         | Карта склада              |
-| `robotConfigs` | Конфигурации роботов      |
-| `robots`       | Текущие состояния роботов |
-| `routes`       | Активные маршруты         |
-| `tasks`        | Задания                   |
+| Поле           | Описание                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `tick`         | Текущий тик симуляции                                                                                  |
+| `config`       | Конфигурация симуляции                                                                                 |
+| `grid`         | Подготовленная карта: станции с позициями и `serviceCells`, препятствия с физическими клетками станций |
+| `robotConfigs` | Конфигурации роботов                                                                                   |
+| `robots`       | Текущие состояния роботов                                                                              |
+| `routes`       | Активные маршруты                                                                                      |
+| `tasks`        | Задания                                                                                                |
 
 Параметры конфигурации:
 
@@ -228,11 +260,39 @@ type StepResult =
 
 События доступны в `events`; их тип определяется полем `event.type` (`SimulationEvent`).
 
+## Сериализация и восстановление состояния
+
+Публичная Zod-схема `simulationStateSchema` позволяет проверить данные, прочитанные из внешнего хранилища. Тип `SimulationState` выводится из этой же схемы.
+
+```ts
+import { simulationStateSchema, step } from '@robots/simulation';
+import type { SimulationState } from '@robots/simulation';
+
+function serializeState(state: SimulationState): string {
+  return JSON.stringify(state);
+}
+
+function restoreState(raw: string): SimulationState {
+  const data: unknown = JSON.parse(raw);
+  return simulationStateSchema.parse(data);
+}
+
+function continueSimulation(raw: string) {
+  return step(restoreState(raw));
+}
+```
+
+`parse()` возвращает типизированное состояние или выбрасывает ошибку валидации. Вместо него можно использовать `safeParse()` для получения результата проверки без исключения; некорректный JSON необходимо обрабатывать отдельно.
+
+Схема проверяет структуру, типы, локальные ограничения полей и допустимые варианты состояния роботов и заданий. Она не заменяет бизнес-валидацию и не гарантирует согласованность всех данных (например, отсутствие коллизий или соответствие маршрутов карте).
+
+Движок не выполняет дополнительную Zod-валидацию полного состояния внутри `createSimulation()`, `dispatch()` или `step()`. Бизнес-проверки инициализации выполняются отдельно, включая проверку физических позиций станций. Ответственность за проверку внешних данных, хранение и последовательное исполнение операций остаётся у вызывающей стороны. Восстановление предполагает корректное сохранённое состояние совместимого формата. Состояния старого формата, в которых у станций отсутствует `position`, не проходят текущую схему; автоматической миграции нет. При восстановлении `serviceCells` не пересчитываются: в хранилище находится уже подготовленный `Grid`, а не `GridConfig`.
+
 ## Пример запуска
 
 Пример полного цикла: создание склада, добавление задания и выполнение тиков до завершения задания.
 
-Координаты отсчитываются от нуля. Станции обслуживаются на указанных `serviceCells`; движок получает уже сформированные клетки обслуживания. В обычной карте склада это доступные ортогональные соседи станции, без диагоналей.
+Координаты отсчитываются от нуля. Во входной карте указываются физические позиции станций; `createSimulation()` самостоятельно вычисляет клетки обслуживания и добавляет станции к статическим препятствиям.
 
 ```ts
 import { createSimulation, dispatch, step } from '@robots/simulation';
@@ -246,11 +306,11 @@ const initConfig: SimulationInitConfig = {
     stations: [
       {
         id: 'pickup',
-        serviceCells: [{ x: 2, y: 2 }],
+        position: { x: 2, y: 2 },
       },
       {
         id: 'delivery',
-        serviceCells: [{ x: 7, y: 5 }],
+        position: { x: 7, y: 5 },
       },
     ],
   },

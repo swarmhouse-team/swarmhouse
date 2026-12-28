@@ -1,3 +1,5 @@
+// These tests construct prepared states/service-cell graphs directly, not physical input maps.
+// Station positions are metadata here; createSimulation tests cover physical geometry.
 import { describe, it, expect } from 'vitest';
 
 import { orchestrate } from './orchestrator';
@@ -32,14 +34,17 @@ function createState(overrides: Partial<SimulationState> = {}): SimulationState 
       stations: [
         {
           id: 'pickup-1',
+          position: { x: 5, y: 4 },
           serviceCells: [{ x: 5, y: 5 }],
         },
         {
           id: 'pickup-2',
+          position: { x: 15, y: 4 },
           serviceCells: [{ x: 15, y: 5 }],
         },
         {
           id: 'delivery-1',
+          position: { x: 10, y: 9 },
           serviceCells: [{ x: 10, y: 10 }],
         },
       ],
@@ -404,10 +409,10 @@ describe('orchestrate', () => {
       height: 1,
       obstacles: [{ x: 2, y: 0 }],
       stations: [
-        { id: 'pickup-1', serviceCells: [{ x: 6, y: 0 }] },
-        { id: 'pickup-2', serviceCells: [{ x: 1, y: 0 }] },
-        { id: 'delivery-1', serviceCells: [{ x: 5, y: 0 }] },
-        { id: 'delivery-2', serviceCells: [{ x: 0, y: 0 }] },
+        { id: 'pickup-1', position: { x: 6, y: 1 }, serviceCells: [{ x: 6, y: 0 }] },
+        { id: 'pickup-2', position: { x: 1, y: 1 }, serviceCells: [{ x: 1, y: 0 }] },
+        { id: 'delivery-1', position: { x: 5, y: 1 }, serviceCells: [{ x: 5, y: 0 }] },
+        { id: 'delivery-2', position: { x: 0, y: 1 }, serviceCells: [{ x: 0, y: 0 }] },
       ],
     };
 
@@ -549,6 +554,7 @@ describe('orchestrate', () => {
       stations: [
         {
           id: 'pickup-1',
+          position: { x: 2, y: 0 },
           serviceCells: [
             { x: 2, y: 1 },
             { x: 4, y: 1 },
@@ -556,6 +562,7 @@ describe('orchestrate', () => {
         },
         {
           id: 'pickup-2',
+          position: { x: 0, y: 0 },
           serviceCells: [
             { x: 0, y: 1 },
             { x: 1, y: 0 },
@@ -563,6 +570,7 @@ describe('orchestrate', () => {
         },
         {
           id: 'delivery-1',
+          position: { x: 5, y: 0 },
           serviceCells: [
             { x: 5, y: 1 },
             { x: 6, y: 0 },
@@ -1272,8 +1280,8 @@ describe('orchestrate', () => {
           height: 1,
           obstacles: [{ x: 1, y: 0 }],
           stations: [
-            { id: 'pickup-1', serviceCells: [{ x: 2, y: 0 }] },
-            { id: 'delivery-1', serviceCells: [{ x: 2, y: 0 }] },
+            { id: 'pickup-1', position: { x: 2, y: 1 }, serviceCells: [{ x: 2, y: 0 }] },
+            { id: 'delivery-1', position: { x: 2, y: 1 }, serviceCells: [{ x: 2, y: 0 }] },
           ],
         },
         robots: [robot],
@@ -1341,8 +1349,8 @@ describe('orchestrate', () => {
           height: 1,
           obstacles: [],
           stations: [
-            { id: 'pickup-1', serviceCells: [{ x: 1, y: 0 }] },
-            { id: 'delivery-1', serviceCells: [{ x: 0, y: 0 }] },
+            { id: 'pickup-1', position: { x: 1, y: 1 }, serviceCells: [{ x: 1, y: 0 }] },
+            { id: 'delivery-1', position: { x: 0, y: 1 }, serviceCells: [{ x: 0, y: 0 }] },
           ],
         },
         robots: [robot, other],
@@ -1644,8 +1652,8 @@ describe('orchestrate home routes', () => {
         height: 1,
         obstacles: [],
         stations: [
-          { id: 'pickup-1', serviceCells: [{ x: 2, y: 0 }] },
-          { id: 'delivery-1', serviceCells: [{ x: 4, y: 0 }] },
+          { id: 'pickup-1', position: { x: 2, y: 1 }, serviceCells: [{ x: 2, y: 0 }] },
+          { id: 'delivery-1', position: { x: 4, y: 1 }, serviceCells: [{ x: 4, y: 0 }] },
         ],
       },
       robots: [a, b],
@@ -1762,8 +1770,8 @@ describe('orchestrate safety', () => {
         height,
         obstacles: [],
         stations: [
-          { id: 'pickup-1', serviceCells: [{ x: 3, y: 0 }] },
-          { id: 'delivery-1', serviceCells: [{ x: 3, y: 0 }] },
+          { id: 'pickup-1', position: { x: 3, y: 1 }, serviceCells: [{ x: 3, y: 0 }] },
+          { id: 'delivery-1', position: { x: 3, y: 1 }, serviceCells: [{ x: 3, y: 0 }] },
         ],
       },
       robots: [robot, blocker],
@@ -1890,9 +1898,9 @@ describe('orchestrate safety', () => {
           height: 3,
           obstacles: [],
           stations: [
-            { id: 'pickup-1', serviceCells: [{ x: 3, y: 0 }] },
-            { id: 'pickup-2', serviceCells: [{ x: 2, y: 2 }] },
-            { id: 'delivery-1', serviceCells: [{ x: 4, y: 2 }] },
+            { id: 'pickup-1', position: { x: 3, y: 1 }, serviceCells: [{ x: 3, y: 0 }] },
+            { id: 'pickup-2', position: { x: 2, y: 1 }, serviceCells: [{ x: 2, y: 2 }] },
+            { id: 'delivery-1', position: { x: 4, y: 1 }, serviceCells: [{ x: 4, y: 2 }] },
           ],
         },
         robots: [blocker, robotA, robotB],
@@ -2128,9 +2136,9 @@ describe('orchestrate safety', () => {
         height: 3,
         obstacles: [],
         stations: [
-          { id: 'pickup-1', serviceCells: [{ x: 0, y: 0 }] },
-          { id: 'pickup-2', serviceCells: [{ x: 0, y: 0 }] },
-          { id: 'delivery-1', serviceCells: [{ x: 2, y: 2 }] },
+          { id: 'pickup-1', position: { x: 0, y: 1 }, serviceCells: [{ x: 0, y: 0 }] },
+          { id: 'pickup-2', position: { x: 0, y: 1 }, serviceCells: [{ x: 0, y: 0 }] },
+          { id: 'delivery-1', position: { x: 2, y: 1 }, serviceCells: [{ x: 2, y: 2 }] },
         ],
       },
       robots: [robotA, robotB],

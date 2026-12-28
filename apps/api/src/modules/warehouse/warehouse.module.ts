@@ -30,12 +30,23 @@ import { WarehouseRealtimeModule } from '../warehouse-realtime/warehouse-realtim
 import { WarehouseMapsController } from './presentation/http/warehouse-maps.controller';
 import { WarehousesController } from './presentation/http/warehouses.controller';
 import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
+import { WarehouseLifecycleLock } from './application/ports/system/warehouse-lifecycle-lock';
+import { PrismaWarehouseLifecycleLock } from './infrastructure/prisma/prisma-warehouse-lifecycle-lock';
+import { SimulationStateModule } from '../simulation-runtime/simulation-state.module';
+import { SimulationStateStore } from '../simulation-runtime/application/ports';
+import { SimulationLockService } from '../simulation-runtime/application/services';
 
 /** Warehouse HTTP, the `/warehouse` socket, and the use cases behind them. */
 @Module({
-  imports: [AuthModule, TransactionModule, CacheModule, WarehouseRealtimeModule],
+  imports: [
+    AuthModule,
+    TransactionModule,
+    CacheModule,
+    WarehouseRealtimeModule,
+    SimulationStateModule,
+  ],
   controllers: [WarehousesController, WarehouseMapsController],
-  exports: [WarehouseAccess],
+  exports: [WarehouseAccess, GetWarehouseMap, WarehouseLifecycleLock],
   providers: [
     StationReferences,
     GetStationsForTaskHandler,
@@ -65,6 +76,12 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
       provide: PrismaWarehouseRepository,
       inject: [PrismaTransaction],
       useFactory: (transaction: PrismaTransaction) => new PrismaWarehouseRepository(transaction),
+    },
+    {
+      provide: WarehouseLifecycleLock,
+      inject: [PrismaTransaction],
+      useFactory: (transaction: PrismaTransaction): WarehouseLifecycleLock =>
+        new PrismaWarehouseLifecycleLock(transaction),
     },
     {
       provide: PrismaWarehouseMapRepository,
@@ -165,6 +182,9 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         CachePort,
         NestjsLogger,
         SocketIoWarehouseNotifier,
+        SimulationLockService,
+        WarehouseLifecycleLock,
+        SimulationStateStore,
       ],
       useFactory: (
         access: WarehouseAccess,
@@ -174,7 +194,22 @@ import { WarehouseGateway } from './presentation/realtime/warehouse.gateway';
         cache: CachePort,
         logger: NestjsLogger,
         notifier: SocketIoWarehouseNotifier,
-      ) => new DeleteWarehouse(access, transaction, warehouses, maps, cache, logger, notifier),
+        simulationLock: SimulationLockService,
+        warehouseLock: WarehouseLifecycleLock,
+        simulationStore: SimulationStateStore,
+      ): DeleteWarehouse =>
+        new DeleteWarehouse(
+          access,
+          transaction,
+          warehouses,
+          maps,
+          cache,
+          logger,
+          notifier,
+          simulationLock,
+          warehouseLock,
+          simulationStore,
+        ),
     },
     SocketIoWarehouseNotifier,
     WarehouseGateway,
