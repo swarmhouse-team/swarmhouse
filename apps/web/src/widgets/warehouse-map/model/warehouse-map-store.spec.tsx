@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { warehouseMapMock } from '@robots/shared';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 
@@ -7,14 +8,11 @@ import { EditorTool } from './types';
 import { BUTTON_ZOOM_STEP, DEFAULT_ZOOM, warehouseMapStore } from './warehouse-map-store';
 
 // Карта 20×20 клеток = 640×640 px при масштабе 1.
-const MAP = { width: 20, height: 20 };
 // Холст 800×640: карта 640px по высоте вписывается, по ширине остаётся 80px с каждой стороны.
 const WIDE_VIEW = { width: 800, height: 640 };
 
 const wrapper = ({ children }: { children: ReactNode }) => (
-  <warehouseMapStore.Provider width={MAP.width} height={MAP.height}>
-    {children}
-  </warehouseMapStore.Provider>
+  <warehouseMapStore.Provider map={warehouseMapMock}>{children}</warehouseMapStore.Provider>
 );
 
 const useMapStore = () => ({
@@ -34,6 +32,58 @@ const useMapStore = () => ({
 });
 
 describe('warehouseMapStore', () => {
+  it('добавляет все три вида объектов в собственный черновик', () => {
+    const { result } = renderHook(warehouseMapStore.useStoreApi, { wrapper });
+    const { getState } = result.current;
+    const initial = getState().map;
+    expect(getState().isDirty).toBe(false);
+    getState().addObject('station', { x: 0, y: 0 });
+    getState().addObject('robot', { x: 0, y: 1 });
+    getState().addObject('obstacle', { x: 0, y: 2 });
+    const { map, isDirty } = getState();
+    expect(isDirty).toBe(true);
+    expect(map.stations.at(-1)).toMatchObject({ name: 'Станция 4', x: 0, y: 0 });
+    expect(map.robots.at(-1)).toMatchObject({ name: 'R4', x: 0, y: 1 });
+    expect(map.obstacles).toEqual([...initial.obstacles, { x: 0, y: 2 }]);
+    const ids = [...map.stations, ...map.robots].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(initial.stations).toHaveLength(3);
+    expect(initial.robots).toHaveLength(3);
+  });
+
+  it('ошибка, возврат на место и перенос отсутствующего объекта сохраняют состояние', () => {
+    const { result } = renderHook(warehouseMapStore.useStoreApi, { wrapper });
+    const { getState } = result.current;
+    const initial = getState();
+    const robot = initial.map.robots[0]!;
+    const moving = { kind: 'robot' as const, id: robot.id };
+    initial.addObject('station', robot);
+    initial.addObject('obstacle', { x: -1, y: 0 });
+    initial.moveObject(moving, robot);
+    initial.moveObject(moving, initial.map.obstacles[0]!);
+    initial.moveObject({ kind: 'station', id: 'missing' }, { x: 0, y: 0 });
+    expect(getState()).toBe(initial);
+  });
+
+  it('переносит препятствие, робота и станцию с сохранением имени, id и количества', () => {
+    const { result } = renderHook(warehouseMapStore.useStoreApi, { wrapper });
+    const { getState } = result.current;
+    const initial = getState().map;
+    const robot = initial.robots[0]!;
+    const station = initial.stations[0]!;
+    getState().moveObject({ kind: 'robot', id: robot.id }, { x: 0, y: 0 });
+    expect(getState().isDirty).toBe(true);
+    getState().moveObject({ kind: 'station', id: station.id }, { x: 0, y: 1 });
+    getState().moveObject({ kind: 'obstacle', from: initial.obstacles[0]! }, { x: 0, y: 2 });
+    const { map } = getState();
+    expect(map.robots).toEqual([{ ...robot, x: 0, y: 0 }, ...initial.robots.slice(1)]);
+    expect(map.stations).toEqual([{ ...station, x: 0, y: 1 }, ...initial.stations.slice(1)]);
+    expect(map.obstacles).toEqual([{ x: 0, y: 2 }, ...initial.obstacles.slice(1)]);
+    getState().addObject('robot', { x: 0, y: 0 });
+    expect(getState().map).toBe(map);
+    expect(getState().isDirty).toBe(true);
+  });
+
   it('стартует с ластиком, масштабом 100% и без выбора', () => {
     const { result } = renderHook(useMapStore, { wrapper });
 

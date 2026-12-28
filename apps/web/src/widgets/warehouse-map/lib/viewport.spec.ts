@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   centerOffset,
+  clientPointToCell,
   centeredPosition,
   clampPosition,
   clampZoom,
@@ -13,6 +14,27 @@ import {
   zoomAtPoint,
   CELL,
 } from './viewport';
+
+describe('clientPointToCell', () => {
+  const rect = { left: 110, top: 45 };
+  const position = { x: -20, y: 30 };
+
+  it.each([MIN_ZOOM, 1, 1.375, MAX_ZOOM])(
+    'учитывает положение холста и сдвиг при масштабе %s',
+    (zoom) => {
+      const size = CELL * zoom;
+      const boundary = { x: 90 + 3 * size, y: 75 + 5 * size };
+      expect(clientPointToCell(boundary, rect, position, zoom)).toEqual({ x: 3, y: 5 });
+      expect(
+        clientPointToCell({ x: boundary.x - 0.1, y: boundary.y - 0.1 }, rect, position, zoom),
+      ).toEqual({ x: 2, y: 4 });
+    },
+  );
+
+  it('сохраняет отрицательные координаты сразу за началом сетки', () => {
+    expect(clientPointToCell({ x: 89.9, y: 74.9 }, rect, position, 1)).toEqual({ x: -1, y: -1 });
+  });
+});
 
 describe('fitScale', () => {
   it('возвращает масштаб, при котором карта помещается целиком по более тесной оси', () => {

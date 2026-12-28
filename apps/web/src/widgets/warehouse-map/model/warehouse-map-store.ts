@@ -1,4 +1,6 @@
 import { createScopedStore } from '@/shared/lib/store';
+import type { MovingMapObject, WarehouseMapBody, WarehouseMapCell } from '@robots/shared';
+import { addMapObject, moveMapObject } from './map-draft';
 import {
   centeredPosition,
   clampZoom,
@@ -32,11 +34,15 @@ const zoomTo = (
 };
 
 export interface WarehouseMapState {
+  draggingKind: MovingMapObject['kind'] | null;
+  setDraggingKind: (kind: MovingMapObject['kind'] | null) => void;
   activeTool: EditorTool;
   /** Id выбранного объекта (станция или робот) либо null. */
   selectedId: string | null;
-  /** Размер карты в клетках. */
-  world: Size;
+  map: WarehouseMapBody;
+  isDirty: boolean;
+  addObject: (kind: MovingMapObject['kind'], cell: WarehouseMapCell) => void;
+  moveObject: (moving: MovingMapObject, cell: WarehouseMapCell) => void;
   /** Размер холста в пикселях. */
   view: Size;
   /** Текущий масштаб: 1 = 100%. Непрерывный, в пределах 25–300%. */
@@ -59,24 +65,41 @@ export interface WarehouseMapState {
 }
 
 export interface WarehouseMapStoreProps {
-  /** Ширина карты в клетках. */
-  width: number;
-  /** Высота карты в клетках. */
-  height: number;
+  map: WarehouseMapBody;
 }
 
 /** Состояние редактора карты склада: инструмент, выбор и вьюпорт. Свой экземпляр на каждую карту. */
 export const warehouseMapStore = createScopedStore<WarehouseMapState>()(
   'warehouse-map',
-  ({ width, height }: WarehouseMapStoreProps) =>
+  ({ map }: WarehouseMapStoreProps) =>
     (set) => {
-      const world: Size = { width, height };
       const emptyView: Size = { width: 0, height: 0 };
 
       return {
+        draggingKind: null,
+        setDraggingKind: (draggingKind) => set({ draggingKind }, false, 'setDraggingKind'),
         activeTool: EditorTool.ERASE,
         selectedId: null,
-        world,
+        map,
+        isDirty: false,
+        addObject: (kind, cell) =>
+          set(
+            (s) => {
+              const next = addMapObject(s.map, kind, cell);
+              return next === s.map ? s : { map: next, isDirty: true };
+            },
+            false,
+            'addObject',
+          ),
+        moveObject: (moving, cell) =>
+          set(
+            (s) => {
+              const next = moveMapObject(s.map, moving, cell);
+              return next === s.map ? s : { map: next, isDirty: true };
+            },
+            false,
+            'moveObject',
+          ),
         view: emptyView,
         zoom: DEFAULT_ZOOM,
         position: ORIGIN,
@@ -89,7 +112,7 @@ export const warehouseMapStore = createScopedStore<WarehouseMapState>()(
               // Первый расчёт (холст был пустым) центрирует карту, дальше позиция сохраняется.
               position:
                 s.view.width === 0 && s.view.height === 0
-                  ? centeredPosition(s.world, view, s.zoom)
+                  ? centeredPosition(s.map, view, s.zoom)
                   : s.position,
             }),
             false,
@@ -119,7 +142,7 @@ export const warehouseMapStore = createScopedStore<WarehouseMapState>()(
           set(
             (s) => ({
               zoom: DEFAULT_ZOOM,
-              position: centeredPosition(s.world, s.view, DEFAULT_ZOOM),
+              position: centeredPosition(s.map, s.view, DEFAULT_ZOOM),
             }),
             false,
             'center',

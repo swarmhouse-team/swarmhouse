@@ -9,5 +9,7 @@ export {
   type WarehouseMapSummaryProps,
 } from './ui/warehouse-map-controls';
 export { EditorTool } from './model/types';
+export { warehouseMapStore } from './model/warehouse-map-store';
 export { getMapSummary, type MapSummary } from './model/map-summary';
 export { useWarehouseMapZoom, type WarehouseMapZoomApi } from './model/use-warehouse-map-zoom';
+export { AddObjectsPanel } from './ui/add-objects-panel';

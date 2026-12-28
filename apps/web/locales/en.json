@@ -159,6 +159,20 @@
     "save": "Save map",
     "panel": {
       "label": "Editor panel",
+      "add": {
+        "instructions": "Drag a card onto an empty map cell. You can also drag objects already on the map.",
+        "origin": "Starting cell of the moving object",
+        "occupiedReason": "Cell occupied: {object}",
+        "boundsReason": "Cell outside the map",
+        "target": "Map object placement",
+        "obstacleDescription": "Wall or rack",
+        "defaultName": "Default name “{name}”",
+        "keyboard": "Press Enter on a card to place the object in the empty cell nearest the center.",
+        "full": "There are no empty cells on the map.",
+        "legend": "Drag preview",
+        "free": "Empty cell — release to place",
+        "invalid": "Occupied or outside the map — no changes"
+      },
       "tabs": {
         "add": "Add",
         "object": "Object",
