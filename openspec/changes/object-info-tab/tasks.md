@@ -46,7 +46,7 @@
 - [x] 7.2 ESLint и `pnpm --filter @robots/web typecheck` — проверка: код возврата 0
 - [x] 7.3 `pnpm --filter @robots/web test` — проверка: все тесты зелёные
 - [x] 7.4 `pnpm --filter @robots/web build` — проверка: сборка без ошибок SSR
-- [ ] 7.5 Ручная проверка на `/ru/warehouses/[roomId]`: выделение, Esc, Delete, переименование с ошибкой и без неё
+- [x] 7.5 Ручная проверка на `/ru/warehouses/[roomId]`: выделение, Esc, Delete, переименование с ошибкой и без неё
 
 ## Workflow follow-up
 
