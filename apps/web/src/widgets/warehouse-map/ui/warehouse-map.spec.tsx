@@ -6,6 +6,8 @@ import { validWarehouseMap } from '@robots/shared';
 
 import { renderWithProviders } from '@/shared/lib/test-utils';
 
+import { SelectionType, type Selection } from '../model/types';
+import { useWarehouseMapSelection } from '../model/use-warehouse-map-selection';
 import { WarehouseMap } from './warehouse-map';
 import { WarehouseMapProvider } from './warehouse-map-provider';
 
@@ -191,5 +193,51 @@ describe('WarehouseMap mouse', () => {
     });
 
     expect(preventDefault).toHaveBeenCalled();
+  });
+
+  let selectionNow: Selection | null = null;
+  let selectNow: (type: SelectionType, id: string) => void = () => {};
+  const SelectionSpy = () => {
+    const api = useWarehouseMapSelection();
+    selectionNow = api.selection;
+    selectNow = api.select;
+    return null;
+  };
+  const lastSelection = () => selectionNow;
+
+  const renderMapWithSelection = () =>
+    renderWithProviders(
+      <WarehouseMapProvider map={validWarehouseMap}>
+        <WarehouseMap map={validWarehouseMap} />
+        <SelectionSpy />
+      </WarehouseMapProvider>,
+    );
+
+  const selectStation = () => {
+    const station = validWarehouseMap.stations[0];
+    if (!station) throw new Error('Фикстура карты должна содержать станцию');
+    act(() => {
+      selectNow(SelectionType.STATION, station.id);
+    });
+  };
+
+  it('клик левой кнопкой по пустому месту снимает выделение', () => {
+    renderMapWithSelection();
+    const stage: { getStage: () => unknown } = { getStage: () => stage };
+    selectStation();
+
+    mouse('onClick', { button: 0, target: stage });
+
+    expect(lastSelection()).toBeNull();
+  });
+
+  it('клик правой кнопкой по пустому месту не снимает выделение', () => {
+    renderMapWithSelection();
+    const stage: { getStage: () => unknown } = { getStage: () => stage };
+    selectStation();
+
+    mouse('onClick', { button: 2, target: stage });
+
+    expect(lastSelection()).not.toBeNull();
   });
 });

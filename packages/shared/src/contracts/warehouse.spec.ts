@@ -14,6 +14,7 @@ import {
   warehouseDetailsSchema,
   warehouseMapBodySchema,
   warehouseMapPathParamsSchema,
+  warehouseNameSchema,
   warehousePathParamsSchema,
   type EditWarehouseMapRequest,
 } from './warehouse';
@@ -286,6 +287,17 @@ describe('mapVersionConflictErrorSchema', () => {
 
     expect(parsed).toEqual(conflict);
     expect(apiErrorSchema.parse(parsed)).toEqual(parsed);
+  });
+
+  it('warehouseNameSchema: отклоняет пустое имя и имя длиннее 100 символов', () => {
+    expect(warehouseNameSchema.safeParse('').success).toBe(false);
+    expect(warehouseNameSchema.safeParse('   ').success).toBe(false);
+    expect(warehouseNameSchema.safeParse('a'.repeat(101)).success).toBe(false);
+  });
+
+  it('warehouseNameSchema: обрезает пробелы по краям и принимает имя из 100 символов', () => {
+    expect(warehouseNameSchema.parse('  Склад  ')).toBe('Склад');
+    expect(warehouseNameSchema.safeParse('a'.repeat(100)).success).toBe(true);
   });
 
   it('rejects a details object that contains versions', () => {

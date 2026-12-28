@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { MAX_ZOOM, MIN_ZOOM, WHEEL_STEP } from '../lib/viewport';
-import { EditorTool } from './types';
+import { EditorTool, SelectionType } from './types';
 import { BUTTON_ZOOM_STEP, DEFAULT_ZOOM, warehouseMapStore } from './warehouse-map-store';
 
 // Карта 20×20 клеток = 640×640 px при масштабе 1.
@@ -20,8 +20,9 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 const useMapStore = () => ({
   tool: warehouseMapStore.useStore((s) => s.activeTool),
   setTool: warehouseMapStore.useStore((s) => s.setActiveTool),
-  selectedId: warehouseMapStore.useStore((s) => s.selectedId),
+  selection: warehouseMapStore.useStore((s) => s.selection),
   select: warehouseMapStore.useStore((s) => s.select),
+  clearSelection: warehouseMapStore.useStore((s) => s.clearSelection),
   zoom: warehouseMapStore.useStore((s) => s.zoom),
   position: warehouseMapStore.useStore((s) => s.position),
   setViewport: warehouseMapStore.useStore((s) => s.setViewport),
@@ -39,7 +40,7 @@ describe('warehouseMapStore', () => {
 
     expect(result.current.tool).toBe(EditorTool.ERASE);
     expect(result.current.zoom).toBe(DEFAULT_ZOOM);
-    expect(result.current.selectedId).toBeNull();
+    expect(result.current.selection).toBeNull();
   });
 
   it('меняет инструмент', () => {
@@ -50,14 +51,21 @@ describe('warehouseMapStore', () => {
     expect(result.current.tool).toBe(EditorTool.STATION);
   });
 
-  it('выбирает и снимает выбор объекта', () => {
+  it('выбирает объект по типу и id и снимает выбор', () => {
     const { result } = renderHook(useMapStore, { wrapper });
 
-    act(() => result.current.select('robot-1'));
-    expect(result.current.selectedId).toBe('robot-1');
+    act(() => result.current.select(SelectionType.ROBOT, 'robot-1'));
+    expect(result.current.selection).toEqual({ type: SelectionType.ROBOT, id: 'robot-1' });
 
-    act(() => result.current.select(null));
-    expect(result.current.selectedId).toBeNull();
+    act(() => result.current.clearSelection());
+    expect(result.current.selection).toBeNull();
+  });
+
+  it('выбирает препятствие по координатам, id у него нет', () => {
+    const { result } = renderHook(useMapStore, { wrapper });
+
+    act(() => result.current.select(SelectionType.OBSTACLE, '3,4'));
+    expect(result.current.selection).toEqual({ type: SelectionType.OBSTACLE, id: '3,4' });
   });
 
   it('центрирует карту при первом получении размера холста', () => {
