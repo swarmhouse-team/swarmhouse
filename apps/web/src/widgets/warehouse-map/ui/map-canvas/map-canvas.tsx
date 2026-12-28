@@ -90,9 +90,10 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
   const icons = useMapIcons();
 
   // Выбор только левой кнопкой: правый отпуск над объектом после перетаскивания карты не выделяет его.
-  const handleSelect = (type: SelectionType, id: string) => (e: Konva.KonvaEventObject<MouseEvent>) => {
-    if (e.evt.button === BUTTON_LEFT) onSelect(type, id);
-  };
+  const handleSelect =
+    (type: SelectionType, id: string) => (e: Konva.KonvaEventObject<MouseEvent>) => {
+      if (e.evt.button === BUTTON_LEFT) onSelect(type, id);
+    };
 
   const selectedPosition = getSelectedObject(map, selection);
 
@@ -122,7 +123,10 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
               y={obstacle.y * CELL}
               width={CELL}
               height={CELL}
-              onClick={handleSelect(SelectionType.OBSTACLE, obstacleSelectionId(obstacle.x, obstacle.y))}
+              onClick={handleSelect(
+                SelectionType.OBSTACLE,
+                obstacleSelectionId(obstacle.x, obstacle.y),
+              )}
             />
           ) : (
             <Rect
@@ -133,7 +137,10 @@ export const MapCanvas = memo(function MapCanvas(props: MapCanvasProps) {
               height={CELL + OBSTACLE_OVERLAP * 2}
               cornerRadius={obstacleCorners(obstacle.x, obstacle.y, hasObstacle)}
               fill={COLOR.obstacle}
-              onClick={handleSelect(SelectionType.OBSTACLE, obstacleSelectionId(obstacle.x, obstacle.y))}
+              onClick={handleSelect(
+                SelectionType.OBSTACLE,
+                obstacleSelectionId(obstacle.x, obstacle.y),
+              )}
             />
           ),
         )}

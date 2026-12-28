@@ -85,7 +85,11 @@ export const EditorWorkspace = (props: EditorWorkspaceProps) => {
         aria-label={t('panel.label')}
         className="flex min-h-[520px] w-[360px] flex-none flex-col border-l border-border bg-background"
       >
-        <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-none flex-col gap-0">
+        <Tabs
+          value={activeTab}
+          onValueChange={handleTabChange}
+          className="flex-none flex-col gap-0"
+        >
           <TabsList aria-label={t('panel.label')} variant="line" className="flex-none px-3">
             {tabValues.map((value) => (
               <TabsTrigger key={value} value={value}>

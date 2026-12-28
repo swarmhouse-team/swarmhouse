@@ -53,7 +53,11 @@ describe('renameObject', () => {
   });
 
   it('меняет название робота', () => {
-    const result = renameObject(validWarehouseMap, { type: SelectionType.ROBOT, id: robot.id }, 'R9');
+    const result = renameObject(
+      validWarehouseMap,
+      { type: SelectionType.ROBOT, id: robot.id },
+      'R9',
+    );
 
     expect(result.robots.find((r) => r.id === robot.id)?.name).toBe('R9');
     expect(result.stations).toEqual(validWarehouseMap.stations);

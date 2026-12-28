@@ -5,7 +5,13 @@ export const obstacleSelectionId = (x: number, y: number) => `${x},${y}`;
 
 export type SelectedObject =
   | { type: SelectionType.OBSTACLE; x: number; y: number }
-  | { type: SelectionType.STATION | SelectionType.ROBOT; id: string; name: string; x: number; y: number };
+  | {
+      type: SelectionType.STATION | SelectionType.ROBOT;
+      id: string;
+      name: string;
+      x: number;
+      y: number;
+    };
 
 export const getSelectedObject = (
   map: WarehouseMapBody,

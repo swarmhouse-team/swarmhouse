@@ -15,7 +15,8 @@ const m = ru.mapEditor;
 const station = validWarehouseMap.stations[0];
 const robot = validWarehouseMap.robots[0];
 const other = validWarehouseMap.stations[1];
-if (!station || !robot || !other) throw new Error('Фикстура карты должна содержать станции и робота');
+if (!station || !robot || !other)
+  throw new Error('Фикстура карты должна содержать станции и робота');
 
 interface SelectorProps {
   onReady: (select: (type: SelectionType, id: string) => void) => void;
@@ -71,8 +72,12 @@ describe('ObjectInfoPanel', () => {
     select(SelectionType.STATION, station.id);
 
     expect(screen.getByDisplayValue(station.name)).toBeInTheDocument();
-    expect(screen.getByText(m.object.coordX).nextElementSibling).toHaveTextContent(String(station.x));
-    expect(screen.getByText(m.object.coordY).nextElementSibling).toHaveTextContent(String(station.y));
+    expect(screen.getByText(m.object.coordX).nextElementSibling).toHaveTextContent(
+      String(station.x),
+    );
+    expect(screen.getByText(m.object.coordY).nextElementSibling).toHaveTextContent(
+      String(station.y),
+    );
   });
 
   it('показывает название выбранного робота', () => {

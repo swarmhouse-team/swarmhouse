@@ -10,7 +10,10 @@ export {
 } from './ui/warehouse-map-controls';
 export { EditorTool, SelectionType, type Selection } from './model/types';
 export { obstacleSelectionId } from './model/selection-object';
-export { ObjectInfoPanel, type ObjectInfoPanelProps } from './ui/object-info-panel/object-info-panel';
+export {
+  ObjectInfoPanel,
+  type ObjectInfoPanelProps,
+} from './ui/object-info-panel/object-info-panel';
 export { getMapSummary, type MapSummary } from './model/map-summary';
 export { useWarehouseMapZoom, type WarehouseMapZoomApi } from './model/use-warehouse-map-zoom';
 export { useWarehouseMapSelection } from './model/use-warehouse-map-selection';

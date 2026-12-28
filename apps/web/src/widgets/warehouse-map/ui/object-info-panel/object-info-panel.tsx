@@ -46,7 +46,9 @@ interface NameFormValues {
 
 const siblingNames = (map: WarehouseMapBody, type: SelectionType, selfId: string) => {
   const objects = type === SelectionType.STATION ? map.stations : map.robots;
-  return objects.filter((object) => object.id !== selfId).map((object) => object.name.toLowerCase());
+  return objects
+    .filter((object) => object.id !== selfId)
+    .map((object) => object.name.toLowerCase());
 };
 
 const makeNameSchema = (taken: string[]) =>
