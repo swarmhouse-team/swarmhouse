@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   WAREHOUSE_REALTIME_EVENTS as events,
+  type TaskReorderedEvent,
   type TaskCreatedEvent,
   type TaskDeletedEvent,
 } from '@robots/shared';
@@ -14,6 +15,17 @@ export class SocketIoTaskNotifier implements TaskNotifier {
     private readonly tx: Transaction,
     private readonly publisher: WarehouseRoomPublisher,
   ) {}
+  reordered({ warehouseId, taskIds, positions, ...scope }: TaskReorderedEvent) {
+    const payload = {
+      warehouseId: warehouseId.toLowerCase(),
+      taskIds: [...taskIds],
+      positions: [...positions],
+      ...scope,
+    };
+    this.tx.afterCommit('tasks.realtime.publish_failed', () =>
+      this.publisher.publish(payload.warehouseId, events.taskReordered, payload),
+    );
+  }
   created(task: TaskCreatedEvent) {
     const payload = { ...task };
     this.tx.afterCommit('tasks.realtime.publish_failed', () =>

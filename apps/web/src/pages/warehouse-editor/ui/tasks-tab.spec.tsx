@@ -31,6 +31,26 @@ const get = vi.fn();
 
 const post = vi.fn();
 vi.mock('@/shared/i18n/routing/navigation', () => ({ Link: 'a' }));
+vi.mock('@/widgets/warehouse-map', async (original) => ({
+  ...(await original<typeof import('@/widgets/warehouse-map')>()),
+  WarehouseMap: ({
+    map,
+    onPickStation,
+    route,
+  }: import('@/widgets/warehouse-map').WarehouseMapProps) => (
+    <>
+      {map.stations.map((s) => (
+        <button
+          key={s.id}
+          disabled={!onPickStation}
+          title={s.name + ' (' + s.x + ', ' + s.y + ')'}
+          onClick={() => onPickStation?.(s)}
+        />
+      ))}
+      {!!route?.length && <svg role="img" aria-label="route" />}
+    </>
+  ),
+}));
 vi.mock('@/entities/warehouse', () => ({
   useWarehouses: () => ({
     data: { items: [{ warehouseId: 'room', myRole: owner ? 'owner' : 'observer' }] },

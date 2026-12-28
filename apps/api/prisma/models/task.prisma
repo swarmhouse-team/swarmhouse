@@ -1,6 +1,7 @@
 /// A planned route. Station names and the author identifier are snapshots.
 model TaskRecord {
   id              String   @id @db.Uuid
+  position        Int
   warehouseId     String   @map("warehouse_id") @db.Uuid
   fromStationId   String   @map("from_station_id") @db.Uuid
   toStationId     String   @map("to_station_id") @db.Uuid
@@ -13,7 +14,7 @@ model TaskRecord {
   warehouse WarehouseRecord @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
 
   @@unique([warehouseId, createdBy, idempotencyKey])
-  @@index([warehouseId, createdAt, id])
+  @@unique([warehouseId, position])
   @@index([warehouseId, fromStationId])
   @@index([warehouseId, toStationId])
   @@map("tasks")
