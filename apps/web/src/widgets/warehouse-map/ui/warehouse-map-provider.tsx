@@ -15,7 +15,7 @@ export const WarehouseMapProvider = (props: WarehouseMapProviderProps) => {
   const { map, children } = props;
 
   return (
-    <warehouseMapStore.Provider width={map.width} height={map.height}>
+    <warehouseMapStore.Provider key={map.mapId} map={map}>
       {children}
     </warehouseMapStore.Provider>
   );

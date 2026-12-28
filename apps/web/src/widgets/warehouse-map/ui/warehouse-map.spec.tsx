@@ -1,4 +1,4 @@
-import { act } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,9 @@ import { validWarehouseMap } from '@robots/shared';
 import { renderWithProviders } from '@/shared/lib/test-utils';
 
 import { WarehouseMap } from './warehouse-map';
+import { AddObjectsPanel } from './add-objects-panel';
+import { warehouseMapStore } from '../model/warehouse-map-store';
+import { CELL } from '../lib/viewport';
 import { WarehouseMapProvider } from './warehouse-map-provider';
 
 const mocks = vi.hoisted(() => ({
@@ -81,6 +84,65 @@ const renderMap = () =>
       <WarehouseMap map={validWarehouseMap} />
     </WarehouseMapProvider>,
   );
+
+describe('перетаскивание карточки', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { x: 2, y: 1, valid: true },
+    { x: 1, y: 1, valid: false },
+    { x: -1, y: 1, valid: false },
+  ])('проверяет превью и drop в клетку $x, $y после зума и сдвига', ({ x, y, valid }) => {
+    function DraftMap() {
+      const map = warehouseMapStore.useStore((s) => s.map);
+      return (
+        <>
+          <WarehouseMap map={map} />
+          <output>{JSON.stringify(map.robots)}</output>
+        </>
+      );
+    }
+    renderWithProviders(
+      <WarehouseMapProvider map={validWarehouseMap}>
+        <DraftMap />
+        <AddObjectsPanel />
+      </WarehouseMapProvider>,
+    );
+    wheel({ deltaY: -10, ctrlKey: true });
+    wheel({ deltaX: 35, deltaY: -10 });
+    const stage = lastStageProps() as { x: number; y: number; scaleX: number };
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+    const card = screen.getByRole('button', { name: 'Робот' });
+    fireEvent.dragStart(card, { dataTransfer });
+    const zone = screen.getByRole('region');
+    const rect = new DOMRect(30, 50, 800, 640);
+    vi.spyOn(zone, 'getBoundingClientRect').mockReturnValue(rect);
+    const size = CELL * stage.scaleX;
+    const point = {
+      clientX: rect.left + stage.x + (x + 0.5) * size,
+      clientY: rect.top + stage.y + (y + 0.5) * size,
+    };
+    function drag(type: string) {
+      const event = new MouseEvent(type, { ...point, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      fireEvent(zone, event);
+    }
+    drag('dragover');
+    expect(zone.firstElementChild).toHaveClass(valid ? 'border-blue-600' : 'border-red-600');
+    expect(zone.firstElementChild).toHaveStyle({
+      left: `${stage.x + x * size}px`,
+      top: `${stage.y + y * size}px`,
+    });
+    drag('drop');
+    expect(screen.queryByRole('region')).toBeNull();
+    const robots = JSON.parse(screen.getByRole('status').textContent!);
+    if (valid) expect(robots.at(-1)).toMatchObject({ name: 'R3', x, y });
+    else expect(robots).toEqual(validWarehouseMap.robots);
+  });
+});
 
 describe('WarehouseMap wheel', () => {
   beforeEach(() => {

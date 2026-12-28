@@ -10,6 +10,7 @@ import { useShallow } from '@/shared/lib/store';
 import { EditorTool } from '../model/types';
 import { warehouseMapStore } from '../model/warehouse-map-store';
 import { MapCanvas } from './map-canvas/map-canvas';
+import { AddObjectDropZone } from './add-object-drop-zone';
 
 const HINT_KEY: Record<EditorTool, 'select' | 'obstacle' | 'station' | 'robot' | 'erase'> = {
   [EditorTool.SELECT]: 'select',
@@ -69,6 +70,7 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
     })),
   );
   const store = warehouseMapStore.useStoreApi();
+  const draggingKind = warehouseMapStore.useStore((s) => s.draggingKind);
 
   const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -164,6 +166,7 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             />
           </Stage>
         )}
+        {draggingKind && <AddObjectDropZone kind={draggingKind} />}
       </div>
       <ToolHint />
     </VStack>
