@@ -15,14 +15,10 @@ import {
 import { useWarehouses } from '@/entities/warehouse';
 import { http, HttpError, useErrorMessage } from '@/shared/api';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import {
-  API_ERROR_CODES,
-  getWarehouseMapResponseSchema,
-  type WarehouseMapBody,
-} from '@robots/shared';
+import { getWarehouseMapResponseSchema, type WarehouseMapBody } from '@robots/shared';
 import { listTasks, saveTasks } from '../api/tasks';
 import { editor, describePlan, changes, type Field, type PlanTask } from '../model/editor';
-import { EditorMap } from './editor-map';
+import { MapViewport } from './map-viewport';
 import { TasksTab } from './tasks-tab';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -63,6 +59,7 @@ export interface MapEditorProps {
 
 export const MapEditor = (props: MapEditorProps) => {
   const { roomId } = props;
+  const [activeTab, setActiveTab] = useState<EditorTabType>(EditorTabType.ADD);
   const warehouses = useWarehouses();
   const warehouse = warehouses.data?.items.find((w) => w.warehouseId === roomId);
   const map = useQuery({
@@ -80,7 +77,9 @@ export const MapEditor = (props: MapEditorProps) => {
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+  const error = map.isError || warehouses.isError || tasks.isError;
   const ready = !!map.data && !!tasks.data;
+  const status = error ? 'error' : ready ? 'ready' : 'loading';
   const initial: WarehouseMapBody = map.data ?? {
     mapId: '',
     warehouseId: roomId,
@@ -99,9 +98,11 @@ export const MapEditor = (props: MapEditorProps) => {
     >
       <Editor
         roomId={roomId}
-        owner={warehouse?.myRole === 'owner' && ready}
+        owner={warehouse?.myRole === 'owner'}
         name={warehouse?.name}
-        error={map.isError || warehouses.isError || tasks.isError}
+        status={status}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
       />
     </editor.Provider>
   );
@@ -110,15 +111,18 @@ function Editor({
   roomId,
   owner,
   name,
-  error,
+  status,
+  activeTab,
+  setActiveTab,
 }: {
   roomId: string;
   owner: boolean;
   name: string | undefined;
-  error: boolean;
+  status: 'loading' | 'error' | 'ready';
+  activeTab: EditorTabType;
+  setActiveTab: (tab: EditorTabType) => void;
 }) {
   const t = useTranslations('mapEditor');
-  const [activeTab, setActiveTab] = useState<EditorTabType>(EditorTabType.ADD);
 
   const { draft, saved, past, future, change, checkpoint, undo, redo } = editor.useStore((s) => s);
   const delta = changes(draft, saved);
@@ -131,7 +135,7 @@ function Editor({
     meta: { silent: true },
     mutationFn: () => saveTasks(roomId, saved, delta, checkpoint),
   });
-  const editable = owner && !save.isPending;
+  const editable = owner && status === 'ready' && !save.isPending;
   const rows = useMemo(() => describePlan(draft), [draft]);
   const tasks = activeTab === EditorTabType.TASKS;
 
@@ -143,7 +147,7 @@ function Editor({
       if (
         !editable ||
         !(e.ctrlKey || e.metaKey) ||
-        e.key.toLowerCase() !== 'z' ||
+        e.code !== 'KeyZ' ||
         e.target instanceof HTMLInputElement
       )
         return;
@@ -225,10 +229,12 @@ function Editor({
         </HStack>
       </HStack>
       <HStack align="stretch" className="min-h-0 flex-1">
-        {error || !draft.mapId ? (
-          <p className="flex-1 p-4">{t(error ? 'tasks.loadError' : 'tasks.loading')}</p>
+        {status !== 'ready' ? (
+          <p className="flex-1 p-4">
+            {t(status === 'error' ? 'tasks.loadError' : 'tasks.loading')}
+          </p>
         ) : (
-          <EditorMap
+          <MapViewport
             map={draft}
             row={tasks ? rows.find((r) => r.task === selected) : undefined}
             pick={
@@ -261,24 +267,31 @@ function Editor({
 
             {save.isError && (
               <p role="alert" className="p-3 text-red-600">
-                {save.error instanceof HttpError &&
-                save.error.code === API_ERROR_CODES.TASK_ORDER_CONFLICT
-                  ? errorMessage(save.error)
-                  : t('tasks.saveError')}
+                {save.error instanceof HttpError ? errorMessage(save.error) : t('tasks.saveError')}
               </p>
             )}
             <TabsContent value={EditorTabType.TASKS} className="flex min-h-0 flex-col">
-              <TasksTab
-                stations={draft.stations}
-                rows={rows}
-                selected={selected}
-                select={select}
-                change={editable ? change : undefined}
-                values={values}
-                update={update}
-                picking={picking}
-                pick={pick}
-              />
+              {status === 'loading' ? (
+                <p role="status" className="p-3">
+                  {t('tasks.queueLoading')}
+                </p>
+              ) : status === 'error' ? (
+                <p role="alert" className="p-3">
+                  {t('tasks.queueLoadError')}
+                </p>
+              ) : (
+                <TasksTab
+                  stations={draft.stations}
+                  rows={rows}
+                  selected={selected}
+                  select={select}
+                  change={editable ? change : undefined}
+                  values={values}
+                  update={update}
+                  picking={picking}
+                  pick={pick}
+                />
+              )}
             </TabsContent>
           </Tabs>
         </aside>

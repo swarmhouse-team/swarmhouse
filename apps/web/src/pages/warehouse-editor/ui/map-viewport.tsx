@@ -11,7 +11,7 @@ interface Props {
   row: Row | undefined;
   pick: ((s: Station) => void) | undefined;
 }
-export function EditorMap({ map, row, pick }: Props) {
+export function MapViewport({ map, row, pick }: Props) {
   return (
     <WarehouseMapProvider map={map}>
       <div className="relative min-h-[520px] min-w-0 flex-1">

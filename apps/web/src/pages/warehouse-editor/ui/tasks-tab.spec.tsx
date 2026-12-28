@@ -87,7 +87,7 @@ vi.mock('@/shared/api', async (original) => ({
       plan = plan.filter((t) => !url.endsWith('/' + t.id));
       return;
     }
-    get(url);
+    await get(url);
     const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset'));
     return { items: plan.slice(offset, offset + 100), total: plan.length };
   },
@@ -107,6 +107,52 @@ async function open() {
   return view;
 }
 const click = (label: string) => fireEvent.click(screen.getByLabelText(label));
+it('keeps the selected tab while the queue loads', async () => {
+  let finish!: () => void;
+  get.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  renderWithProviders(<MapEditor roomId="room" />);
+  fireEvent.click(screen.getByText('Задания'));
+  expect(screen.getByText('Загрузка заданий…')).toBeInTheDocument();
+  expect(screen.queryByText('Нет заданий')).toBeNull();
+  finish();
+  expect(await screen.findByText('Пункт 20 → Пункт 19')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Задания' })).toHaveAttribute('aria-selected', 'true');
+});
+
+it('shows a load error instead of an empty queue', async () => {
+  get.mockRejectedValueOnce(new HttpError(403, { code: 'FORBIDDEN', message: 'denied' }));
+  renderWithProviders(<MapEditor roomId="room" />);
+  fireEvent.click(screen.getByText('Задания'));
+  await screen.findByText('Не удалось загрузить очередь заданий');
+  expect(screen.queryByText('Нет заданий')).toBeNull();
+  expect(screen.queryByRole('combobox')).toBeNull();
+});
+
+it('uses the physical Z key for undo and redo on a Russian keyboard', async () => {
+  await open();
+  click('Удалить 1');
+  fireEvent.keyDown(window, { key: 'я', code: 'KeyZ', ctrlKey: true });
+  expect(screen.getByRole('listitem')).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'Я', code: 'KeyZ', metaKey: true, shiftKey: true });
+  expect(screen.queryByRole('listitem')).toBeNull();
+});
+
+it('explains a denied save without suggesting a retry', async () => {
+  await open();
+  click('Удалить 1');
+  remove.mockImplementationOnce(() => {
+    throw new HttpError(403, { code: 'FORBIDDEN', message: 'denied' });
+  });
+  fireEvent.click(screen.getByText('Сохранить карту'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Недостаточно прав для этого действия',
+  );
+});
+
 it('validates, searches 20 stations, picks on map, reorders, saves, reloads and deletes', async () => {
   const view = await open();
   const add = () => fireEvent.click(screen.getByText('Добавить задание'));
@@ -210,10 +256,10 @@ it('retries only outstanding writes after a partial save', async () => {
   fireEvent.click(screen.getByTitle('Пункт 20 (0, 1)'));
   fireEvent.click(screen.getByText('Добавить задание'));
   remove.mockImplementationOnce(() => {
-    throw new Error('offline');
+    throw new HttpError(0, { code: 'NETWORK_ERROR', message: 'offline' });
   });
   fireEvent.click(screen.getByText('Сохранить карту'));
-  await screen.findByText('Не все изменения сохранены. Повторите сохранение.');
+  await screen.findByText('Нет соединения с сервером');
   fireEvent.click(screen.getByText('Сохранить карту'));
   await screen.findByText('Все изменения сохранены');
   expect(remove).toHaveBeenCalledTimes(2);

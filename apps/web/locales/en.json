@@ -215,7 +215,9 @@
       "none": "No matches",
       "picking": "Select a station on the map · Esc to cancel",
       "loadError": "Could not load the map or tasks",
-      "saveError": "Some changes were not saved. Try saving again.",
+      "queueLoading": "Loading tasks…",
+      "queueLoadError": "Could not load the task queue",
+      "saveError": "Some changes were not saved.",
       "search": "Find station",
       "count": "{n, plural, one {# task} other {# tasks}}",
       "loading": "Loading map…"
