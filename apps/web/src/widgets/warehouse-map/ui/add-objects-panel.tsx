@@ -93,6 +93,10 @@ export function AddObjectsPanel() {
           <span className="size-3 rounded-sm border-2 border-red-600" />
           {t('panel.add.invalid')}
         </p>
+        <p className="flex items-center gap-2">
+          <span className="size-3 rounded-sm border border-dashed border-zinc-500" />
+          {t('panel.add.origin')}
+        </p>
       </div>
     </div>
   );

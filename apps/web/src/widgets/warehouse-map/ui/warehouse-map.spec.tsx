@@ -144,6 +144,77 @@ describe('перетаскивание карточки', () => {
   });
 });
 
+describe('перемещение с карты', () => {
+  beforeEach(() => vi.stubGlobal('ResizeObserver', ResizeObserverMock));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { list: 'robots', x: 2, y: 1, outcome: 'move' },
+    { list: 'stations', x: 2, y: 1, outcome: 'move' },
+    { list: 'obstacles', x: 2, y: 1, outcome: 'move' },
+    { list: 'robots', x: 3, y: 12, outcome: 'same' },
+    { list: 'stations', x: 8, y: 5, outcome: 'occupied' },
+    { list: 'robots', x: -1, y: 2, outcome: 'outside' },
+    { list: 'obstacles', x: 2, y: 1, outcome: 'cancel' },
+  ] as const)('$list: $outcome', ({ list, x, y, outcome }) => {
+    function Draft() {
+      const map = warehouseMapStore.useStore((s) => s.map);
+      const dirty = warehouseMapStore.useStore((s) => s.isDirty);
+      return (
+        <>
+          <WarehouseMap map={map} />
+          <output>{JSON.stringify({ map, dirty })}</output>
+        </>
+      );
+    }
+    renderWithProviders(
+      <WarehouseMapProvider map={validWarehouseMap}>
+        <Draft />
+      </WarehouseMapProvider>,
+    );
+    wheel({ deltaY: -10, ctrlKey: true });
+    wheel({ deltaX: -45, deltaY: -15 });
+    const stage = lastStageProps() as { x: number; y: number; scaleX: number };
+    const size = CELL * stage.scaleX;
+    const rect = new DOMRect(30, 50, 800, 640);
+    const point = (cell: { x: number; y: number }) => ({
+      clientX: rect.left + stage.x + (cell.x + 0.5) * size,
+      clientY: rect.top + stage.y + (cell.y + 0.5) * size,
+    });
+    const slot = screen.getByTestId('stage').parentElement!;
+    vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue(rect);
+    const initial = validWarehouseMap[list];
+    fireEvent.mouseDown(slot, { button: 0, ...point(initial[0]!) });
+    expect(slot.draggable).toBe(true);
+    const transfer = { setData: vi.fn(), setDragImage: vi.fn() };
+    fireEvent.dragStart(slot, { dataTransfer: transfer });
+    const zone = screen.getByRole('region');
+    vi.spyOn(zone, 'getBoundingClientRect').mockReturnValue(rect);
+    expect(zone.firstElementChild).toHaveClass('border-dashed');
+    const send = (type: string) => {
+      const event = new MouseEvent(type, { ...point({ x, y }), bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      fireEvent(zone, event);
+    };
+    send('dragover');
+    const invalid = outcome === 'outside' || outcome === 'occupied';
+    expect(zone.lastElementChild).toHaveClass(invalid ? 'border-red-600' : 'border-blue-600');
+    if (outcome !== 'cancel') send('drop');
+    fireEvent.dragEnd(slot, { dataTransfer: transfer });
+    expect(screen.queryByRole('region')).toBeNull();
+    const draft = JSON.parse(screen.getByRole('status').textContent!);
+    expect(draft.dirty).toBe(outcome === 'move');
+    expect(draft.map[list]).toEqual(
+      outcome === 'move' ? [{ ...initial[0], x, y }, ...initial.slice(1)] : initial,
+    );
+    if (invalid)
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        outcome === 'outside' ? /пределами/ : /Препятствие/,
+      );
+    else expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('WarehouseMap wheel', () => {
   beforeEach(() => {
     mocks.stage.mockClear();

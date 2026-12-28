@@ -8,6 +8,19 @@ import {
   WarehouseMapZoom,
 } from './warehouse-map-controls';
 import { WarehouseMapProvider } from './warehouse-map-provider';
+import { warehouseMapStore } from '../model/warehouse-map-store';
+
+function EditorCanvas() {
+  const map = warehouseMapStore.useStore((s) => s.map);
+  return (
+    <div className="relative h-[640px] w-full">
+      <WarehouseMap map={map} />
+      <WarehouseMapToolbar />
+      <WarehouseMapZoom />
+      <WarehouseMapSummary map={map} />
+    </div>
+  );
+}
 
 /** Холст редактора с тулбаром, зумом и сводкой — как на странице редактора склада. */
 const meta = {
@@ -18,12 +31,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   render: ({ map }) => (
     <WarehouseMapProvider map={map}>
-      <div className="relative h-[640px] w-full">
-        <WarehouseMap map={map} />
-        <WarehouseMapToolbar />
-        <WarehouseMapZoom />
-        <WarehouseMapSummary map={map} />
-      </div>
+      <EditorCanvas />
     </WarehouseMapProvider>
   ),
 } satisfies Meta<typeof WarehouseMap>;

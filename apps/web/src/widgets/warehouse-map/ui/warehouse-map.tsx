@@ -1,8 +1,8 @@
 'use client';
 import { Text, VStack } from '@robots/ui';
-import type { WarehouseMapBody } from '@robots/shared';
+import type { WarehouseMapBody, CellPlacement } from '@robots/shared';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import { Stage } from 'react-konva';
 import { useElementSize } from '@/shared/lib/hooks';
@@ -10,7 +10,9 @@ import { useShallow } from '@/shared/lib/store';
 import { EditorTool } from '../model/types';
 import { warehouseMapStore } from '../model/warehouse-map-store';
 import { MapCanvas } from './map-canvas/map-canvas';
-import { AddObjectDropZone } from './add-object-drop-zone';
+import { MapDropZone } from './map-drop-zone';
+import { clientPointToCell } from '../lib/viewport';
+import { mapDragSourceAt, type MapDragSource } from '../model/moving-object';
 
 const HINT_KEY: Record<EditorTool, 'select' | 'obstacle' | 'station' | 'robot' | 'erase'> = {
   [EditorTool.SELECT]: 'select',
@@ -71,6 +73,16 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
   );
   const store = warehouseMapStore.useStoreApi();
   const draggingKind = warehouseMapStore.useStore((s) => s.draggingKind);
+  const t = useTranslations('mapEditor');
+  const candidate = useRef<MapDragSource | null>(null);
+  const [moving, setMoving] = useState<MapDragSource | null>(null);
+  const [failure, setFailure] = useState<Extract<CellPlacement, { valid: false }> | null>(null);
+  const dropKind = moving?.object.kind ?? draggingKind;
+  useEffect(() => {
+    if (!failure) return;
+    const timeout = window.setTimeout(() => setFailure(null), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [failure]);
 
   const [slotRef, slotSize] = useElementSize<HTMLDivElement>();
   const stageRef = useRef<Konva.Stage | null>(null);
@@ -128,7 +140,43 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
 
   return (
     <VStack className="absolute inset-0 overflow-hidden bg-muted bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:16px_16px]">
-      <div ref={slotRef} className="absolute inset-0 overflow-hidden">
+      <div
+        ref={slotRef}
+        className="absolute inset-0 overflow-hidden"
+        onMouseDownCapture={(event) => {
+          const element = event.currentTarget;
+          const cell = clientPointToCell(
+            { x: event.clientX, y: event.clientY },
+            element.getBoundingClientRect(),
+            position,
+            zoom,
+          );
+          candidate.current = event.button === BUTTON_LEFT ? mapDragSourceAt(map, cell) : null;
+          element.draggable = candidate.current !== null;
+        }}
+        onDragStart={(event) => {
+          if (!candidate.current) {
+            event.preventDefault();
+            return;
+          }
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData(
+            'application/x-swarmhouse-map-object',
+            candidate.current.object.kind,
+          );
+          // Иначе браузер рисует снимок всего холста под курсором.
+          const ghost = document.createElement('canvas');
+          ghost.width = ghost.height = 1;
+          event.dataTransfer.setDragImage(ghost, 0, 0);
+          setFailure(null);
+          setMoving(candidate.current);
+        }}
+        onDragEnd={(event) => {
+          event.currentTarget.draggable = false;
+          candidate.current = null;
+          setMoving(null);
+        }}
+      >
         {view.width > 0 && view.height > 0 && (
           <Stage
             ref={stageRef}
@@ -166,9 +214,29 @@ export const WarehouseMap = (props: WarehouseMapProps) => {
             />
           </Stage>
         )}
-        {draggingKind && <AddObjectDropZone kind={draggingKind} />}
+        {dropKind && (
+          <MapDropZone
+            kind={dropKind}
+            moving={moving}
+            onFinish={(result) => {
+              setFailure(result.valid ? null : result);
+              setMoving(null);
+              store.getState().setDraggingKind(null);
+            }}
+          />
+        )}
       </div>
       <ToolHint />
+      {failure && (
+        <div
+          role="alert"
+          className="pointer-events-none absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-sm"
+        >
+          {failure.reason === 'occupied'
+            ? t('panel.add.occupiedReason', { object: t(`tools.${failure.occupant}`) })
+            : t('panel.add.boundsReason')}
+        </div>
+      )}
     </VStack>
   );
 };

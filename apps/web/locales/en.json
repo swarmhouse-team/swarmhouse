@@ -160,7 +160,10 @@
     "panel": {
       "label": "Editor panel",
       "add": {
-        "instructions": "Drag a card onto an empty map cell.",
+        "instructions": "Drag a card onto an empty map cell. You can also drag objects already on the map.",
+        "origin": "Starting cell of the moving object",
+        "occupiedReason": "Cell occupied: {object}",
+        "boundsReason": "Cell outside the map",
         "target": "Map object placement",
         "obstacleDescription": "Wall or rack",
         "defaultName": "Default name “{name}”",
