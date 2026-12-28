@@ -86,7 +86,8 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
   });
   const membersQuery = useWarehouseMembers(warehouseId);
   const { mutate: inviteMember, isPending: isInviting } = useInviteWarehouseMember(warehouseId);
-  const { mutate: revokeInvitation, isPending: isRevoking } = useRevokeWarehouseInvitation(warehouseId);
+  const { mutate: revokeInvitation, isPending: isRevoking } =
+    useRevokeWarehouseInvitation(warehouseId);
   const { mutate: changeMemberRole } = useChangeWarehouseMemberRole(warehouseId);
   const { mutate: removeMember, isPending: isRemoving } = useRemoveWarehouseMember(warehouseId);
   const [memberToRemove, setMemberToRemove] = useState<WarehouseMember | null>(null);
@@ -279,7 +280,10 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
         </Button>
       </DialogFooter>
 
-      <Dialog open={memberToRemove !== null} onOpenChange={(open) => !open && setMemberToRemove(null)}>
+      <Dialog
+        open={memberToRemove !== null}
+        onOpenChange={(open) => !open && setMemberToRemove(null)}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -293,11 +297,21 @@ export function WarehouseUsersTab({ warehouseId, onDone }: WarehouseUsersTabProp
           </DialogHeader>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setMemberToRemove(null)} disabled={isRemoving || isRevoking}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMemberToRemove(null)}
+              disabled={isRemoving || isRevoking}
+            >
               {t('cancel')}
             </Button>
 
-            <Button type="button" variant="destructive" onClick={handleConfirmRemove} disabled={isRemoving || isRevoking}>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleConfirmRemove}
+              disabled={isRemoving || isRevoking}
+            >
               {memberToRemove?.status === 'pending' ? t('revokeConfirm') : t('removeConfirm')}
             </Button>
           </DialogFooter>
